@@ -1145,16 +1145,18 @@ impl Hosts {
     /// to it, and a quiet terminal writes nothing: each app restart left the
     /// last app's readers open in it, until it ran out of files and refused
     /// every pane (2026-11-17: 78 dead readers, 259 of 256 files). Resizing each
-    /// of its terminals one column wider and back makes the programs repaint
-    /// twice; writing those repaints, the host drops its dead readers. Run on
-    /// each connect, it clears the last app's readers before this one adds its
-    /// own. A newer host checks its readers itself.
+    /// of its terminals one row shorter and back makes the programs repaint
+    /// twice; writing those repaints, the host drops its dead readers. Only the
+    /// height changes: a width the pane does not have makes a program like
+    /// Claude Code wrap its repaint, miss lines when erasing it, and leave
+    /// copies behind. Run on each connect, it clears the last app's readers
+    /// before this one adds its own. A newer host checks its readers itself.
     fn sweep_dead_readers(&mut self) {
         let mut swept = Vec::new();
         for host in self.older.iter_mut().filter(|h| older_than(&h.welcome.version, (0, 7, 3))) {
             let Ok(list) = host.list() else { continue };
-            for t in &list {
-                let _ = host.resize(&t.id, t.cols.saturating_add(1), t.rows);
+            for t in list.iter().filter(|t| t.rows > 1) {
+                let _ = host.resize(&t.id, t.cols, t.rows - 1);
             }
             swept.push(list);
         }
