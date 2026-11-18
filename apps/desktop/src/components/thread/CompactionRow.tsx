@@ -1,65 +1,89 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, Layers } from "lucide-react";
+import { ChevronDown, ChevronRight, Layers } from "lucide-react";
 import type { CompactionBlock } from "@ai4s/shared";
+import type { CompactProgress } from "@/lib/runtime";
 import { cn } from "@/lib/cn";
+import { MarkdownViewer } from "@/components/markdown-viewer/MarkdownViewer";
+import { Elapsed } from "./ToolGroup";
+import { formatTokens } from "./MessageMeta";
 
 /**
- * "Context compacted" — the seam in the thread where the runtime summarized the
- * older turns to stay inside the model's context window (#62).
- *
- * This is a real event in the conversation's history: turns the reader can
- * still scroll to are no longer turns the model can see. It used to render as
- * a hairline and muted 11px text, which in a long thread meant the most
- * consequential thing that happened to the context was the least visible thing
- * on screen. So it now carries the warn accent and a filled chip — loud enough
- * to find while scrolling back, still a divider rather than a message from the
- * agent, because the conversation genuinely continues across it.
- *
- * Expanding says when it happened and whether the runtime decided on its own,
- * so context management stays auditable instead of invisible.
+ * "Context compacted · ~520k tokens summarized": the place in the thread where
+ * the older turns were summarized, so turns above it are no longer ones the
+ * model sees (#62). One quiet line, as in DeepSeek Harness: the icon turns into
+ * a chevron on hover, and opening it shows the summary the model carries on
+ * from, with when it happened.
  */
 export function CompactionRow({ block }: { block: CompactionBlock }) {
   const { t, i18n } = useTranslation("session");
   const [open, setOpen] = useState(false);
+  const detail = block.tokens
+    ? t("compaction.summarized", { tokens: formatTokens(block.tokens) })
+    : t("compaction.expand");
   return (
-    <div className="my-5">
+    <div className="my-3">
       <button
+        type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="group flex w-full items-center gap-2 text-xs text-warn outline-none"
+        className="group flex h-6 w-full min-w-0 items-center rounded text-xs text-muted outline-none hover:text-text focus-visible:text-text"
       >
-        {/* Plain `opacity` rather than a `bg-warn/40` color modifier: the theme
-            colors are opaque `var()`s, so Tailwind's slash-opacity utilities do
-            not compile against them and silently render as nothing. */}
-        <span className="h-px flex-1 bg-warn opacity-40" />
-        <span
-          className={cn(
-            "flex items-center gap-1.5 rounded-full border border-warn bg-surface px-2.5 py-1 font-medium",
-            "group-hover:bg-surface-2",
+        <span className="relative mr-1.5 grid h-4 w-4 shrink-0 place-items-center" aria-hidden>
+          <Layers size={13} className={cn("col-start-1 row-start-1", open ? "opacity-0" : "group-hover:opacity-0")} />
+          {open ? (
+            <ChevronDown size={13} className="col-start-1 row-start-1" />
+          ) : (
+            <ChevronRight size={13} className="col-start-1 row-start-1 opacity-0 group-hover:opacity-100" />
           )}
-        >
-          <Layers size={12} className="shrink-0" />
-          {t("compaction.label")}
-          <ChevronRight
-            size={12}
-            className={cn("shrink-0 transition-transform", open && "rotate-90")}
-          />
         </span>
-        <span className="h-px flex-1 bg-warn opacity-40" />
+        <span className="shrink-0">{t("compaction.label")}</span>
+        <span className="mx-2 h-0.5 w-0.5 shrink-0 rounded-full bg-current opacity-60" aria-hidden />
+        <span className="min-w-0 truncate">{detail}</span>
       </button>
       {open && (
-        <div className="mx-auto mt-2 max-w-prose rounded-card bg-surface-2 px-3 py-2 text-xs leading-relaxed text-muted">
-          <p>{t(block.auto ? "compaction.autoBody" : "compaction.manualBody")}</p>
-          {block.overflow && <p className="mt-1">{t("compaction.overflowBody")}</p>}
-          {block.at != null && (
-            <p className="mt-1 tabular-nums">
-              {t("compaction.at", { time: new Date(block.at).toLocaleString(i18n.language) })}
-            </p>
+        <div className="pl-[22px] pt-1 text-xs leading-relaxed text-muted">
+          {block.summary ? (
+            <MarkdownViewer className="text-xs text-muted">{block.summary}</MarkdownViewer>
+          ) : (
+            <p>{t(block.auto ? "compaction.autoBody" : "compaction.manualBody")}</p>
           )}
-          <p className="mt-1">{t("compaction.originalKept")}</p>
+          {block.overflow && <p className="mt-1">{t("compaction.overflowBody")}</p>}
+          <p className="mt-2 tabular-nums opacity-80">
+            {block.at != null && <>{t("compaction.at", { time: new Date(block.at).toLocaleString(i18n.language) })} · </>}
+            {t("compaction.originalKept")}
+          </p>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * The compaction running now, at the foot of the thread where "Working…" would
+ * be: the label carries the motion (a light travelling through it), with the
+ * time it has run and, once the summary starts arriving, how much is written.
+ */
+export function CompactingRow({ progress }: { progress: CompactProgress }) {
+  const { t } = useTranslation("session");
+  const chars =
+    progress.chars === 0
+      ? null
+      : progress.chars < 1000
+        ? String(progress.chars)
+        : `${(progress.chars / 1000).toFixed(1)}k`;
+  return (
+    <div role="status" className="flex h-6 min-w-0 items-center text-xs text-muted">
+      <span className="mr-1.5 grid h-4 w-4 shrink-0 place-items-center" aria-hidden>
+        <Layers size={13} />
+      </span>
+      <span className="shrink-0">{t("compaction.title")}</span>
+      <span className="mx-2 h-0.5 w-0.5 shrink-0 rounded-full bg-current opacity-60" aria-hidden />
+      <span className="shimmer-text shrink-0">{t("compaction.running")}</span>
+      <span className="ml-2">
+        <Elapsed start={progress.startedAt} />
+      </span>
+      {chars && <span className="ml-2 truncate">{t("compaction.written", { chars })}</span>}
     </div>
   );
 }

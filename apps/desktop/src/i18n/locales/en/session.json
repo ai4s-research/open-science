@@ -314,8 +314,7 @@
       "readOnly": "Read-only access — viewing only",
       "queue": "Enter queues for after this turn, Cmd/Ctrl+Enter steers in now",
       "steerQueue": "Cmd/Ctrl+Enter steers all queued messages in now",
-      "compactingTime": "Compressing context… {{time}}",
-      "compactingProgress": "Compressing context… {{time}} · {{chars}} characters of summary written"
+      "compacting": "Compressing context…"
     }
   },
   "tool": {
@@ -518,6 +517,11 @@
   },
   "historyRetry": "Retry",
   "compaction": {
+    "title": "Compact context",
+    "running": "Compacting…",
+    "written": "{{chars}} characters of summary written",
+    "summarized": "~{{tokens}} tokens summarized",
+    "expand": "View the summary",
     "label": "Context compacted",
     "autoBody": "The runtime summarized the earlier turns to stay inside this model's context window, and the conversation continued here.",
     "manualBody": "You asked the runtime to summarize the earlier turns; the conversation continued here.",

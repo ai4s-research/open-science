@@ -310,8 +310,7 @@
       "readOnly": "只读访问——仅可查看",
       "queue": "Enter 排队到本轮之后，Cmd/Ctrl+Enter 立即插话",
       "steerQueue": "Cmd/Ctrl+Enter 插话发送全部排队消息",
-      "compactingTime": "正在压缩上下文… {{time}}",
-      "compactingProgress": "正在压缩上下文… {{time}} · 摘要已写 {{chars}} 字"
+      "compacting": "正在压缩上下文…"
     }
   },
   "tool": {
@@ -503,6 +502,11 @@
   },
   "historyRetry": "重试",
   "compaction": {
+    "title": "压缩上下文",
+    "running": "正在压缩…",
+    "written": "摘要已写 {{chars}} 字",
+    "summarized": "约 {{tokens}} tokens 已压缩为摘要",
+    "expand": "点击查看压缩摘要",
     "label": "上下文已压缩",
     "autoBody": "为了不超出该模型的上下文窗口，运行时已把更早的对话摘要化，对话从这里继续。",
     "manualBody": "你请求对更早的对话做摘要，对话从这里继续。",

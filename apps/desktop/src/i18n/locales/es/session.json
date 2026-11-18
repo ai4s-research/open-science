@@ -314,8 +314,7 @@
       "readOnly": "Acceso de solo lectura — solo visualización",
       "queue": "Enter pone en cola para después, Cmd/Ctrl+Enter interviene ahora",
       "steerQueue": "Cmd/Ctrl+Enter envía ahora todos los mensajes en cola",
-      "compactingTime": "Comprimiendo contexto… {{time}}",
-      "compactingProgress": "Comprimiendo contexto… {{time}} · {{chars}} caracteres de resumen"
+      "compacting": "Comprimiendo contexto…"
     }
   },
   "tool": {
@@ -518,6 +517,11 @@
   },
   "historyRetry": "Reintentar",
   "compaction": {
+    "title": "Compactar contexto",
+    "running": "Compactando…",
+    "written": "{{chars}} caracteres de resumen",
+    "summarized": "~{{tokens}} tokens resumidos",
+    "expand": "Ver el resumen",
     "label": "Contexto compactado",
     "autoBody": "El entorno resumió los turnos anteriores para no salirse de la ventana de contexto del modelo, y la conversación siguió aquí.",
     "manualBody": "Pediste resumir los turnos anteriores; la conversación siguió aquí.",

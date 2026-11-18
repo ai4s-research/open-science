@@ -310,8 +310,7 @@
       "readOnly": "읽기 전용 액세스 — 보기만 가능",
       "queue": "Enter는 이번 턴 뒤로 대기, Cmd/Ctrl+Enter는 지금 끼어들기",
       "steerQueue": "Cmd/Ctrl+Enter로 대기 중인 메시지를 모두 지금 보내기",
-      "compactingTime": "컨텍스트 압축 중… {{time}}",
-      "compactingProgress": "컨텍스트 압축 중… {{time}} · 요약 {{chars}}자 작성"
+      "compacting": "컨텍스트 압축 중…"
     }
   },
   "tool": {
@@ -503,6 +502,11 @@
   },
   "historyRetry": "재시도",
   "compaction": {
+    "title": "컨텍스트 압축",
+    "running": "압축 중…",
+    "written": "요약 {{chars}}자 작성",
+    "summarized": "약 {{tokens}} 토큰을 요약함",
+    "expand": "요약 보기",
     "label": "컨텍스트 압축됨",
     "autoBody": "모델의 컨텍스트 창을 넘지 않도록 런타임이 앞선 대화를 요약했고, 대화는 여기서 이어졌습니다.",
     "manualBody": "앞선 대화의 요약을 요청하셔서, 대화는 여기서 이어졌습니다.",

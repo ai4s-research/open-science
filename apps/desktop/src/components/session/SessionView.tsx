@@ -30,7 +30,6 @@ import {
   inheritedDraftFolder,
   rootSessionOf,
   useRuntimeStore,
-  type CompactProgress,
 } from "@/lib/runtime";
 import { useLayoutStore } from "@/lib/layout";
 import { accountHome, accountKindOf, splitAgentId } from "@/lib/agentAccounts";
@@ -59,6 +58,7 @@ import { IconBranchOutlineRegular } from "@/components/icons/dsh";
 import { SubagentPane } from "@/components/thread/SubagentPane";
 import { SelectionActions } from "@/components/thread/SelectionActions";
 import { Elapsed } from "@/components/thread/ToolGroup";
+import { CompactingRow } from "@/components/thread/CompactionRow";
 import { LiveLine, latestLine } from "@/components/thread/LiveLine";
 import { Composer } from "@/components/thread/Composer";
 import { QueueDock } from "@/components/thread/QueueDock";
@@ -141,16 +141,6 @@ function useSlowStart(connecting: boolean): boolean {
     return () => clearTimeout(timer);
   }, [connecting]);
   return slow;
-}
-
-/** What the composer says while a compaction runs: its elapsed time, and the
- *  summary's length once it starts arriving ("… 1:05 · 2.3k characters"). */
-export function compactingLabel(p: CompactProgress, now: number) {
-  const secs = Math.max(0, Math.floor((now - p.startedAt) / 1000));
-  const time = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
-  if (p.chars === 0) return { key: "live.placeholder.compactingTime" as const, time };
-  const chars = p.chars < 1000 ? String(p.chars) : `${(p.chars / 1000).toFixed(1)}k`;
-  return { key: "live.placeholder.compactingProgress" as const, time, chars };
 }
 
 export function SessionView({
@@ -246,18 +236,7 @@ export function SessionView({
   // every catalog refresh, so selecting the resolved number keeps this pane out
   // of those repaints.
   const contextLimit = useRuntimeStore((s) => contextLimitFor(s, key));
-  const compactProgress = useRuntimeStore((s) => s.compactingSessions[key]);
-  const compacting = !!compactProgress;
-  // A summary of a long conversation takes minutes: tick once a second so the
-  // composer shows how long it has run and how much of it is written.
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!compacting) return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [compacting]);
-  const compactLabel = compactProgress ? compactingLabel(compactProgress, now) : null;
+  const compacting = useRuntimeStore((s) => !!s.compactingSessions[key]);
   const queued = useRuntimeStore((s) => !!eid && (s.queuedPrompts[eid]?.length ?? 0) > 0);
   const enqueuePrompt = useRuntimeStore((s) => s.enqueuePrompt);
   const sendQueuedPrompt = useRuntimeStore((s) => s.sendQueuedPrompt);
@@ -1285,8 +1264,8 @@ export function SessionView({
                 placeholder={
                   webReadOnly
                     ? t("live.placeholder.readOnly")
-                    : compactLabel
-                      ? t(compactLabel.key, compactLabel)
+                    : compacting
+                      ? t("live.placeholder.compacting")
                       : running
                       ? t(queued ? "live.placeholder.steerQueue" : "live.placeholder.queue")
                       : sending
@@ -1517,6 +1496,7 @@ function ThreadColumn({
   const senderOf = useMessageSenders(eid, userMessages);
   const threadHandlers = useMemo(() => ({ ...handlers, senderOf }), [handlers, senderOf]);
   const step = useRuntimeStore((s) => (eid ? (s.stepCounts[eid] ?? 0) : 0));
+  const compactProgress = useRuntimeStore((s) => (eid ? s.compactingSessions[eid] : undefined));
   const retryNotice = useRuntimeStore((s) => (eid ? s.retryNotices[eid] : undefined));
   const backgroundReview = useRuntimeStore((s) =>
     eid ? s.backgroundReviews[eid] : undefined,
@@ -1584,7 +1564,8 @@ function ThreadColumn({
       )}
       {/* Acts on a text selection anywhere in this pane's answers. */}
       {!webReadOnly && <SelectionActions sessionId={eid} />}
-      {working && (
+      {compactProgress && <CompactingRow progress={compactProgress} />}
+      {working && !compactProgress && (
         <div className="flex min-w-0 items-center gap-2 text-sm text-muted">
           {/* The agent is producing: the label itself carries the motion
               (a light travelling through its letters) and the turn's

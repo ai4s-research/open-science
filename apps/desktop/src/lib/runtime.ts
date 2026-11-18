@@ -4073,7 +4073,6 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
             delete compactingSessions[sid];
             return { compactingSessions };
           });
-          if (event.type === "session.compacted" && !compacting.auto) toast.success(i18n.t("runtime.compact.done"));
         }
         // Idle after a user interrupt: the thread already ends with "Interrupted"
         // — keep the locks clear and skip the fold. An abort can emit MORE than
@@ -5322,7 +5321,6 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
             threads: { ...s.threads, [sid]: { ...historyToThread(messages, s.commands), loaded: true } },
           };
         });
-        if (!progress.auto) toast.success(i18n.t("runtime.compact.done"));
       } catch {
         /* best-effort — the next reconnect or poll tries again */
       }
@@ -5931,6 +5929,8 @@ export function foldEvent(
         auto: event.auto,
         ...(event.overflow ? { overflow: true } : {}),
         at: Date.now(),
+        ...(event.summary ? { summary: event.summary } : {}),
+        ...(event.tokens ? { tokens: event.tokens } : {}),
       });
       return { blocks, index };
     }
@@ -6161,13 +6161,15 @@ export function historyToThread(messages: HistoryMessage[], commands?: CommandIn
     // model's view with nothing on screen to say why.
     const compaction = m.parts.find((p) => p.type === "compaction");
     if (compaction) {
-      const c = compaction as unknown as { auto?: boolean; overflow?: boolean };
+      const c = compaction as unknown as { auto?: boolean; overflow?: boolean; summary?: string; tokens?: number };
       blocks.push({
         kind: "compaction",
         auto: c.auto !== false,
         ...(c.overflow ? { overflow: true } : {}),
         // The part carries no clock of its own, so its message dates it.
         ...(m.created ? { at: m.created } : {}),
+        ...(c.summary ? { summary: c.summary } : {}),
+        ...(c.tokens ? { tokens: c.tokens } : {}),
       });
       // That message exists only to carry the marker — it has no text to show.
       continue;

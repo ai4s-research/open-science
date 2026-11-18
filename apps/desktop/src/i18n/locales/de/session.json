@@ -314,8 +314,7 @@
       "readOnly": "Nur-Lese-Zugriff — nur Ansicht",
       "queue": "Enter reiht für danach ein, Cmd/Strg+Enter schiebt jetzt ein",
       "steerQueue": "Cmd/Strg+Enter schiebt alle wartenden Nachrichten jetzt ein",
-      "compactingTime": "Kontext wird komprimiert… {{time}}",
-      "compactingProgress": "Kontext wird komprimiert… {{time}} · {{chars}} Zeichen Zusammenfassung"
+      "compacting": "Kontext wird komprimiert…"
     }
   },
   "tool": {
@@ -518,6 +517,11 @@
   },
   "historyRetry": "Erneut versuchen",
   "compaction": {
+    "title": "Kontext komprimieren",
+    "running": "Wird komprimiert…",
+    "written": "{{chars}} Zeichen Zusammenfassung",
+    "summarized": "~{{tokens}} Tokens zusammengefasst",
+    "expand": "Zusammenfassung anzeigen",
     "label": "Kontext verdichtet",
     "autoBody": "Die Laufzeit hat die früheren Züge zusammengefasst, um im Kontextfenster dieses Modells zu bleiben; die Unterhaltung ging hier weiter.",
     "manualBody": "Sie haben die Zusammenfassung der früheren Züge angefordert; die Unterhaltung ging hier weiter.",

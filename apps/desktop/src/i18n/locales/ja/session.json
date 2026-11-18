@@ -310,8 +310,7 @@
       "readOnly": "読み取り専用アクセス — 閲覧のみ",
       "queue": "Enter でこのターンの後にキュー、Cmd/Ctrl+Enter で今すぐ割り込み",
       "steerQueue": "Cmd/Ctrl+Enter でキュー内のすべてを今すぐ割り込み送信",
-      "compactingTime": "コンテキストを圧縮中… {{time}}",
-      "compactingProgress": "コンテキストを圧縮中… {{time}} · 要約 {{chars}} 文字"
+      "compacting": "コンテキストを圧縮中…"
     }
   },
   "tool": {
@@ -503,6 +502,11 @@
   },
   "historyRetry": "再試行",
   "compaction": {
+    "title": "コンテキストを圧縮",
+    "running": "圧縮中…",
+    "written": "要約 {{chars}} 文字",
+    "summarized": "約 {{tokens}} トークンを要約しました",
+    "expand": "要約を表示",
     "label": "コンテキストを圧縮しました",
     "autoBody": "モデルのコンテキストウィンドウに収めるため、ランタイムが以前のやり取りを要約し、会話はここから続いています。",
     "manualBody": "以前のやり取りの要約を依頼したため、会話はここから続いています。",
