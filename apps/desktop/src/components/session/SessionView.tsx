@@ -30,6 +30,7 @@ import {
   inheritedDraftFolder,
   rootSessionOf,
   useRuntimeStore,
+  type CompactProgress,
 } from "@/lib/runtime";
 import { useLayoutStore } from "@/lib/layout";
 import { accountHome, accountKindOf, splitAgentId } from "@/lib/agentAccounts";
@@ -142,6 +143,16 @@ function useSlowStart(connecting: boolean): boolean {
   return slow;
 }
 
+/** What the composer says while a compaction runs: its elapsed time, and the
+ *  summary's length once it starts arriving ("… 1:05 · 2.3k characters"). */
+export function compactingLabel(p: CompactProgress, now: number) {
+  const secs = Math.max(0, Math.floor((now - p.startedAt) / 1000));
+  const time = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+  if (p.chars === 0) return { key: "live.placeholder.compactingTime" as const, time };
+  const chars = p.chars < 1000 ? String(p.chars) : `${(p.chars / 1000).toFixed(1)}k`;
+  return { key: "live.placeholder.compactingProgress" as const, time, chars };
+}
+
 export function SessionView({
   sessionId,
   leafId,
@@ -235,7 +246,18 @@ export function SessionView({
   // every catalog refresh, so selecting the resolved number keeps this pane out
   // of those repaints.
   const contextLimit = useRuntimeStore((s) => contextLimitFor(s, key));
-  const compacting = useRuntimeStore((s) => !!s.compactingSessions[key]);
+  const compactProgress = useRuntimeStore((s) => s.compactingSessions[key]);
+  const compacting = !!compactProgress;
+  // A summary of a long conversation takes minutes: tick once a second so the
+  // composer shows how long it has run and how much of it is written.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!compacting) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [compacting]);
+  const compactLabel = compactProgress ? compactingLabel(compactProgress, now) : null;
   const queued = useRuntimeStore((s) => !!eid && (s.queuedPrompts[eid]?.length ?? 0) > 0);
   const enqueuePrompt = useRuntimeStore((s) => s.enqueuePrompt);
   const sendQueuedPrompt = useRuntimeStore((s) => s.sendQueuedPrompt);
@@ -1255,14 +1277,16 @@ export function SessionView({
                 onRunCommand={(n, a) => void onRunCommand(n, a)}
                 onInteract={pinEphemeral}
                 commands={composerCommands}
-                disabled={!connected || sending || compacting || webReadOnly}
+                // The runtime's own compaction runs inside a turn: typing on
+                // queues as it does for any turn. A manual one locks the box.
+                disabled={!connected || sending || (compacting && !running) || webReadOnly}
                 working={running}
                 onStop={() => void interrupt(sid ?? undefined)}
                 placeholder={
                   webReadOnly
                     ? t("live.placeholder.readOnly")
-                    : compacting
-                      ? t("live.placeholder.compacting")
+                    : compactLabel
+                      ? t(compactLabel.key, compactLabel)
                       : running
                       ? t(queued ? "live.placeholder.steerQueue" : "live.placeholder.queue")
                       : sending

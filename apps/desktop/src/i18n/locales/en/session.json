@@ -314,7 +314,8 @@
       "readOnly": "Read-only access — viewing only",
       "queue": "Enter queues for after this turn, Cmd/Ctrl+Enter steers in now",
       "steerQueue": "Cmd/Ctrl+Enter steers all queued messages in now",
-      "compacting": "Compressing context…"
+      "compactingTime": "Compressing context… {{time}}",
+      "compactingProgress": "Compressing context… {{time}} · {{chars}} characters of summary written"
     }
   },
   "tool": {

@@ -314,7 +314,8 @@
       "readOnly": "Acceso de solo lectura — solo visualización",
       "queue": "Enter pone en cola para después, Cmd/Ctrl+Enter interviene ahora",
       "steerQueue": "Cmd/Ctrl+Enter envía ahora todos los mensajes en cola",
-      "compacting": "Comprimiendo contexto…"
+      "compactingTime": "Comprimiendo contexto… {{time}}",
+      "compactingProgress": "Comprimiendo contexto… {{time}} · {{chars}} caracteres de resumen"
     }
   },
   "tool": {

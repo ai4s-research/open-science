@@ -2168,6 +2168,13 @@ export class OpenCodeClient extends BaseAgentRuntime implements AgentRuntime {
         this.toolCalls.delete(id);
         break;
       }
+      case "session.compaction.started":
+        this.emit({ type: "session.compacting", sessionId, auto: d.reason !== "manual" });
+        break;
+      case "session.compaction.delta":
+        if (typeof d.text === "string" && d.text)
+          this.emit({ type: "session.compaction.progress", sessionId, chars: d.text.length });
+        break;
       case "session.compaction.ended":
         this.emit({ type: "session.compacted", sessionId, auto: d.reason !== "manual" });
         break;

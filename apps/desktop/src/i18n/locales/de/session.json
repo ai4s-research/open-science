@@ -314,7 +314,8 @@
       "readOnly": "Nur-Lese-Zugriff — nur Ansicht",
       "queue": "Enter reiht für danach ein, Cmd/Strg+Enter schiebt jetzt ein",
       "steerQueue": "Cmd/Strg+Enter schiebt alle wartenden Nachrichten jetzt ein",
-      "compacting": "Kontext wird komprimiert…"
+      "compactingTime": "Kontext wird komprimiert… {{time}}",
+      "compactingProgress": "Kontext wird komprimiert… {{time}} · {{chars}} Zeichen Zusammenfassung"
     }
   },
   "tool": {

@@ -314,7 +314,8 @@
       "readOnly": "Accès en lecture seule — consultation uniquement",
       "queue": "Entrée met en attente pour après, Cmd/Ctrl+Entrée intervient maintenant",
       "steerQueue": "Cmd/Ctrl+Entrée envoie maintenant tous les messages en attente",
-      "compacting": "Compression du contexte…"
+      "compactingTime": "Compression du contexte… {{time}}",
+      "compactingProgress": "Compression du contexte… {{time}} · {{chars}} caractères de résumé"
     }
   },
   "tool": {

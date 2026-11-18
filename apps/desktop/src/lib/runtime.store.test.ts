@@ -3482,7 +3482,7 @@ describe("manual context compaction", () => {
       "deepseek-v4-flash",
     );
     // The spinner is up while the summary runs (cleared by the compacted seam).
-    expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toBe(true);
+    expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toMatchObject({ chars: 0, auto: false });
   });
 
   it("clears the spinner and reports failure when the endpoint rejects", async () => {
@@ -3501,7 +3501,7 @@ describe("manual context compaction", () => {
 
   it("clears the flag on the compacted seam and on idle (safety net)", async () => {
     await useRuntimeStore.getState().compactContext("ses_1");
-    expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toBe(true);
+    expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toMatchObject({ chars: 0, auto: false });
     mocks.fireEvent({ type: "session.compacted", sessionId: "ses_1" });
     expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toBeUndefined();
 
@@ -3523,12 +3523,46 @@ describe("manual context compaction", () => {
     ]);
     expect(mocks.compactSessionSpy).toHaveBeenCalledWith("ses_1", "deepseek", "deepseek-v4-flash");
     expect(mocks.compactSessionSpy).toHaveBeenCalledWith("ses_2", "anthropic", "claude-sonnet-4");
-    expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toBe(true);
-    expect(useRuntimeStore.getState().compactingSessions["ses_2"]).toBe(true);
+    expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toMatchObject({ chars: 0, auto: false });
+    expect(useRuntimeStore.getState().compactingSessions["ses_2"]).toMatchObject({ auto: false });
     // One session's seam clears only its own flag.
     mocks.fireEvent({ type: "session.compacted", sessionId: "ses_1" });
     expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toBeUndefined();
-    expect(useRuntimeStore.getState().compactingSessions["ses_2"]).toBe(true);
+    expect(useRuntimeStore.getState().compactingSessions["ses_2"]).toMatchObject({ auto: false });
+  });
+
+  it("shows the runtime's own compaction and counts the summary as it is written", () => {
+    mocks.fireEvent({ type: "session.compacting", sessionId: "ses_1", auto: true });
+    expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toMatchObject({ chars: 0, auto: true });
+    mocks.fireEvent({ type: "session.compaction.progress", sessionId: "ses_1", chars: 1200 });
+    mocks.fireEvent({ type: "session.compaction.progress", sessionId: "ses_1", chars: 300 });
+    expect(useRuntimeStore.getState().compactingSessions["ses_1"]?.chars).toBe(1500);
+    mocks.fireEvent({ type: "session.compacted", sessionId: "ses_1", auto: true });
+    expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toBeUndefined();
+  });
+
+  it("a failed compaction unlocks the composer", async () => {
+    await useRuntimeStore.getState().compactContext("ses_1");
+    mocks.fireEvent({ type: "error", sessionId: "ses_1", message: "Compaction failed" });
+    expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toBeUndefined();
+  });
+
+  // 2026-11-17: the user started a compaction and switched screens; the folder's
+  // stream closed, the compaction ended two minutes later unseen, and the
+  // composer stayed locked. The catch-up finds it finished in the history.
+  it("a compaction that ended unseen is found in the history and unlocks", async () => {
+    await useRuntimeStore.getState().compactContext("ses_1");
+    mocks.messages = [{ role: "user", created: Date.now() - 60_000, parts: [{ type: "text", text: "old" }] }];
+    await useRuntimeStore.getState().reconcileRunning();
+    // Not finished yet: nothing after the request.
+    expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toBeDefined();
+    mocks.messages = [
+      ...mocks.messages,
+      { role: "user", id: "cmp", created: Date.now(), parts: [{ type: "compaction", auto: false }] },
+    ];
+    await useRuntimeStore.getState().reconcileRunning();
+    expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toBeUndefined();
+    expect(useRuntimeStore.getState().threads["ses_1"].blocks.some((b) => b.kind === "compaction")).toBe(true);
   });
 });
 

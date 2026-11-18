@@ -108,6 +108,8 @@ export function startMockOpenCode(port = 0): Promise<MockOpenCode> {
   const streamCompactedTurn = (sessionID: string) => {
     push("session.execution.started", { sessionID }, false);
     push("session.compaction.started", { sessionID, reason: "auto" });
+    push("session.compaction.delta", { sessionID, text: "summ" }, false);
+    push("session.compaction.delta", { sessionID, text: "ary" }, false);
     push("session.compaction.ended", { sessionID, reason: "auto", text: "summary" });
     push("session.step.started", { sessionID, agent: "build", assistantMessageID: "m3", started: 1 });
     push("session.text.ended", { sessionID, assistantMessageID: "m3", ordinal: 0, text: "Carrying on." });

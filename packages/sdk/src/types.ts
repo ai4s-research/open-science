@@ -189,6 +189,22 @@ export interface CompactedEvent {
   overflow?: boolean;
 }
 
+/** The runtime started summarizing the conversation, on its own or because the
+ *  user asked. `session.compacted` or an error ends it. */
+export interface CompactingEvent {
+  type: "session.compacting";
+  sessionId: string;
+  auto: boolean;
+}
+
+/** More of the summary was written: `chars` new characters. A summary of a long
+ *  conversation takes minutes, and this is the only sign it is moving. */
+export interface CompactionProgressEvent {
+  type: "session.compaction.progress";
+  sessionId: string;
+  chars: number;
+}
+
 /** One item of an agent's task list. */
 export interface TodoItem {
   content: string;
@@ -239,6 +255,8 @@ export type OpenCodeEvent =
   | TextUpdatedEvent
   | ReasoningUpdatedEvent
   | CompactedEvent
+  | CompactingEvent
+  | CompactionProgressEvent
   | TodosUpdatedEvent
   | MessageUsageEvent
   | ContextUsageEvent

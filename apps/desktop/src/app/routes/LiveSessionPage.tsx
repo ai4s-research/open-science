@@ -77,7 +77,10 @@ export function LiveSessionPage() {
   const switching = useRuntimeStore((s) => s.switching);
   const sessions = useRuntimeStore((s) => s.sessions);
   const workspace = useRuntimeStore((s) => s.workspace);
-  const runningCount = useRuntimeStore((s) => Object.keys(s.runningSessions).length);
+  // Turns and compactions alike: either can end while its folder's stream is shut.
+  const runningCount = useRuntimeStore(
+    (s) => Object.keys(s.runningSessions).length + Object.keys(s.compactingSessions).length,
+  );
   const openSession = useRuntimeStore((s) => s.openSession);
   const loadHistory = useRuntimeStore((s) => s.loadHistory);
   const resetDraftView = useRuntimeStore((s) => s.resetDraftView);
@@ -203,8 +206,9 @@ export function LiveSessionPage() {
     }
   }, [focusedSid, connected, sessionDir, openSession, resetDraftView]);
 
-  // One backstop poll for the whole layout: if any pane's session.idle was lost
-  // (SSE reconnect windows), re-check the server so no spinner outlives its turn.
+  // One backstop poll for the whole layout: if any pane's session.idle or
+  // compaction end was lost (SSE reconnect windows, a folder off screen),
+  // re-check the server so no spinner outlives its turn.
   useEffect(() => {
     if (runningCount === 0) return;
     const timer = window.setInterval(() => void reconcileRunning(), 15_000);

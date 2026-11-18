@@ -310,7 +310,8 @@
       "readOnly": "読み取り専用アクセス — 閲覧のみ",
       "queue": "Enter でこのターンの後にキュー、Cmd/Ctrl+Enter で今すぐ割り込み",
       "steerQueue": "Cmd/Ctrl+Enter でキュー内のすべてを今すぐ割り込み送信",
-      "compacting": "コンテキストを圧縮中…"
+      "compactingTime": "コンテキストを圧縮中… {{time}}",
+      "compactingProgress": "コンテキストを圧縮中… {{time}} · 要約 {{chars}} 文字"
     }
   },
   "tool": {

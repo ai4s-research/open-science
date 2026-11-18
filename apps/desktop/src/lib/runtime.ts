@@ -574,11 +574,13 @@ interface RuntimeState {
   /** Epoch ms the current sidecar started; 0 until known. Anything stored
    *  before it cannot be in flight now. */
   runtimeStartedAt: number;
-  /** Sessions a manual "compress context" was requested for. The POST admits
-   *  the request; the flag stays until the compaction part folds in
-   *  (`session.compacted`) or the session reports idle, and drives the spinner
-   *  on the composer's compact button. */
-  compactingSessions: Record<string, boolean>;
+  /** Sessions being compacted, by the user or by the runtime on its own, with
+   *  how far the summary has got. Set by the compact request or the runtime's
+   *  "started"; cleared when the compaction part folds in (`session.compacted`),
+   *  the session reports idle or an error, or `reconcileRunning` finds the
+   *  finished compaction in the history (its events were missed while the
+   *  folder was off screen). */
+  compactingSessions: Record<string, CompactProgress>;
   /** Switch to an existing folder, or (with `dated`) create a new dated one.
    *  `key` is the draft slot the switch was made for — the folder becomes that
    *  draft's destination. Defaults to the global slot. */
@@ -1270,6 +1272,22 @@ export async function startSessionScreen(projectId: string, agentId?: string): P
 /** The composer's agent switch: "build" edits and runs; "plan" is OpenCode's
  *  read-only planning agent (edits denied except its plan .md file). */
 export type AgentMode = "build" | "plan";
+
+/** A compaction in progress: when it started (epoch ms), how many characters
+ *  of the summary have been written, and whether the runtime started it. */
+export interface CompactProgress {
+  startedAt: number;
+  chars: number;
+  auto: boolean;
+}
+
+/** The history holds a compaction finished since `startedAt`. Clocks of the app
+ *  and the runtime are the same machine's, so a small margin is enough. */
+export function compactionFinishedSince(messages: HistoryMessage[], startedAt: number): boolean {
+  return messages.some(
+    (m) => (m.created ?? 0) >= startedAt - 5_000 && m.parts.some((p) => p.type === "compaction"),
+  );
+}
 
 /** A message typed while its session's turn was running (Enter while busy).
  *  `attachments` are the composer's chip names, as `sendPrompt` takes them. */
@@ -3698,6 +3716,7 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
         if (
           event.type !== "text.updated" &&
           event.type !== "reasoning.updated" &&
+          event.type !== "session.compaction.progress" &&
           !(event.type === "tool.updated" && event.status === "running")
         )
           void logDebug(
@@ -3819,6 +3838,13 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
           // the thread already says "Interrupted"; don't add a second red line.
           if (sid) clearLiveFolds(sid);
           if (sid) clearStreamCoalesce(sid);
+          // A failed compaction ends here: unlock the composer, whatever follows.
+          if (sid && get().compactingSessions[sid])
+            set((s) => {
+              const compactingSessions = { ...s.compactingSessions };
+              delete compactingSessions[sid];
+              return { compactingSessions };
+            });
           if (sid && backgroundReviewParent) {
             finishAutoReview(set, get, sid, false);
             set((s) => {
@@ -4016,21 +4042,38 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
         }
         if (event.type === "session.idle") clearLiveFolds(sid);
         if (event.type === "session.idle") clearStreamCoalesce(sid);
-        // A manual compaction finished: the "Context compacted" seam just folded
-        // in, so subsequent turns already run on the bounded context. Clear the
-        // composer spinner and confirm. Idle also clears, as a safety net: a
-        // compaction that ends without a visible part must not pin the flag and
-        // leave the button spinning forever.
-        if (
-          get().compactingSessions[sid] &&
-          (event.type === "session.compacted" || event.type === "session.idle")
-        ) {
+        // A compaction started (the runtime's own included) or wrote more of its
+        // summary: the composer shows how long it has run and how far it got.
+        if (event.type === "session.compacting") {
+          set((s) => ({
+            compactingSessions: {
+              ...s.compactingSessions,
+              [sid]: { startedAt: s.compactingSessions[sid]?.startedAt ?? Date.now(), chars: 0, auto: event.auto },
+            },
+          }));
+          return;
+        }
+        if (event.type === "session.compaction.progress") {
+          const p = get().compactingSessions[sid];
+          if (p)
+            set((s) => ({
+              compactingSessions: { ...s.compactingSessions, [sid]: { ...p, chars: p.chars + event.chars } },
+            }));
+          return;
+        }
+        // A compaction finished: the "Context compacted" seam just folded in, so
+        // subsequent turns already run on the bounded context. Clear the
+        // composer's progress and confirm one the user asked for. Idle also
+        // clears (an error does, above): a compaction that ends without a
+        // visible part must not leave the composer locked.
+        const compacting = get().compactingSessions[sid];
+        if (compacting && (event.type === "session.compacted" || event.type === "session.idle")) {
           set((s) => {
             const compactingSessions = { ...s.compactingSessions };
             delete compactingSessions[sid];
             return { compactingSessions };
           });
-          if (event.type === "session.compacted") toast.success(i18n.t("runtime.compact.done"));
+          if (event.type === "session.compacted" && !compacting.auto) toast.success(i18n.t("runtime.compact.done"));
         }
         // Idle after a user interrupt: the thread already ends with "Interrupted"
         // — keep the locks clear and skip the fold. An abort can emit MORE than
@@ -5144,7 +5187,9 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
     // context-limit override: that config is shared, so squeezing this
     // conversation would squeeze every other session on the same model.
     const meta = get().sessions.find((s) => s.id === sid);
-    set((s) => ({ compactingSessions: { ...s.compactingSessions, [sid]: true } }));
+    set((s) => ({
+      compactingSessions: { ...s.compactingSessions, [sid]: { startedAt: Date.now(), chars: 0, auto: false } },
+    }));
     try {
       await c.compactSession(sid, meta?.model?.providerID, meta?.model?.id);
     } catch (err) {
@@ -5257,8 +5302,33 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
   revertMessage: async (messageID, sessionId) => revertToMessage(set, get, messageID, sessionId),
 
   reconcileRunning: async () => {
+    if (!client) return;
+    // A compaction whose end was missed: its folder's stream was closed while
+    // the user looked at another screen (2026-11-17: a two-minute compaction
+    // left the composer locked for good). The history shows it finished.
+    for (const [sid, progress] of Object.entries(get().compactingSessions)) {
+      const c = clientForSession(get, sid);
+      if (!c || get().runningSessions[sid]) continue;
+      try {
+        const messages = await c.getMessages(sid);
+        if (!compactionFinishedSince(messages, progress.startedAt)) continue;
+        if (get().compactingSessions[sid]?.startedAt !== progress.startedAt) continue;
+        void logDebug(`reconcile: missed compaction end for ${sid} — unlocking`);
+        set((s) => {
+          const compactingSessions = { ...s.compactingSessions };
+          delete compactingSessions[sid];
+          return {
+            compactingSessions,
+            threads: { ...s.threads, [sid]: { ...historyToThread(messages, s.commands), loaded: true } },
+          };
+        });
+        if (!progress.auto) toast.success(i18n.t("runtime.compact.done"));
+      } catch {
+        /* best-effort — the next reconnect or poll tries again */
+      }
+    }
     const running = Object.keys(get().runningSessions);
-    if (!client || running.length === 0) return;
+    if (running.length === 0) return;
     for (const sid of running) {
       const c = clientForSession(get, sid);
       if (!c) continue;
@@ -5271,11 +5341,15 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
         set((s) => {
           const runningSessions = { ...s.runningSessions };
           const shellTurns = { ...s.shellTurns };
+          // An automatic compaction runs inside the turn and is over with it.
+          const compactingSessions = { ...s.compactingSessions };
           delete runningSessions[sid];
           delete shellTurns[sid];
+          delete compactingSessions[sid];
           return {
             runningSessions,
             shellTurns,
+            compactingSessions,
             // The idle was missed, so the tail of the turn was too — replace
             // the thread with the full history rather than leave it stale.
             threads: {
