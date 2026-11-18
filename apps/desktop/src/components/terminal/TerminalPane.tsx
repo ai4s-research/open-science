@@ -50,6 +50,7 @@ import { readCopiedFiles } from "./terminalPaste";
 import { installTapToType } from "./terminalTouch";
 import { PANE_MENU_ATTR } from "@/components/session/mobileChrome";
 import { deferPausedSelectionRepaint, terminalGpu } from "./terminalGpu";
+import { keepInputMethodOutOfDrags } from "./terminalSelect";
 
 /**
  * A real shell in a pane.
@@ -264,6 +265,9 @@ export function TerminalPane({
       });
       term.open(container);
       const untouch = installTapToType(container, term.textarea);
+      const undrag = term.textarea
+        ? keepInputMethodOutOfDrags(container, term.textarea, () => term.focus())
+        : () => {};
       // Files copied in Finder or Explorer reach the paste event with no
       // usable text, so xterm pasted nothing: paste their paths instead.
       // Caught before xterm's own listener; text pastes are left to it.
@@ -642,6 +646,7 @@ export function TerminalPane({
           container.removeEventListener("paste", onPaste, true);
           container.removeEventListener("input", onInput, true);
           untouch();
+          undrag();
           clearTimeout(pasteWait);
           input.dispose();
           links.dispose();
