@@ -2,43 +2,53 @@
  * Keeps the input method out of a mouse selection.
  *
  * While a field takes text, WebKit on macOS hands every mouse event to the
- * input method first, and the system's Chinese and Japanese ones answer each
- * by asking the page which character is under the pointer
+ * input method first and passes it on to the page only once the input method
+ * answers. The system's and third party Chinese input methods (WeType here)
+ * answer each by asking the page which character is under the pointer
  * (`characterIndexForPoint`), a round trip to the page that the event waits
- * on. Over a terminal, its canvas has no text there, and the page walks the
- * document for the nearest character. Dragging a selection queued one such
- * walk per move, and the selection crawled behind the pointer (2026-11-18,
- * sampled: 80% of the page's work during a drag was that lookup).
+ * on. Dragging a selection queued one such trip per move, and the highlight
+ * stuck behind the pointer (2026-11-18: smooth with the ABC layout, stuck
+ * with WeType; a screen recording showed it frozen at a spot the pointer had
+ * left a second before).
  *
- * xterm's text field is what takes text, so it lets go once a press starts
- * to drag, and takes the keyboard back on release.
+ * xterm's text field is what takes text, so it lets go as soon as the left
+ * button goes down (after xterm's own press handler, which focuses it), and
+ * takes the keyboard back on release. Waiting for the first move is too late:
+ * that move is itself stuck behind the input method.
  */
 export function keepInputMethodOutOfDrags(
   container: HTMLElement,
   textarea: HTMLTextAreaElement,
   focus: () => void,
 ): () => void {
-  let start: { x: number; y: number } | null = null;
+  let pressed = false;
   let released = false;
-  const onMove = (e: PointerEvent) => {
-    if (!start || released || Math.hypot(e.clientX - start.x, e.clientY - start.y) < DRAG_SLOP_PX) return;
-    if (document.activeElement !== textarea) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const release = () => {
+    if (!pressed || document.activeElement !== textarea) return;
     released = true;
     textarea.blur();
   };
   const onUp = () => {
-    window.removeEventListener("pointermove", onMove, true);
+    window.removeEventListener("mousedown", release);
+    window.removeEventListener("pointermove", release, true);
     window.removeEventListener("pointerup", onUp, true);
     window.removeEventListener("pointercancel", onUp, true);
-    start = null;
+    clearTimeout(timer);
+    pressed = false;
     if (released) focus();
     released = false;
   };
   const onDown = (e: PointerEvent) => {
     if (e.pointerType !== "mouse" || e.button !== 0) return;
-    start = { x: e.clientX, y: e.clientY };
+    pressed = true;
     released = false;
-    window.addEventListener("pointermove", onMove, true);
+    // Bubbling mousedown on window runs after xterm's handlers; the timer
+    // covers a press whose mousedown xterm stops from bubbling.
+    window.addEventListener("mousedown", release);
+    timer = setTimeout(release, 0);
+    // Anything that focuses the field again mid-drag is undone on the next move.
+    window.addEventListener("pointermove", release, true);
     window.addEventListener("pointerup", onUp, true);
     window.addEventListener("pointercancel", onUp, true);
   };
@@ -48,6 +58,3 @@ export function keepInputMethodOutOfDrags(
     onUp();
   };
 }
-
-/** Movement that makes a press a drag rather than a click. */
-const DRAG_SLOP_PX = 3;
