@@ -25,6 +25,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 vt100 = "0.18"
 # The terminal host (termd.rs) owns the PTYs; same version the desktop uses.
 portable-pty = "0.9"
+# The terminal host keeps each terminal's screen (terminal_screen.rs).
+alacritty_terminal = { version = "0.26", default-features = false }
 
 # System proxy on Windows is read through WinHTTP (manual proxy, bypass list
 # and PAC evaluation) rather than by parsing the registry — see system_proxy.rs.

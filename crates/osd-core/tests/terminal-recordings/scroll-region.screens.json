@@ -1,0 +1,128 @@
+[
+  {
+    "at": 415,
+    "cols": 80,
+    "resized": 0,
+    "rows": 24,
+    "screen": "line 0 of history 中文0\r\nline 1 of history 中文1\r\nline 2 of history 中文2\r\nline 3 of history 中文3\r\nline 4 of history 中文4\r\nline 5 of history 中文5\r\nline 6 of history 中文6\r\nline 7 of history 中文7\r\nline 8 of history 中文8\r\nline 9 of history 中文9\r\nline 10 of history 中文10\r\nline 11 of history 中文11\r\nline 12 of history 中文12\r\nline 13 of history 中文13\r\nline 14 of history 中文14\r\nline 15 of history 中文15\r\nline 16 of history 中文16\r\nline\r\n\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[18;5H\u001b[0m\u001b[?25l"
+  },
+  {
+    "at": 830,
+    "cols": 80,
+    "resized": 0,
+    "rows": 24,
+    "screen": "line 0 of history 中文0\r\nline 1 of history 中文1\r\nline 2 of history 中文2\r\nline 3 of history 中文3\r\nline 4 of history 中文4\r\nline 5 of history 中文5\r\nline 6 of history 中文6\r\nline 7 of history 中文7\r\nline 8 of history 中文8\r\nline 9 of history 中文9\r\nline 10 of history 中文10\r\nline 11 of history 中文11\r\nline 12 of history 中文12\r\nline 13 of history 中文13\r\nline 14 of history 中文14\r\nline 15 of history 中文15\r\nline 16 of history 中文16\r\nline 17 of history 中文17\r\nline 18 of history 中文18\r\nline 19 of history 中文19\r\nline 20 of history 中文20\r\nline 21 of history 中文21\r\nline 22 of history 中文22\r\nline 23 of history 中文23\r\nline 24 of history 中文24\r\n\u001b[0;33minserted 0\u001b[0m via region scroll\r\n┃ viewport row 0\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[19;17H\u001b[0m\u001b[?25l"
+  },
+  {
+    "at": 1245,
+    "cols": 80,
+    "resized": 0,
+    "rows": 24,
+    "screen": "line 0 of history 中文0\r\nline 1 of history 中文1\r\nline 2 of history 中文2\r\nline 3 of history 中文3\r\nline 4 of history 中文4\r\nline 5 of history 中文5\r\nline 6 of history 中文6\r\nline 7 of history 中文7\r\nline 8 of history 中文8\r\nline 9 of history 中文9\r\nline 10 of history 中文10\r\nline 11 of history 中文11\r\nline 12 of history 中文12\r\nline 13 of history 中文13\r\nline 14 of history 中文14\r\nline 15 of history 中文15\r\nline 16 of history 中文16\r\nline 17 of history 中文17\r\nline 18 of history 中文18\r\nline 19 of history 中文19\r\nline 20 of history 中文20\r\nline 21 of history 中文21\r\nline 22 of history 中文22\r\nline 23 of history 中文23\r\nline 24 of history 中文24\r\n\u001b[0;33minserted 0\u001b[0m via region scroll\r\n\u001b[0;33minserted 1\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 2\u001b[0m via region scroll 长长\r\n┃ viewport row 0 k=1\r\n┃ viewport row 1 k=1\r\n┃ viewport row 2 k=1\r\n┃ viewport row 3 k=1\r\n┃ viewport row 4 k=1\r\n\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[1;1H\u001b[0m\u001b[?25l\u001b[19;"
+  },
+  {
+    "at": 1660,
+    "cols": 80,
+    "resized": 0,
+    "rows": 24,
+    "screen": "line 0 of history 中文0\r\nline 1 of history 中文1\r\nline 2 of history 中文2\r\nline 3 of history 中文3\r\nline 4 of history 中文4\r\nline 5 of history 中文5\r\nline 6 of history 中文6\r\nline 7 of history 中文7\r\nline 8 of history 中文8\r\nline 9 of history 中文9\r\nline 10 of history 中文10\r\nline 11 of history 中文11\r\nline 12 of history 中文12\r\nline 13 of history 中文13\r\n\r\n\r\nline 15 of history 中文15\r\nline 16 of history 中文16\r\nline 17 of history 中文17\r\nline 18 of history 中文18\r\nline 19 of history 中文19\r\nline 20 of history 中文20\r\nline 21 of history 中文21\r\nline 22 of history 中文22\r\nline 23 of history 中文23\r\nline 24 of history 中文24\r\n\u001b[0;33minserted 0\u001b[0m via region scroll\r\n\u001b[0;33minserted 1\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 3\u001b[0m via region scroll 长长长\r\n┃ viewport row 0 k=3\r\n┃ viewport row 1 k=3\r\n┃ viewport row 2 k=3\r\n┃ viewport row 3 k=3\r\n┃ viewport row 4 k=3\r\n\u001b[3;10r\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[1;1H\u001b[0m\u001b[?25l\u001b[3"
+  },
+  {
+    "at": 2075,
+    "cols": 80,
+    "resized": 0,
+    "rows": 24,
+    "screen": "line 0 of history 中文0\r\nline 1 of history 中文1\r\nline 2 of history 中文2\r\nline 3 of history 中文3\r\nline 4 of history 中文4\r\nline 5 of history 中文5\r\nline 6 of history 中文6\r\nline 7 of history 中文7\r\nline 8 of history 中文8\r\nline 9 of history 中文9\r\nline 10 of history 中文10\r\nline 11 of history 中文11\r\nline 12 of history 中文12\r\n\r\n\r\nline 13 of history 中文13\r\n\r\n\r\nline 15 of history 中文15\r\nline 16 of history 中文16\r\nline 17 of history 中文17\r\nline 20 of history 中文20\r\nline 21 of history 中文21\r\nline 22 of history 中文22\r\nline 23 of history 中文23\r\nline 24 of history 中文24\r\n\u001b[0;33minserted 0\u001b[0m via region scroll\r\n\u001b[0;33minserted 1\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 3\u001b[0m via region scroll 长长长\r\n\u001b[0;33minserted 4\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 5\u001b[0m via region scroll 长长长长长\r\n┃ viewport row 0 k=5\r\n┃ viewport row 1 k=5\r\n┃ viewport row 2 k=5\r\n┃ v\r\n\r\n\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[22;4H\u001b[0m\u001b[?25l"
+  },
+  {
+    "at": 2490,
+    "cols": 80,
+    "resized": 0,
+    "rows": 24,
+    "screen": "line 0 of history 中文0\r\nline 1 of history 中文1\r\nline 2 of history 中文2\r\nline 3 of history 中文3\r\nline 4 of history 中文4\r\nline 5 of history 中文5\r\nline 6 of history 中文6\r\nline 7 of history 中文7\r\nline 8 of history 中文8\r\nline 9 of history 中文9\r\nline 10 of history 中文10\r\nline 11 of history 中文11\r\nline 12 of history 中文12\r\n\r\n\r\nline 13 of history 中文13\r\n\r\n\r\nline 15 of history 中文15\r\nline 16 of history 中文16\r\nline 17 of history 中文17\r\nline 20 of history 中文20\r\nline 21 of history 中文21\r\nline 22 of history 中文22\r\nline 23 of history 中文23\r\nline 24 of history 中文24\r\n\u001b[0;33minserted 0\u001b[0m via region scroll\r\n\u001b[0;33minserted 1\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 3\u001b[0m via region scroll 长长长\r\n\u001b[0;33minserted 4\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 5\u001b[0m via region scroll 长长长长长\r\n\u001b[0;33minserted 6\u001b[0m via region scroll 长长长长长长\r\n\u001b[0;33minserted 7\u001b[0m via region scroll\r\n┃ viewport row 0 k=7\r\n┃ viewport row 1 k=7\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[21;1H\u001b[0m\u001b[?25l\u001b[2"
+  },
+  {
+    "at": 2905,
+    "cols": 80,
+    "resized": 0,
+    "rows": 24,
+    "screen": "line 0 of history 中文0\r\nline 1 of history 中文1\r\nline 2 of history 中文2\r\nline 3 of history 中文3\r\nline 4 of history 中文4\r\nline 5 of history 中文5\r\nline 6 of history 中文6\r\nline 7 of history 中文7\r\nline 8 of history 中文8\r\nline 9 of history 中文9\r\nline 10 of history 中文10\r\nline 11 of history 中文11\r\nline 12 of history 中文12\r\n\r\n\r\nline 13 of history 中文13\r\n\r\n\r\nline 15 of history 中文15\r\n\r\n\r\nline 17 of history 中文17\r\nline 20 of history 中文20\r\nline 21 of history 中文21\r\nline 22 of history 中文22\r\nline 23 of history 中文23\r\nline 24 of history 中文24\r\n\u001b[0;33minserted 0\u001b[0m via region scroll\r\n\u001b[0;33minserted 1\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 3\u001b[0m via region scroll 长长长\r\n\u001b[0;33minserted 4\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 5\u001b[0m via region scroll 长长长长长\r\n\u001b[0;33minserted 6\u001b[0m via region scroll 长长长长长长\r\n\u001b[0;33minserted 8\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 9\u001b[0m via region scroll 长长\r\n┃ viewpor\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[19;10H\u001b[0m\u001b[?25l"
+  },
+  {
+    "at": 2997,
+    "cols": 60,
+    "resized": 1,
+    "rows": 24,
+    "screen": "line 0 of history 中文0\r\nline 1 of history 中文1\r\nline 2 of history 中文2\r\nline 3 of history 中文3\r\nline 4 of history 中文4\r\nline 5 of history 中文5\r\nline 6 of history 中文6\r\nline 7 of history 中文7\r\nline 8 of history 中文8\r\nline 9 of history 中文9\r\nline 10 of history 中文10\r\nline 11 of history 中文11\r\nline 12 of history 中文12\r\n\r\n\r\nline 13 of history 中文13\r\n\r\n\r\nline 15 of history 中文15\r\n\r\n\r\nline 17 of history 中文17\r\nline 20 of history 中文20\r\nline 21 of history 中文21\r\nline 22 of history 中文22\r\nline 23 of history 中文23\r\nline 24 of history 中文24\r\n\u001b[0;33minserted 0\u001b[0m via region scroll\r\n\u001b[0;33minserted 1\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 3\u001b[0m via region scroll 长长长\r\n\u001b[0;33minserted 4\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 5\u001b[0m via region scroll 长长长长长\r\n\u001b[0;33minserted 6\u001b[0m via region scroll 长长长长长长\r\n\u001b[0;33minserted 8\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 9\u001b[0m via region scroll 长长\r\n┃ viewport row 0 k=9\r\n┃ viewport row 1 k=9\r\n┃ viewport row 2 k=9\r\n┃ viewpo\r\n\r\n\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[22;9H\u001b[0m\u001b[?25l"
+  },
+  {
+    "at": 3320,
+    "cols": 60,
+    "resized": 1,
+    "rows": 24,
+    "screen": "line 0 of history 中文0\r\nline 1 of history 中文1\r\nline 2 of history 中文2\r\nline 3 of history 中文3\r\nline 4 of history 中文4\r\nline 5 of history 中文5\r\nline 6 of history 中文6\r\nline 7 of history 中文7\r\nline 8 of history 中文8\r\nline 9 of history 中文9\r\nline 10 of history 中文10\r\nline 11 of history 中文11\r\nline 12 of history 中文12\r\n\r\n\r\nline 13 of history 中文13\r\n\r\n\r\nline 15 of history 中文15\r\n\r\n\r\n\r\n\r\nline 17 of history 中文17\r\nline 20 of history 中文20\r\nline 21 of history 中文21\r\nline 22 of history 中文22\r\nline 23 of history 中文23\r\n\u001b[0;33minserted 1\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 3\u001b[0m via region scroll 长长长\r\n\u001b[0;33minserted 4\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 5\u001b[0m via region scroll 长长长长长\r\n\u001b[0;33minserted 6\u001b[0m via region scroll 长长长长长长\r\n\u001b[0;33minserted 8\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 9\u001b[0m via region scroll 长长\r\n\u001b[0;33minserted 10\u001b[0m via region scroll 长长长\r\n\u001b[0;33minserted\u001b[0m\r\n┃ viewport row 0 k=10\r\n┃ viewport row 1 k=10\r\n┃ viewport row 2 k=10\r\n┃ viewport row 3 k=10\r\n┃ viewport row 4 k=10\r\n\u001b[1;18r\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[18;9H\u001b[0;33m\u001b[?25l"
+  },
+  {
+    "at": 3735,
+    "cols": 60,
+    "resized": 1,
+    "rows": 24,
+    "screen": "line 0 of history 中文0\r\nline 1 of history 中文1\r\nline 2 of history 中文2\r\nline 3 of history 中文3\r\nline 4 of history 中文4\r\nline 5 of history 中文5\r\nline 6 of history 中文6\r\nline 7 of history 中文7\r\nline 8 of history 中文8\r\nline 9 of history 中文9\r\nline 10 of history 中文10\r\nline 11 of history 中文11\r\nline 12 of history 中文12\r\n\r\n\r\nline 13 of history 中文13\r\n\r\n\r\nline 15 of history 中文15\r\n\r\n\r\n\r\n\r\nline 17 of history 中文17\r\nline 20 of history 中文20\r\nline 21 of history 中文21\r\nline 22 of history 中文22\r\nline 23 of history 中文23\r\n\u001b[0;33minserted 1\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 3\u001b[0m via region scroll 长长长\r\n\u001b[0;33minserted 4\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 5\u001b[0m via region scroll 长长长长长\r\n\u001b[0;33minserted 6\u001b[0m via region scroll 长长长长长长\r\n\u001b[0;33minserted 8\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 9\u001b[0m via region scroll 长长\r\n\u001b[0;33minserted 10\u001b[0m via region scroll 长长长\r\n\u001b[0;33minserted 11\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 12\u001b[0m via region scroll 长长长长长\r\n┃ viewport row 0 k=12\r\n┃ viewport row 1 k=12\r\n┃ viewport row 2 k=12\r\n┃ viewport row 3 k=12\r\n\r\n\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[23;1H\u001b[0m\u001b[?25l"
+  },
+  {
+    "at": 4150,
+    "cols": 60,
+    "resized": 1,
+    "rows": 24,
+    "screen": "line 0 of history 中文0\r\nline 1 of history 中文1\r\nline 2 of history 中文2\r\nline 3 of history 中文3\r\nline 4 of history 中文4\r\nline 5 of history 中文5\r\nline 6 of history 中文6\r\nline 7 of history 中文7\r\nline 8 of history 中文8\r\nline 9 of history 中文9\r\nline 10 of history 中文10\r\nline 11 of history 中文11\r\nline 12 of history 中文12\r\n\r\n\r\nline 13 of history 中文13\r\n\r\n\r\nline 15 of history 中文15\r\n\r\n\r\n\r\n\r\nline 17 of history 中文17\r\n\r\n\r\nline 21 of history 中文21\r\nline 22 of history 中文22\r\nline 23 of history 中文23\r\n\u001b[0;33minserted 1\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 3\u001b[0m via region scroll 长长长\r\n\u001b[0;33minserted 4\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 5\u001b[0m via region scroll 长长长长长\r\n\u001b[0;33minserted 6\u001b[0m via region scroll 长长长长长长\r\n\u001b[0;33minserted 8\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 9\u001b[0m via region scroll 长长\r\n\u001b[0;33minserted 10\u001b[0m via region scroll 长长长\r\n\u001b[0;33minserted 11\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 13\u001b[0m via region scroll 长长长长长长\r\n\u001b[0;33minserted 14\u001b[0m via region scroll\r\n┃ viewport row 0 k=14\r\n┃ viewport row 1 k=14\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[21;1H\u001b[0m\u001b[?25l\u001b"
+  },
+  {
+    "at": 4565,
+    "cols": 60,
+    "resized": 1,
+    "rows": 24,
+    "screen": "line 0 of history 中文0\r\nline 1 of history 中文1\r\nline 2 of history 中文2\r\nline 3 of history 中文3\r\nline 4 of history 中文4\r\nline 5 of history 中文5\r\nline 6 of history 中文6\r\nline 7 of history 中文7\r\nline 8 of history 中文8\r\nline 9 of history 中文9\r\nline 10 of history 中文10\r\nline 11 of history 中文11\r\nline 12 of history 中文12\r\n\r\n\r\nline 13 of history 中文13\r\n\r\n\r\nline 15 of history 中文15\r\n\r\n\r\n\r\n\r\nline 17 of history 中文17\r\n\r\n\r\nline 21 of history 中文21\r\nline 22 of history 中文22\r\nline 23 of history 中文23\r\n\u001b[0;33minserted 1\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 3\u001b[0m via region scroll 长长长\r\n\u001b[0;33minserted 4\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 5\u001b[0m via region scroll 长长长长长\r\n\u001b[0;33minserted 6\u001b[0m via region scroll 长长长长长长\r\n\u001b[0;33minserted 8\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 9\u001b[0m via region scroll 长长\r\n\u001b[0;33minserted 10\u001b[0m via region scroll 长长长\r\n\u001b[0;33minserted 11\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 13\u001b[0m via region scroll 长长长长长长\r\n\u001b[0;33minserted 14\u001b[0m via region scroll\r\n\u001b[0;33minserted 15\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 16\u001b[0m via region scroll 长长\r\n┃ viewport row 0\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[19;18H\u001b[0m\u001b[?25l"
+  },
+  {
+    "at": 4662,
+    "cols": 90,
+    "resized": 2,
+    "rows": 30,
+    "screen": "line 0 of history 中文0\r\nline 1 of history 中文1\r\nline 2 of history 中文2\r\nline 3 of history 中文3\r\nline 4 of history 中文4\r\nline 5 of history 中文5\r\nline 6 of history 中文6\r\nline 7 of history 中文7\r\nline 8 of history 中文8\r\nline 9 of history 中文9\r\nline 10 of history 中文10\r\nline 11 of history 中文11\r\nline 12 of history 中文12\r\n\r\n\r\nline 13 of history 中文13\r\n\r\n\r\nline 15 of history 中文15\r\n\r\n\r\n\r\n\r\nline 17 of history 中文17\r\n\r\n\r\nline 21 of history 中文21\r\nline 22 of history 中文22\r\nline 23 of history 中文23\r\n\u001b[0;33minserted 1\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 3\u001b[0m via region scroll 长长长\r\n\u001b[0;33minserted 4\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 5\u001b[0m via region scroll 长长长长长\r\n\u001b[0;33minserted 6\u001b[0m via region scroll 长长长长长长\r\n\u001b[0;33minserted 8\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 9\u001b[0m via region scroll 长长\r\n\u001b[0;33minserted 10\u001b[0m via region scroll 长长长\r\n\u001b[0;33minserted 11\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 13\u001b[0m via region scroll 长长长长长长\r\n\u001b[0;33minserted 14\u001b[0m via region scroll\r\n\u001b[0;33minserted 15\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 16\u001b[0m via region scroll 长长\r\n┃ viewport row 0 k=16\r\n┃ viewport row 1 k=16\r\n┃ viewport row 2 k=16\r\n┃ viewport row 3 k\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[22;19H\u001b[0m\u001b[?25l"
+  },
+  {
+    "at": 4980,
+    "cols": 90,
+    "resized": 2,
+    "rows": 30,
+    "screen": "line 0 of history 中文0\r\nline 1 of history 中文1\r\nline 2 of history 中文2\r\nline 3 of history 中文3\r\nline 4 of history 中文4\r\nline 5 of history 中文5\r\nline 6 of history 中文6\r\nline 7 of history 中文7\r\nline 8 of history 中文8\r\nline 9 of history 中文9\r\nline 10 of history 中文10\r\nline 11 of history 中文11\r\nline 12 of history 中文12\r\n\r\n\r\nline 13 of history 中文13\r\n\r\n\r\nline 15 of history 中文15\r\n\r\n\r\n\r\n\r\nline 17 of history 中文17\r\n\r\n\r\nline 21 of history 中文21\r\n\r\n\r\nline 22 of history 中文22\r\nline 23 of history 中文23\r\n\r\n\r\n\u001b[0;33minserted 3\u001b[0m via region scroll 长长长\r\n\u001b[0;33minserted 4\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 8\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 9\u001b[0m via region scroll 长长\r\n\u001b[0;33minserted 10\u001b[0m via region scroll 长长长\r\n\u001b[0;33minserted 11\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 13\u001b[0m via region scroll 长长长长长长\r\n\u001b[0;33minserted 14\u001b[0m via region scroll\r\n\u001b[0;33minserted 15\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 16\u001b[0m via region scroll 长长\r\n\u001b[0;33minserted 17\u001b[0m via region scroll 长长长\r\n┃ viewport row 0 k=17\r\n┃ viewport row 1 k=17\r\n┃ viewport row 2 k=17\r\n┃ viewport row 3 k=17\r\n┃ viewport row 4 k=17\r\n\r\n\r\n\r\n\r\n\r\n\u001b[1;18r\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[1;1H\u001b[0m\u001b[?25l\u001b[18;"
+  },
+  {
+    "at": 5395,
+    "cols": 90,
+    "resized": 2,
+    "rows": 30,
+    "screen": "line 0 of history 中文0\r\nline 1 of history 中文1\r\nline 2 of history 中文2\r\nline 3 of history 中文3\r\nline 4 of history 中文4\r\nline 5 of history 中文5\r\nline 6 of history 中文6\r\nline 7 of history 中文7\r\nline 8 of history 中文8\r\nline 9 of history 中文9\r\nline 10 of history 中文10\r\nline 11 of history 中文11\r\nline 12 of history 中文12\r\n\r\n\r\nline 13 of history 中文13\r\n\r\n\r\nline 15 of history 中文15\r\n\r\n\r\n\r\n\r\nline 17 of history 中文17\r\n\r\n\r\nline 21 of history 中文21\r\n\r\n\r\nline 22 of history 中文22\r\nline 23 of history 中文23\r\n\r\n\r\n\u001b[0;33minserted 3\u001b[0m via region scroll 长长长\r\n\u001b[0;33minserted 4\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 8\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 9\u001b[0m via region scroll 长长\r\n\u001b[0;33minserted 10\u001b[0m via region scroll 长长长\r\n\u001b[0;33minserted 11\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 13\u001b[0m via region scroll 长长长长长长\r\n\u001b[0;33minserted 14\u001b[0m via region scroll\r\n\u001b[0;33minserted 15\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 16\u001b[0m via region scroll 长长\r\n\u001b[0;33minserted 18\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 19\u001b[0m via region scroll 长长长长长\r\n┃ viewport row 0 k=19\r\n┃ viewport row 1 k=19\r\n┃ viewport row 2 k=19\r\n┃ viewport row\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[22;16H\u001b[0m\u001b[?25l"
+  },
+  {
+    "at": 5810,
+    "cols": 90,
+    "resized": 2,
+    "rows": 30,
+    "screen": "line 0 of history 中文0\r\nline 1 of history 中文1\r\nline 2 of history 中文2\r\nline 3 of history 中文3\r\nline 4 of history 中文4\r\nline 5 of history 中文5\r\nline 6 of history 中文6\r\nline 7 of history 中文7\r\nline 8 of history 中文8\r\nline 9 of history 中文9\r\nline 10 of history 中文10\r\nline 11 of history 中文11\r\nline 12 of history 中文12\r\n\r\n\r\nline 13 of history 中文13\r\n\r\n\r\nline 15 of history 中文15\r\n\r\n\r\n\r\n\r\nline 17 of history 中文17\r\n\r\n\r\nline 21 of history 中文21\r\n\r\n\r\nline 22 of history 中文22\r\nline 23 of history 中文23\r\n\r\n\r\n\u001b[0;33minserted 3\u001b[0m via region scroll 长长长\r\n\u001b[0;33minserted 4\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 8\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 9\u001b[0m via region scroll 长长\r\n\u001b[0;33minserted 10\u001b[0m via region scroll 长长长\r\n\u001b[0;33minserted 11\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 13\u001b[0m via region scroll 长长长长长长\r\n\u001b[0;33minserted 14\u001b[0m via region scroll\r\n\u001b[0;33minserted 15\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 16\u001b[0m via region scroll 长长\r\n\u001b[0;33minserted 18\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 19\u001b[0m via region scroll 长长长长长\r\n\u001b[0;33minserted 20\u001b[0m via region scroll 长长长长长长\r\n\u001b[0;33minserted 21\u001b[0m via region scroll\r\n┃ viewport row 0 k=21\r\n┃ viewport row 1 k=21\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[21;1H\u001b[0m\u001b[?25l"
+  },
+  {
+    "at": 6225,
+    "cols": 90,
+    "resized": 2,
+    "rows": 30,
+    "screen": "line 0 of history 中文0\r\nline 1 of history 中文1\r\nline 2 of history 中文2\r\nline 3 of history 中文3\r\nline 4 of history 中文4\r\nline 5 of history 中文5\r\nline 6 of history 中文6\r\nline 7 of history 中文7\r\nline 8 of history 中文8\r\nline 9 of history 中文9\r\nline 10 of history 中文10\r\nline 11 of history 中文11\r\nline 12 of history 中文12\r\n\r\n\r\nline 13 of history 中文13\r\n\r\n\r\nline 15 of history 中文15\r\n\r\n\r\n\r\n\r\nline 17 of history 中文17\r\n\r\n\r\nline 21 of history 中文21\r\n\r\n\r\nline 22 of history 中文22\r\nline 23 of history 中文23\r\n\r\n\r\n\u001b[0;33minserted 3\u001b[0m via region scroll 长长长\r\n\r\n\r\n\u001b[0;33minserted 8\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 9\u001b[0m via region scroll 长长\r\n\u001b[0;33minserted 10\u001b[0m via region scroll 长长长\r\n\u001b[0;33minserted 11\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 13\u001b[0m via region scroll 长长长长长长\r\n\u001b[0;33minserted 14\u001b[0m via region scroll\r\n\u001b[0;33minserted 15\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 16\u001b[0m via region scroll 长长\r\n\u001b[0;33minserted 18\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 19\u001b[0m via region scroll 长长长长长\r\n\u001b[0;33minserted 20\u001b[0m via region scroll 长长长长长长\r\n\u001b[0;33minserted 21\u001b[0m via region scroll\r\n\u001b[0;33minserted 23\u001b[0m via region scroll 长长\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[19;1H\u001b[0m\u001b[?25l"
+  },
+  {
+    "at": 6625,
+    "cols": 90,
+    "resized": 2,
+    "rows": 30,
+    "screen": "line 0 of history 中文0\r\nline 1 of history 中文1\r\nline 2 of history 中文2\r\nline 3 of history 中文3\r\nline 4 of history 中文4\r\nline 5 of history 中文5\r\nline 6 of history 中文6\r\nline 7 of history 中文7\r\nline 8 of history 中文8\r\nline 9 of history 中文9\r\nline 10 of history 中文10\r\nline 11 of history 中文11\r\nline 12 of history 中文12\r\n\r\n\r\nline 13 of history 中文13\r\n\r\n\r\nline 15 of history 中文15\r\n\r\n\r\n\r\n\r\nline 17 of history 中文17\r\n\r\n\r\nline 21 of history 中文21\r\n\r\n\r\nline 22 of history 中文22\r\nline 23 of history 中文23\r\n\r\n\r\n\u001b[0;33minserted 3\u001b[0m via region scroll 长长长\r\n\r\n\r\n\r\n\r\n\u001b[0;33minserted 8\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 9\u001b[0m via region scroll 长长\r\n\u001b[0;33minserted 10\u001b[0m via region scroll 长长长\r\n\u001b[0;33minserted 11\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 15\u001b[0m via region scroll 长\r\n\u001b[0;33minserted 16\u001b[0m via region scroll 长长\r\n\u001b[0;33minserted 18\u001b[0m via region scroll 长长长长\r\n\u001b[0;33minserted 19\u001b[0m via region scroll 长长长长长\r\n\u001b[0;33minserted 20\u001b[0m via region scroll 长长长长长长\r\n\u001b[0;33minserted 21\u001b[0m via region scroll\r\n\u001b[0;33minserted 23\u001b[0m via region scroll 长长\r\n\u001b[0;33minserted 24\u001b[0m via region scroll 长长长\r\n┃ viewport row 0 k=24\r\n┃ viewport row 1 k=24\r\n┃ viewport row 2 k=24\r\n┃ viewport row 3 k=24\r\n┃ viewport row 4 k=24\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[1;1H\u001b[0m\u001b[?25l"
+  }
+]

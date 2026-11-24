@@ -22,9 +22,9 @@ use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 
-use osd_core::termd::{self, strip_queries, Control, Controller, Hosts, Output, Spawn, Viewer};
+use osd_core::termd::{self, Control, Controller, Hosts, Output, Spawn, Viewer};
 use portable_pty::CommandBuilder;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 
@@ -132,20 +132,10 @@ pub struct Opened {
     /// outlived the last app). Only a new shell may be sent the pane's
     /// startup command.
     pub created: bool,
-    /// The size the shell runs at: what its recent output was drawn for. A
-    /// pane reopening on a running shell starts at it and resizes from there.
+    /// The size the shell runs at: what its screen is drawn at. A pane
+    /// reopening on a running shell starts at it and resizes from there.
     pub cols: u16,
     pub rows: u16,
-    /// The pane's saved screen, when it fits this shell at this size.
-    pub screen: Option<Screen>,
-}
-
-#[derive(Serialize, Deserialize, Clone)]
-pub struct Screen {
-    /// The offset into the shell's output that the screen covers up to.
-    pub end: u64,
-    /// The screen, as escape sequences that redraw it.
-    pub data: String,
 }
 
 fn open(app: &AppHandle, id: String, cwd: Option<String>, cols: u16, rows: u16) -> Result<Opened, String> {
@@ -153,8 +143,7 @@ fn open(app: &AppHandle, id: String, cwd: Option<String>, cols: u16, rows: u16) 
     let mut inner = state.0.lock().map_err(|_| "terminal state poisoned")?;
     if let Some(t) = inner.terminals.get(&id) {
         let (rows, cols) = t.size;
-        let screen = load_saved(app, &id, t.pid, cols, rows).map(|s| s.screen);
-        return Ok(Opened { created: false, cols, rows, screen });
+        return Ok(Opened { created: false, cols, rows });
     }
 
     // A running shell keeps its size: opening it at the pane's would make its
@@ -163,34 +152,30 @@ fn open(app: &AppHandle, id: String, cwd: Option<String>, cols: u16, rows: u16) 
     let (cols, rows) = running.map_or((cols, rows), |t| (t.cols, t.rows));
     let spawn = Spawn::from_command(&shell_command(app, &id, cwd), cols, rows);
     let (created, pid) = inner.call(app, |host| host.open(&id, &spawn))?;
-    let saved = if created {
-        forget_screen(app, &id);
-        None
-    } else {
-        load_saved(app, &id, pid, cols, rows)
-    };
+    // This copy of the output is for the views (see `view`), from where the
+    // host's screen is; an older host keeps no screen, and its recent output
+    // is all there is.
+    let screen = inner.call(app, |host| host.snapshot(&id).transpose())?;
     let host = inner.host.as_ref().ok_or("terminal host gone")?.client_for(&id);
-    let (output, stream, screen): (Output, Box<dyn Iterator<Item = String> + Send>, _) = if host.welcome.offsets {
-        let screen = saved.map(|s| s.screen);
-        let (recent, from, stream) = host.attach_from(&id, screen.as_ref().map_or(0, |s| s.end))?;
-        let mut output = Output::starting_at(from);
-        output.push(&recent);
-        (output, Box::new(stream), screen)
-    } else {
-        // An older host sends the shell's recent output raw, drawn at every
-        // size the pane has had: replayed into one, Claude Code's resize
-        // repaints in it land as copies. It gives no offsets, so the saved
-        // screen is found in it by the output that screen ended on.
-        let (recent, stream) = host.attach_recent(&id)?;
-        let recent = strip_queries(&recent); // older hosts keep them
-        let resume = saved.and_then(|s| Some((resume_at(&recent, s.tail.as_deref()?)?, s.screen)));
-        if !created {
-            let how = if resume.is_some() { "resumed after the saved screen".into() } else { why_raw(app, &id, pid, cols, rows, &recent) };
-            crate::debug_log::append(app, &format!("terminal {id} reopened on an older host: {how}"));
+    let (output, stream): (Output, Box<dyn Iterator<Item = String> + Send>) = match screen {
+        Some(screen) => {
+            let (recent, from, stream) = host.attach_from(&id, screen.end)?;
+            let mut output = Output::starting_at(from);
+            output.push(&recent);
+            (output, Box::new(stream))
         }
-        let mut output = Output::starting_at(resume.as_ref().map_or(0, |(_, screen)| screen.end));
-        output.push(&recent[resume.as_ref().map_or(0, |(at, _)| *at)..]);
-        (output, Box::new(stream.into_iter()), resume.map(|(_, screen)| screen))
+        None if host.welcome.offsets => {
+            let (recent, from, stream) = host.attach_from(&id, 0)?;
+            let mut output = Output::starting_at(from);
+            output.push(&recent);
+            (output, Box::new(stream))
+        }
+        None => {
+            let (recent, stream) = host.attach_recent(&id)?;
+            let mut output = Output::default();
+            output.push(&recent);
+            (output, Box::new(stream.into_iter()))
+        }
     };
 
     let output = Arc::new(Mutex::new(output));
@@ -219,95 +204,7 @@ fn open(app: &AppHandle, id: String, cwd: Option<String>, cols: u16, rows: u16) 
 
     let size = (rows.max(1), cols.max(1));
     inner.terminals.insert(id, Attached { output, pid, size, control: Controller::default() });
-    Ok(Opened { created, cols: size.1, rows: size.0, screen })
-}
-
-/// How much of the output before a saved screen is kept with it, to find the
-/// screen's place in an older host's recent output. Long enough that Claude
-/// Code's identical repaints do not repeat it (2026-10-28, 20 real terminals:
-/// 4 KB repeated at 2.5% of places, 16 KB at 0.1%).
-const TAIL_BYTES: usize = 16 * 1024;
-
-/// Why an older host's replay of `id` is drawn raw instead of resuming after
-/// its saved screen: a raw replay is what shows Claude Code's repaints twice.
-fn why_raw(app: &AppHandle, id: &str, pid: Option<u32>, cols: u16, rows: u16, recent: &str) -> String {
-    let Some(text) = screen_path(app, id).and_then(|p| std::fs::read_to_string(p).ok()) else {
-        return "replayed raw: no saved screen".into();
-    };
-    let Ok(saved) = serde_json::from_str::<SavedScreen>(&text) else {
-        return "replayed raw: saved screen unreadable".into();
-    };
-    if pid.is_none() || saved.pid != pid {
-        return format!("replayed raw: saved screen is of pid {:?}, the shell is {:?}", saved.pid, pid);
-    }
-    if (saved.cols, saved.rows) != (cols, rows) {
-        return format!("replayed raw: saved at {}x{}, the shell is {}x{}", saved.cols, saved.rows, cols, rows);
-    }
-    match saved.tail.map(|t| strip_queries(&t)) {
-        None => "replayed raw: saved screen has no tail".into(),
-        Some(t) if t.is_empty() => "replayed raw: saved tail is empty".into(),
-        Some(t) => format!("replayed raw: saved tail found {} times in the replay", recent.matches(t.as_str()).count()),
-    }
-}
-
-/// Where `recent` goes on after `tail`, when `tail` is in it once, and only
-/// once: a repeated tail could be the wrong place.
-fn resume_at(recent: &str, tail: &str) -> Option<usize> {
-    let tail = strip_queries(tail); // as `recent` has them stripped
-    let at = recent.find(&tail)?;
-    (!tail.is_empty() && recent.rfind(&tail) == Some(at)).then(|| at + tail.len())
-}
-
-/// Where a pane's screen is saved. Only plain ids name a file.
-fn screen_path(app: &AppHandle, id: &str) -> Option<PathBuf> {
-    let plain = !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-    plain.then(|| Some(data_dir(app).ok()?.join("terminal-screens").join(format!("{id}.json"))))?
-}
-
-#[derive(Serialize, Deserialize)]
-struct SavedScreen {
-    /// The shell it shows: an id is reused once its shell has exited.
-    pid: Option<u32>,
-    cols: u16,
-    rows: u16,
-    #[serde(flatten)]
-    screen: Screen,
-    /// The output it ends on (see `TAIL_BYTES`).
-    #[serde(default)]
-    tail: Option<String>,
-}
-
-/// The saved screen of `id`, if it shows this shell at this size.
-fn load_saved(app: &AppHandle, id: &str, pid: Option<u32>, cols: u16, rows: u16) -> Option<SavedScreen> {
-    let text = std::fs::read_to_string(screen_path(app, id)?).ok()?;
-    let saved: SavedScreen = serde_json::from_str(&text).ok()?;
-    (pid.is_some() && saved.pid == pid && saved.cols == cols && saved.rows == rows).then_some(saved)
-}
-
-fn forget_screen(app: &AppHandle, id: &str) {
-    if let Some(path) = screen_path(app, id) {
-        let _ = std::fs::remove_file(path);
-    }
-}
-
-/// The window's screen of `id` as of offset `end` of its output, drawn at
-/// `cols` x `rows`: what a reopen draws instead of replaying that output.
-#[tauri::command(async)]
-pub fn terminal_save_screen(app: AppHandle, id: String, end: u64, cols: u16, rows: u16, data: String) -> Result<(), String> {
-    let (pid, tail) = {
-        let state = app.state::<TerminalState>();
-        let inner = state.0.lock().map_err(|_| "terminal state poisoned")?;
-        let t = inner.terminals.get(&id).ok_or("no such terminal")?;
-        let tail = t.output.lock().ok().and_then(|o| o.before(end, TAIL_BYTES));
-        (t.pid, tail)
-    };
-    let path = screen_path(&app, &id).ok_or("not a pane id")?;
-    let dir = path.parent().ok_or("no folder")?;
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let saved = SavedScreen { pid, cols, rows, screen: Screen { end, data }, tail };
-    let tmp = dir.join(format!(".{id}.tmp"));
-    std::fs::write(&tmp, serde_json::to_vec(&saved).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+    Ok(Opened { created, cols: size.1, rows: size.0 })
 }
 
 /// The command a pane's shell starts with. Built here, not in the host: the
@@ -343,27 +240,24 @@ fn shell_command(app: &AppHandle, id: &str, cwd: Option<String>) -> CommandBuild
     command
 }
 
-/// A terminal's output, for the window: recent output first (from `since`, or
-/// all of it when that is no longer held), then live, then `exit`. Each chunk
-/// says the offset it ends at, and the first where it starts, when known.
+/// A terminal's output, for the window: its screen (see `view`), then live
+/// output, then `exit`.
 #[derive(Clone, Serialize, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum TerminalEvent {
-    Data {
-        data: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        from: Option<u64>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        end: Option<u64>,
-    },
+    /// The data that follows draws the terminal's screen at this size, on an
+    /// empty one. Not sent for a shell on an older host, which keeps no
+    /// screen: its recent output comes instead.
+    Screen { cols: u16, rows: u16 },
+    Data { data: String },
     /// Who controls it now, and its size.
     Control(Control),
     Exit,
 }
 
 #[tauri::command(async)]
-pub fn terminal_subscribe(app: AppHandle, id: String, since: Option<u64>, on_event: Channel<TerminalEvent>) {
-    let followed = follow(&app, &id, since.unwrap_or(0));
+pub fn terminal_subscribe(app: AppHandle, id: String, on_event: Channel<TerminalEvent>) {
+    let viewed = view(&app, &id);
     if let Some(changes) = watch(&app, &id) {
         let on_event = on_event.clone();
         std::thread::spawn(move || {
@@ -375,8 +269,9 @@ pub fn terminal_subscribe(app: AppHandle, id: String, since: Option<u64>, on_eve
         });
     }
     std::thread::spawn(move || {
-        if let Some((recent, from, rx)) = followed {
-            for event in output_events(recent, from, rx) {
+        if let Some((size, rx)) = viewed {
+            let first = size.map(|(cols, rows)| TerminalEvent::Screen { cols, rows });
+            for event in first.into_iter().chain(rx.into_iter().flat_map(|chunk| in_pieces(&chunk))) {
                 if on_event.send(event).is_err() {
                     return; // The window is gone.
                 }
@@ -386,30 +281,17 @@ pub fn terminal_subscribe(app: AppHandle, id: String, since: Option<u64>, on_eve
     });
 }
 
-/// The recent output, its queries taken out (see `strip_queries`), then each
-/// live chunk, every one with the offset it ends at.
-fn output_events(recent: String, from: Option<u64>, rx: Receiver<String>) -> impl Iterator<Item = TerminalEvent> {
-    let mut end = from.map(|f| f + recent.len() as u64);
-    let first = in_pieces(&strip_queries(&recent), from, end);
-    first.into_iter().chain(rx.into_iter().flat_map(move |chunk| {
-        end = end.map(|e| e + chunk.len() as u64);
-        in_pieces(&chunk, None, end)
-    }))
-}
-
 /// Tauri sends a channel message of less JSON than this in one `eval`, in
 /// order. A bigger one it parks and has the window fetch, and when that fetch
 /// fails (Tauri only logs it to the console) its place in the channel's order
 /// stays empty: every later message waits behind it, and the pane draws
 /// nothing more until relaunch. So no event comes near it; the rest of the
-/// event (kind, offsets) fits in the margin.
+/// event fits in the margin.
 const IPC_EVAL_MAX: usize = 8192 - 256;
 
 /// One chunk as events under `IPC_EVAL_MAX`, cut after a newline where one
-/// is near (never inside an escape sequence then). The first says where the
-/// chunk starts, the last where it ends: the window saves its screen only at
-/// a chunk's end.
-fn in_pieces(data: &str, from: Option<u64>, end: Option<u64>) -> Vec<TerminalEvent> {
+/// is near.
+fn in_pieces(data: &str) -> Vec<TerminalEvent> {
     let json_len = |c: char| match c {
         '"' | '\\' | '\u{8}' | '\u{c}' | '\n' | '\r' | '\t' => 2,
         c if (c as u32) < 0x20 => 6,
@@ -431,29 +313,23 @@ fn in_pieces(data: &str, from: Option<u64>, end: Option<u64>) -> Vec<TerminalEve
         }
     }
     cuts.push(data.len());
-    let last = cuts.len() - 2;
-    cuts.windows(2)
-        .enumerate()
-        .map(|(i, w)| TerminalEvent::Data {
-            data: data[w[0]..w[1]].to_string(),
-            from: if i == 0 { from } else { None },
-            end: if i == last { end } else { None },
-        })
-        .collect()
+    cuts.windows(2).map(|w| TerminalEvent::Data { data: data[w[0]..w[1]].to_string() }).collect()
 }
 
-fn follow(app: &AppHandle, id: &str, since: u64) -> Option<(String, Option<u64>, Receiver<String>)> {
+/// A view's stream of `id`: the screen the host keeps and the output after
+/// it, then live output, with the screen's size. A shell on an older host
+/// has no screen: its recent output instead, queries taken out (see
+/// `strip_queries`).
+fn view(app: &AppHandle, id: &str) -> Option<(Option<(u16, u16)>, Receiver<String>)> {
     let state = app.state::<TerminalState>();
-    let inner = state.0.lock().ok()?;
-    let mut output = inner.terminals.get(id)?.output.lock().ok()?;
-    Some(output.follow(since))
-}
-
-fn subscribe(app: &AppHandle, id: &str) -> Option<Receiver<String>> {
-    let state = app.state::<TerminalState>();
-    let inner = state.0.lock().ok()?;
-    let mut output = inner.terminals.get(id)?.output.lock().ok()?;
-    Some(output.subscribe())
+    let mut inner = state.0.lock().ok()?;
+    let output = inner.terminals.get(id)?.output.clone();
+    let screen = inner.call(app, |host| host.snapshot(id).transpose()).ok().flatten();
+    let mut output = output.lock().ok()?;
+    Some(match screen {
+        Some(screen) => (Some((screen.cols, screen.rows)), output.follow_screen(&screen)),
+        None => (None, output.subscribe()),
+    })
 }
 
 /// What every live terminal is doing: its shell's folder and the coding agent
@@ -576,7 +452,6 @@ fn close(app: &AppHandle, id: &str) -> Result<(), String> {
     inner.terminals.remove(id);
     let result = inner.call(app, |host| host.close(id));
     crate::terminal_env::forget(app, id);
-    forget_screen(app, id);
     result
 }
 
@@ -587,6 +462,10 @@ fn close(app: &AppHandle, id: &str) -> Result<(), String> {
 /// running where no pane shows it — and leaf ids are reused, so the next new
 /// pane of that id would attach to it.
 pub fn prune(app: &AppHandle, open: &[String]) {
+    // Screens the window saved before the host kept them (0.7.3 and earlier).
+    if let Ok(dir) = data_dir(app) {
+        let _ = std::fs::remove_dir_all(dir.join("terminal-screens"));
+    }
     let state = app.state::<TerminalState>();
     let Ok(mut inner) = state.0.lock() else { return };
     // Only when some host already runs: there is nothing to prune in a new one.
@@ -601,7 +480,6 @@ pub fn prune(app: &AppHandle, open: &[String]) {
     for t in running {
         if !t.id.starts_with('w') && !open.contains(t.id.as_str()) && !inner.terminals.contains_key(&t.id) {
             let _ = inner.call(app, |host| host.close(&t.id));
-            forget_screen(app, &t.id);
         }
     }
 }
@@ -633,7 +511,7 @@ impl osd_core::gateway::Terminals for GatewayTerminals {
         close(&self.0, id)
     }
     fn subscribe(&self, id: &str) -> Option<Receiver<String>> {
-        subscribe(&self.0, id)
+        view(&self.0, id).map(|(_, rx)| rx)
     }
     fn size(&self, id: &str) -> Option<(u16, u16)> {
         let state = self.0.state::<TerminalState>();
@@ -653,69 +531,32 @@ mod tests {
     }
 
     #[test]
-    fn an_older_hosts_replay_resumes_after_the_saved_screens_tail_found_once() {
-        let recent = "\x1b[Hrepaint\r\nA\x1b[Hrepaint\r\nB";
-        // Queries are stripped from the replay, so from the tail too.
-        assert_eq!(resume_at(recent, "A\x1b[6n\x1b[Hrepaint\r\n"), Some(recent.len() - 1));
-        // Twice in the replay: either could be the place.
-        assert_eq!(resume_at(recent, "\x1b[Hrepaint\r\n"), None);
-        assert_eq!(resume_at(recent, "gone"), None);
-        assert_eq!(resume_at(recent, ""), None);
-    }
-
-    #[test]
-    fn the_window_hears_data_then_exit() {
-        let data = TerminalEvent::Data { data: "$ ".into(), from: None, end: Some(9) };
-        assert_eq!(serde_json::to_value(data).unwrap(), serde_json::json!({ "kind": "data", "data": "$ ", "end": 9 }));
+    fn the_window_hears_its_screen_then_data_then_exit() {
+        let screen = TerminalEvent::Screen { cols: 80, rows: 24 };
+        assert_eq!(serde_json::to_value(screen).unwrap(), serde_json::json!({ "kind": "screen", "cols": 80, "rows": 24 }));
+        let data = TerminalEvent::Data { data: "$ ".into() };
+        assert_eq!(serde_json::to_value(data).unwrap(), serde_json::json!({ "kind": "data", "data": "$ " }));
         let exit = serde_json::to_value(TerminalEvent::Exit).unwrap();
         assert_eq!(exit, serde_json::json!({ "kind": "exit" }));
-    }
-
-    #[test]
-    fn each_chunk_says_where_it_ends_and_the_replay_where_it_starts() {
-        let (tx, rx) = std::sync::mpsc::channel();
-        tx.send("中".to_string()).unwrap();
-        drop(tx);
-        let events: Vec<_> = output_events("\x1b[6n$ ".into(), Some(10), rx).collect();
-        assert_eq!(
-            events,
-            [
-                TerminalEvent::Data { data: "$ ".into(), from: Some(10), end: Some(16) },
-                TerminalEvent::Data { data: "中".into(), from: None, end: Some(19) },
-            ]
-        );
-        let (_tx, rx) = std::sync::mpsc::channel::<String>();
-        let unknown: Vec<_> = output_events("$ ".into(), None, rx).take(1).collect();
-        assert_eq!(unknown, [TerminalEvent::Data { data: "$ ".into(), from: None, end: None }]);
     }
 
     #[test]
     fn no_event_is_big_enough_for_tauri_to_send_it_by_fetch() {
         let line = format!("\x1b[38;2;1;2;3m{}\x1b[39m\r\n", "中".repeat(40));
         let big = line.repeat(400);
-        let (tx, rx) = std::sync::mpsc::channel();
-        tx.send(big.clone()).unwrap();
-        tx.send(String::new()).unwrap();
-        drop(tx);
-        let events: Vec<_> = output_events(big.clone(), Some(0), rx).collect();
+        let events = in_pieces(&big);
         let mut text = String::new();
-        let mut ends = Vec::new();
         for (i, event) in events.iter().enumerate() {
             assert!(serde_json::to_string(event).unwrap().len() < 8192, "event {i} too big");
-            let TerminalEvent::Data { data, from, end } = event else { panic!() };
-            assert_eq!(from.is_some(), i == 0);
-            // Cut after a newline, so never inside an escape sequence.
-            assert!(data.is_empty() || data.ends_with('\n'));
+            let TerminalEvent::Data { data } = event else { panic!() };
+            // Cut after a newline where there is one.
+            assert!(data.ends_with('\n'));
             text += data;
-            ends.extend(*end);
         }
         assert!(events.len() > 4);
-        assert_eq!(text, big.repeat(2));
-        // Offsets only where a chunk ends; an empty chunk is still an event.
-        let n = big.len() as u64;
-        assert_eq!(ends, [n, 2 * n, 2 * n]);
+        assert_eq!(text, big);
         // No newline to cut after: cut anywhere, still whole characters.
-        let pieces = in_pieces(&"\x1b".repeat(5000), None, None);
+        let pieces = in_pieces(&"\x1b".repeat(5000));
         assert!(pieces.len() > 1);
         for p in &pieces {
             assert!(serde_json::to_string(p).unwrap().len() < 8192);

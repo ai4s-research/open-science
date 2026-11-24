@@ -120,6 +120,7 @@ describe("the web transport", () => {
     vi.stubGlobal("fetch", fetchMock);
     const events: string[] = [];
     await terminalTransport.subscribe("leaf-1", {
+      onScreen: () => events.push("<screen>"),
       onData: (c) => events.push(c),
       onControl: (c) => events.push(`<${c.by?.kind} ${c.cols}x${c.rows}>`),
       onReset: () => events.push("<reset>"),
@@ -136,7 +137,7 @@ describe("the web transport", () => {
     const fetchMock = fakeMux((k, _stream, send) => send({ k, gone: true }));
     vi.stubGlobal("fetch", fetchMock);
     const onExit = vi.fn();
-    await terminalTransport.subscribe("leaf-2", { onData() {}, onControl() {}, onReset() {}, onExit });
+    await terminalTransport.subscribe("leaf-2", { onScreen() {}, onData() {}, onControl() {}, onReset() {}, onExit });
     await vi.waitFor(() => expect(onExit).toHaveBeenCalledOnce());
     // It asked over the tab's one stream, for this pane's shell.
     const adds = fetchMock.mock.calls.filter(([url]) => /\/v1\/mux\/m\d+$/.test(String(url)));

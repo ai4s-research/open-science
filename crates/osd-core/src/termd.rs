@@ -13,7 +13,10 @@
 // output first, then live output, then `{"exit":true}`. An attach that names
 // `since` (an offset into the terminal's output, in bytes) gets the output
 // from there on when it is still held, unaltered, with `from` saying where it
-// starts; a host that can do this says `offsets` in its welcome.
+// starts; a host that can do this says `offsets` in its welcome. A host that
+// says `screens` keeps each terminal's screen (terminal_screen.rs): `screen`
+// returns it, drawn as escape sequences, with the offset it covers up to; a
+// view draws that and then the output from there on.
 //
 // Compatibility: a host outlives the app that started it, so a newer app talks
 // to an older host. Requests and replies only ever gain optional fields; a
@@ -36,6 +39,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+use crate::terminal_screen::Screen;
 
 use portable_pty::{CommandBuilder, NativePtySystem, PtySize, PtySystem};
 use serde::{Deserialize, Serialize};
@@ -69,8 +74,9 @@ const READER_CHECK: Duration = Duration::from_secs(5);
 // ---- output fan-out ---------------------------------------------------------
 
 /// A terminal's output for its readers: recent output for one that attaches
-/// late, live output for all. Used by the host per PTY and by the app per
-/// attached terminal (the window and web clients read the same stream).
+/// late, live output for all. Used by the host per PTY, where it keeps the
+/// terminal's screen too, and by the app per attached terminal (the window and
+/// web clients read the same stream).
 #[derive(Default)]
 pub struct Output {
     recent: VecDeque<String>,
@@ -78,7 +84,26 @@ pub struct Output {
     /// Where `recent` starts in the terminal's whole output, in bytes. None in
     /// a copy that joined the stream at an unknown point (from an older host).
     start: Option<u64>,
-    readers: Vec<Sender<String>>,
+    readers: Vec<Reader>,
+    screen: Option<Screen>,
+}
+
+struct Reader {
+    tx: Sender<String>,
+    /// Bytes of the coming output it has already: the screen it was sent
+    /// covers them (see `Output::follow_screen`).
+    skip: u64,
+}
+
+/// A terminal's screen as the host keeps it: escape sequences that draw it on
+/// an empty terminal of its size, and the offset into its output it covers
+/// up to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Snapshot {
+    pub data: String,
+    pub end: u64,
+    pub cols: u16,
+    pub rows: u16,
 }
 
 impl Output {
@@ -87,8 +112,33 @@ impl Output {
         Output { start: Some(at), ..Output::default() }
     }
 
+    /// The output of a new terminal of this size, keeping its screen.
+    pub fn with_screen(cols: u16, rows: u16) -> Output {
+        Output { start: Some(0), screen: Some(Screen::new(cols, rows)), ..Output::default() }
+    }
+
+    /// How far into the terminal's output this has got, when known.
+    fn written(&self) -> Option<u64> {
+        self.start.map(|start| start + self.recent_len as u64)
+    }
+
     pub fn push(&mut self, chunk: &str) {
-        self.readers.retain(|tx| tx.send(chunk.to_string()).is_ok());
+        if let Some(screen) = &mut self.screen {
+            screen.feed(chunk);
+        }
+        self.readers.retain_mut(|r| {
+            let len = chunk.len() as u64;
+            if r.skip >= len {
+                r.skip -= len;
+                return true;
+            }
+            let mut from = r.skip as usize;
+            while !chunk.is_char_boundary(from) {
+                from += 1;
+            }
+            r.skip = 0;
+            r.tx.send(chunk[from..].to_string()).is_ok()
+        });
         self.recent_len += chunk.len();
         self.recent.push_back(chunk.to_string());
         while self.recent_len > RECENT_BYTES && self.recent.len() > 1 {
@@ -99,6 +149,20 @@ impl Output {
                 }
             }
         }
+    }
+
+    /// The terminal is this size now: its screen follows.
+    pub fn resize(&mut self, cols: u16, rows: u16) {
+        if let Some(screen) = &mut self.screen {
+            screen.resize(cols, rows);
+        }
+    }
+
+    /// The screen, when this keeps one.
+    pub fn snapshot(&self) -> Option<Snapshot> {
+        let screen = self.screen.as_ref()?;
+        let (cols, rows) = screen.size();
+        Some(Snapshot { data: screen.draw(), end: self.written()?, cols, rows })
     }
 
     /// Output from offset `since` on, unaltered, and the offset it starts at;
@@ -115,22 +179,31 @@ impl Output {
             (Some(skip), _) => (recent[skip..].to_string(), Some(since)),
             (None, start) => (recent, start),
         };
-        self.readers.push(tx);
+        self.readers.push(Reader { tx, skip: 0 });
         (text, from, rx)
     }
 
-    /// Up to `len` bytes of the output that ends at offset `end`, if held.
-    pub fn before(&self, end: u64, len: usize) -> Option<String> {
+    /// A view's stream: `screen` (from the host, covering the output up to
+    /// `screen.end`) and the output after it as the first chunk, then live
+    /// output. The host may be ahead of this copy: the output that is still
+    /// on its way, and in the screen already, is skipped.
+    pub fn follow_screen(&mut self, screen: &Snapshot) -> Receiver<String> {
+        let (tx, rx) = channel();
         let recent = self.recent.iter().map(String::as_str).collect::<String>();
-        let stop = usize::try_from(end.checked_sub(self.start?)?).ok()?;
-        if stop > recent.len() || !recent.is_char_boundary(stop) {
-            return None;
-        }
-        let mut from = stop.saturating_sub(len);
-        while !recent.is_char_boundary(from) {
-            from += 1;
-        }
-        Some(recent[from..stop].to_string())
+        let (after, skip) = match (self.start, self.written()) {
+            (_, Some(end)) if screen.end >= end => ("", screen.end - end),
+            (Some(start), _) => {
+                let mut from = usize::try_from(screen.end.saturating_sub(start)).unwrap_or(0).min(recent.len());
+                while !recent.is_char_boundary(from) {
+                    from += 1;
+                }
+                (&recent[from..], 0)
+            }
+            (None, _) => ("", 0),
+        };
+        let _ = tx.send(screen.data.clone() + after);
+        self.readers.push(Reader { tx, skip });
+        rx
     }
 
     /// Recent output, then everything after it. Closes when the shell exits.
@@ -145,7 +218,7 @@ impl Output {
         if !replay.is_empty() {
             let _ = tx.send(replay);
         }
-        self.readers.push(tx);
+        self.readers.push(Reader { tx, skip: 0 });
         rx
     }
 
@@ -407,6 +480,8 @@ enum Request {
     Resize { id: String, cols: u16, rows: u16 },
     Close { id: String },
     List,
+    /// `id`'s screen (hosts that say `screens`).
+    Screen { id: String },
     Attach {
         id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -442,6 +517,9 @@ pub struct Welcome {
     /// The host takes `since` on attach (see the top of this file).
     #[serde(default)]
     pub offsets: bool,
+    /// The host keeps each terminal's screen (see the top of this file).
+    #[serde(default)]
+    pub screens: bool,
 }
 
 /// Where a running host can be reached. Written by the host, owner-only.
@@ -631,7 +709,7 @@ impl Host {
             return send(&mut out, &json!({ "error": "not authorized" }));
         }
         out.set_read_timeout(None)?;
-        send(&mut out, &Welcome { version: self.version.clone(), protocol: PROTOCOL, pid: std::process::id(), offsets: true })?;
+        send(&mut out, &Welcome { version: self.version.clone(), protocol: PROTOCOL, pid: std::process::id(), offsets: true, screens: true })?;
         loop {
             let request: Request = match receive(&mut input) {
                 Ok(Some(r)) => r,
@@ -670,7 +748,11 @@ impl Host {
                 if let Some(term) = terms.get(&id) {
                     // Reattached from a window of another size: the program
                     // redraws for this one.
-                    let _ = term.master.resize(spawn.size());
+                    if term.master.resize(spawn.size()).is_ok() {
+                        if let Ok(mut output) = term.output.lock() {
+                            output.resize(spawn.cols, spawn.rows);
+                        }
+                    }
                     return Ok(json!({ "created": false, "pid": term.child.process_id() }));
                 }
                 let term = self.start(&id, &spawn)?;
@@ -686,6 +768,9 @@ impl Host {
             Request::Resize { id, cols, rows } => {
                 if let Some(term) = terms.get(&id) {
                     term.master.resize(pty_size(cols, rows)).map_err(|e| e.to_string())?;
+                    if let Ok(mut output) = term.output.lock() {
+                        output.resize(cols, rows);
+                    }
                 }
                 Ok(json!({ "ok": true }))
             }
@@ -716,6 +801,11 @@ impl Host {
                     .collect();
                 Ok(json!({ "terminals": list }))
             }
+            Request::Screen { id } => {
+                let term = terms.get(&id).ok_or("no such terminal")?;
+                let shot = term.output.lock().ok().and_then(|o| o.snapshot()).ok_or("no screen")?;
+                Ok(json!({ "screen": shot.data, "end": shot.end, "cols": shot.cols, "rows": shot.rows }))
+            }
             Request::Attach { .. } | Request::Quit => unreachable!("handled per connection"),
         }
     }
@@ -740,7 +830,7 @@ impl Host {
                 }
             }
         });
-        let output = Arc::new(Mutex::new(Output::starting_at(0)));
+        let output = Arc::new(Mutex::new(Output::with_screen(spawn.cols, spawn.rows)));
 
         let host = self.clone();
         let reader_output = output.clone();
@@ -911,6 +1001,18 @@ impl Client {
     pub fn list(&mut self) -> Result<Vec<Info>, String> {
         let reply = self.call(&Request::List)?;
         serde_json::from_value(reply.get("terminals").cloned().unwrap_or_default()).map_err(|e| e.to_string())
+    }
+
+    /// `id`'s screen, from a host that says `screens`.
+    pub fn snapshot(&mut self, id: &str) -> Result<Snapshot, String> {
+        let reply = self.call(&Request::Screen { id: id.into() })?;
+        let num = |k: &str| reply.get(k).and_then(Value::as_u64).ok_or(format!("terminal host sent no {k}"));
+        Ok(Snapshot {
+            data: reply.get("screen").and_then(Value::as_str).ok_or("terminal host sent no screen")?.to_string(),
+            end: num("end")?,
+            cols: num("cols")? as u16,
+            rows: num("rows")? as u16,
+        })
     }
 
     /// Ask an idle host to exit. Refused while it has terminals.
@@ -1133,6 +1235,12 @@ impl Hosts {
         self.client_for_mut(id).resize(id, cols, rows)
     }
 
+    /// `id`'s screen, when its host keeps screens.
+    pub fn snapshot(&mut self, id: &str) -> Option<Result<Snapshot, String>> {
+        let host = self.client_for_mut(id);
+        host.welcome.screens.then(|| host.snapshot(id))
+    }
+
     pub fn close(&mut self, id: &str) -> Result<(), String> {
         let older = self.owners.contains_key(id);
         self.client_for_mut(id).close(id)?;
@@ -1305,19 +1413,35 @@ mod tests {
     }
 
     #[test]
-    fn the_output_before_an_offset_is_read_back_whole_characters() {
+    fn a_view_gets_the_screen_then_exactly_the_output_after_it() {
+        let shot = |end| Snapshot { data: "[screen]".into(), end, cols: 80, rows: 24 };
+        // The host's screen is behind this copy: the output since it comes too.
         let mut out = Output::starting_at(10);
         out.push("ab中");
+        let behind = out.follow_screen(&shot(12));
+        assert_eq!(behind.recv().unwrap(), "[screen]中");
+        // Ahead of it: what is still on its way is in the screen already.
+        let ahead = out.follow_screen(&shot(18));
+        let mid_character = out.follow_screen(&shot(19));
         out.push("cd");
-        assert_eq!(out.before(15, 3).as_deref(), Some("中"));
-        assert_eq!(out.before(15, 4).as_deref(), Some("b中"));
-        assert_eq!(out.before(15, 2).as_deref(), Some("")); // starts on a boundary
-        assert_eq!(out.before(15, 99).as_deref(), Some("ab中"));
-        assert_eq!(out.before(17, 2).as_deref(), Some("cd"));
-        assert_eq!(out.before(14, 2), None); // mid-character
-        assert_eq!(out.before(18, 2), None); // not printed yet
-        assert_eq!(out.before(9, 2), None); // before what is held
-        assert_eq!(Output::default().before(0, 2), None);
+        out.push("e中f");
+        assert_eq!(ahead.recv().unwrap(), "[screen]");
+        assert_eq!(ahead.recv().unwrap(), "中f");
+        assert_eq!(mid_character.recv().unwrap(), "[screen]");
+        assert_eq!(mid_character.recv().unwrap(), "f");
+        assert_eq!(behind.recv().unwrap(), "cd");
+        assert_eq!(behind.recv().unwrap(), "e中f");
+    }
+
+    #[test]
+    fn the_hosts_screen_follows_its_output_and_size() {
+        let mut out = Output::with_screen(10, 3);
+        out.push("hello");
+        out.resize(20, 4);
+        let shot = out.snapshot().unwrap();
+        assert_eq!((shot.end, shot.cols, shot.rows), (5, 20, 4));
+        assert!(shot.data.contains("hello"));
+        assert_eq!(Output::starting_at(0).snapshot(), None, "the app's copy keeps no screen");
     }
 
     #[test]
@@ -1534,6 +1658,27 @@ mod tests {
 
         host.close("starting").unwrap();
         host.close("other").unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_host_keeps_each_terminals_screen() {
+        let dir = std::env::temp_dir().join(format!("osd-termd-screen-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut host = host_of(&dir, VERSION);
+        assert!(host.welcome.screens);
+        host.open("t", &Spawn::from_command(&CommandBuilder::new("/bin/sh"), 40, 10)).unwrap();
+        let out = host.attach("t").unwrap();
+        host.write("t", "echo screen-$((40+2))\n").unwrap();
+        read_until(out, "screen-42");
+        host.resize("t", 50, 12).unwrap();
+        let shot = host.snapshot("t").unwrap();
+        assert_eq!((shot.cols, shot.rows), (50, 12));
+        assert!(shot.data.contains("screen-42"), "{:?}", shot.data);
+        assert!(shot.end > 0);
+        host.close("t").unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 

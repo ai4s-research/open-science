@@ -9,14 +9,6 @@ import { follow } from "./gatewayMux";
 import { MAX_UPLOAD_BYTES } from "./artifactFile";
 import { gatewayOrigin, gatewayPost, gatewayToken, isGatewayWeb, layoutSource, signedInAccount } from "./webMode";
 
-/** Where a chunk sits in the shell's output, in bytes, when known (desktop). */
-export interface OutputOffsets {
-  /** Where the chunk starts: on the first chunk only. */
-  from?: number;
-  /** Where it ends. */
-  end?: number;
-}
-
 /** A window or browser tab showing terminals; `kind` is what the others call it. */
 export interface TerminalViewer {
   id: string;
@@ -32,7 +24,11 @@ export interface TerminalControl {
 }
 
 export interface TerminalOutput {
-  onData: (chunk: string, at?: OutputOffsets) => void;
+  /** The output that follows draws the shell's screen at this size, on an
+   *  empty terminal (desktop). Not called for a shell on an older terminal
+   *  host, which keeps no screen: its recent output comes instead. */
+  onScreen: (size: { cols: number; rows: number }) => void;
+  onData: (chunk: string) => void;
   /** Who controls the terminal: how things stand, then each change. */
   onControl: (control: TerminalControl) => void;
   /** The shell exited. */
@@ -42,22 +38,14 @@ export interface TerminalOutput {
   onReset: () => void;
 }
 
-/** A pane's screen as of offset `end` of its shell's output. */
-export interface SavedScreen {
-  end: number;
-  data: string;
-}
-
 export interface Opened {
   /** True when a new shell was started; false when it was already running —
    *  then nothing may be typed into it on the pane's behalf. */
   created: boolean;
-  /** The size the shell runs at, when known (desktop): its recent output was
-   *  drawn for it, so a pane reopening on it starts there. */
+  /** The size the shell runs at, when known (desktop): its screen is drawn
+   *  at it, so a pane reopening on it starts there. */
   cols?: number;
   rows?: number;
-  /** The pane's saved screen, when it fits that shell at that size. */
-  screen?: SavedScreen | null;
 }
 
 export interface TerminalTransport {
@@ -73,12 +61,9 @@ export interface TerminalTransport {
    *  when its output stream ends. */
   release?(id: string): Promise<void>;
   close(id: string): Promise<void>;
-  /** Start reading output (recent output first, from offset `since` when
-   *  that is still held); the returned function stops. */
-  subscribe(id: string, output: TerminalOutput, since?: number): Promise<() => void>;
-  /** Keep the pane's screen, drawn at `cols` x `rows`, for its next open.
-   *  Desktop only. */
-  saveScreen?(id: string, screen: SavedScreen & { cols: number; rows: number }): Promise<void>;
+  /** Start reading output: what the shell shows first, then live output.
+   *  The returned function stops. */
+  subscribe(id: string, output: TerminalOutput): Promise<() => void>;
   /** Save a file pasted in the browser on the shell's host; returns its path,
    *  quoted for that shell, to type. Web only: the desktop pastes the copied
    *  file's own path. */
@@ -111,13 +96,16 @@ const desktop: TerminalTransport = {
     const { invoke } = await import("@tauri-apps/api/core");
     await invoke("terminal_close", { id });
   },
-  // Recent output first: a shell that outlived the last app (it lives in the
-  // terminal host) comes back with its screen, not blank.
-  async subscribe(id, { onData, onControl, onExit }, since) {
+  // The screen first: a shell that outlived the last app (it lives in the
+  // terminal host) comes back as it was, not blank.
+  async subscribe(id, { onScreen, onData, onControl, onExit }) {
     const { invoke, Channel } = await import("@tauri-apps/api/core");
     let stopped = false;
     const onEvent = new Channel<
-      ({ kind: "data"; data: string } & OutputOffsets) | ({ kind: "control" } & TerminalControl) | { kind: "exit" }
+      | { kind: "screen"; cols: number; rows: number }
+      | { kind: "data"; data: string }
+      | ({ kind: "control" } & TerminalControl)
+      | { kind: "exit" }
     >();
     onEvent.onmessage = (event) => {
       if (stopped) return;
@@ -125,21 +113,18 @@ const desktop: TerminalTransport = {
       // in order and moves on only once this returns, so one exception would
       // hold back every later chunk of this terminal for good.
       try {
-        if (event.kind === "data") onData(event.data, { from: event.from, end: event.end });
+        if (event.kind === "data") onData(event.data);
+        else if (event.kind === "screen") onScreen({ cols: event.cols, rows: event.rows });
         else if (event.kind === "control") onControl({ by: event.by, cols: event.cols, rows: event.rows });
         else onExit();
       } catch (e) {
         void logDebug(`[terminal ${id}] output handler threw: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
       }
     };
-    await invoke("terminal_subscribe", { id, since: since ?? null, onEvent });
+    await invoke("terminal_subscribe", { id, onEvent });
     return () => {
       stopped = true;
     };
-  },
-  async saveScreen(id, { end, cols, rows, data }) {
-    const { invoke } = await import("@tauri-apps/api/core");
-    await invoke("terminal_save_screen", { id, end, cols, rows, data });
   },
 };
 
@@ -289,7 +274,7 @@ export function inOrder(transport: TerminalTransport): TerminalTransport {
     });
     return next;
   };
-  const { release, saveScreen } = transport;
+  const { release } = transport;
   return {
     ...transport,
     open: (id, cwd, cols, rows) => queue(id, () => transport.open(id, cwd, cols, rows)),
@@ -298,8 +283,7 @@ export function inOrder(transport: TerminalTransport): TerminalTransport {
     claim: (id, cols, rows) => queue(id, () => transport.claim(id, cols, rows)),
     release: release && ((id) => queue(id, () => release.call(transport, id))),
     close: (id) => queue(id, () => transport.close(id)),
-    subscribe: (id, output, since) => queue(id, () => transport.subscribe(id, output, since)),
-    saveScreen: saveScreen && ((id, screen) => queue(id, () => saveScreen.call(transport, id, screen))),
+    subscribe: (id, output) => queue(id, () => transport.subscribe(id, output)),
   };
 }
 

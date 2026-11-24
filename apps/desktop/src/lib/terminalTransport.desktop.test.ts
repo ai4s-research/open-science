@@ -28,6 +28,7 @@ describe("desktop terminal output", () => {
     const seen: string[] = [];
     let thrown = false;
     await terminalTransport.subscribe("p1", {
+      onScreen() {},
       onData: (chunk) => {
         if (chunk === "b" && !thrown) {
           thrown = true;

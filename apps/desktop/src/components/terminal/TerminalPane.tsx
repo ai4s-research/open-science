@@ -41,7 +41,6 @@ import { TerminalSearch } from "./TerminalSearch";
 import { isJumpChord } from "@/components/jump-palette/JumpPalette";
 import { createImeGate, createKeyTranslator, createPunctuationPassThrough } from "./terminalKeys";
 import { REPAINT_START, readRepaint, spliceRepaint, type Repaint } from "./terminalResize";
-import { openEscape } from "./terminalScreen";
 import { readCopiedFiles } from "./terminalPaste";
 import { installTapToType } from "./terminalTouch";
 
@@ -142,14 +141,12 @@ export function TerminalPane({
         { Terminal },
         { FitAddon },
         { SearchAddon },
-        { SerializeAddon },
         { Unicode11Addon },
         { WebglAddon },
       ] = await Promise.all([
         import("@xterm/xterm"),
         import("@xterm/addon-fit"),
         import("@xterm/addon-search"),
-        import("@xterm/addon-serialize"),
         import("@xterm/addon-unicode11"),
         import("@xterm/addon-webgl"),
         import("@xterm/xterm/css/xterm.css"),
@@ -173,10 +170,8 @@ export function TerminalPane({
       });
       const fit = new FitAddon();
       const search = new SearchAddon();
-      const serialize = new SerializeAddon();
       term.loadAddon(fit);
       term.loadAddon(search);
-      term.loadAddon(serialize);
       // xterm's default width table is Unicode 6, where emoji and many symbols
       // are one cell; Claude Code and Codex lay out with current Unicode, where
       // they are two. Every such glyph would shift the rest of its line by one.
@@ -331,12 +326,10 @@ export function TerminalPane({
       // itself is told apart by which view asked for which size, and when.
       const trace = (what: string) => void logDebug(`[terminal ${leafId}] ${what}`);
       trace(`open ${created ? "new" : "running"} pane=${term.cols}x${term.rows} shell=${opened.cols}x${opened.rows}`);
-      // A running shell's recent output was drawn at the shell's size: the
-      // pane starts there, and the resize below takes it to its own.
+      // A running shell's screen is drawn at the shell's size: the pane starts
+      // there, and the resize below takes it to its own.
       if (!created && opened.cols && opened.rows) term.resize(opened.cols, opened.rows);
-      // Drawn in place of the output it covers (see terminal.rs), if the
-      // output after it is still there to follow on with.
-      let screen = created ? null : (opened.screen ?? null);
+      // Nothing drawn yet.
       let first = true;
       // A running shell comes back at its last size, which this pane may not
       // have: its screen is drawn at that size, erased and drawn again at the
@@ -353,18 +346,10 @@ export function TerminalPane({
       };
       const veilTimer = setTimeout(() => unveil(true), VEIL_MAX_MS);
 
-      // How far into the shell's output the pane has got (desktop): `received`
-      // up to the last chunk in, `written` up to the last one xterm has drawn.
-      // The pane's screen is saved at a moment the two agree.
-      let received: number | undefined;
-      let written: number | undefined;
-      // The escape sequence the output so far ends inside, if any.
-      let cutOff = "";
-      let saveTimer: ReturnType<typeof setTimeout> | undefined;
       // Every write of output goes through `draw`, so a write xterm never
       // finishes is seen. One exception inside xterm's parser leaves its write
       // queue stopped for good: the pane shows nothing more while typing still
-      // reaches the shell. Such a pane is built again from the shell's output,
+      // reaches the shell. Such a pane is built again from the shell's screen,
       // as a relaunch does (see `rebuildTerminal`).
       let drawing = 0;
       let lastDrawn = 0;
@@ -394,36 +379,7 @@ export function TerminalPane({
         void logDebug(`[terminal ${leafId}] ${drawing} writes not drawn for ${DRAW_STUCK_MS}ms; building the pane again`);
         rebuildTerminal(leafId);
       }, DRAW_STUCK_MS / 5);
-      const writeOut = (text: string) => {
-        const upTo = received;
-        draw(text, () => {
-          written = upTo;
-          scheduleSave(SAVE_SCREEN_MS);
-        });
-      };
-      const scheduleSave = (delay: number) => {
-        if (!terminalTransport.saveScreen || saveTimer || written === undefined) return;
-        saveTimer = setTimeout(saveScreen, delay);
-      };
-      const saveScreen = () => {
-        saveTimer = undefined;
-        // Mid-resize, output not drawn yet, inside an escape sequence, or a
-        // wrap pending at the end of a full row: a saved screen would not
-        // carry on from that offset as the live one does.
-        const buffer = term.buffer.active;
-        if (reply || written === undefined || written !== received || cutOff || buffer.cursorX >= term.cols) {
-          return scheduleSave(SAVE_RETRY_MS);
-        }
-        void terminalTransport
-          .saveScreen?.(leafId, {
-            end: written,
-            cols: term.cols,
-            rows: term.rows,
-            data: serialize.serialize({ scrollback: TERMINAL_OPTIONS.scrollback }),
-          })
-          .catch(() => {});
-      };
-
+      const writeOut = (text: string) => draw(text);
       // Who sizes the shell (see `TerminalControl`). While another view does,
       // this one follows its size, masked, and types nothing.
       let control: TerminalControl | null = null;
@@ -446,14 +402,15 @@ export function TerminalPane({
       const unsubscribe = await terminalTransport.subscribe(
         leafId,
         {
-          onData: (chunk, at) => {
-            if (first) {
-              first = false;
-              if (screen && at?.from === screen.end) draw(screen.data);
-              screen = null;
-            }
-            if (at?.end !== undefined) received = at.end;
-          cutOff = openEscape(cutOff + chunk);
+          // The shell's screen is drawn from the top of an empty terminal of
+          // its size (see terminal_screen.rs), whatever the pane drew before:
+          // a pane built again (see `rebuildTerminal`) starts over.
+          onScreen: ({ cols, rows }) => {
+            term.reset();
+            if (cols !== term.cols || rows !== term.rows) term.resize(cols, rows);
+          },
+          onData: (chunk) => {
+            first = false;
             // Claude Code also repaints on its own, at the same size: when it
             // folds tool calls it already printed, say. Written as it is, that
             // lands below the copy already here like a resize's; spliced the same.
@@ -473,7 +430,6 @@ export function TerminalPane({
           onExit: () => draw(`\r\n${t("terminal.exited")}\r\n`),
           onReset: () => term.reset(),
         },
-        screen?.end,
       );
       const input = term.onData((data) => {
         if (following()) return;
@@ -662,7 +618,6 @@ export function TerminalPane({
           themeWatch.disconnect();
           if (queued) cancelAnimationFrame(queued);
           clearTimeout(settle);
-          clearTimeout(saveTimer);
           clearInterval(stuckCheck);
           clearTimeout(veilTimer);
           if (reply) clearTimeout(reply.timer);
@@ -861,13 +816,6 @@ const findControls = new Map<string, FindControls>();
 /** How long the pane must hold still before the shell is told its new size:
  *  longer than a frame, shorter than a person notices after letting go. */
 const RESIZE_SETTLE_MS = 150;
-
-/** How often, at most, a pane saves its screen while output comes in: the
- *  output since is replayed on a reopen, so it only has to be well within the
- *  host's 256 KB of recent output. */
-const SAVE_SCREEN_MS = 10_000;
-/** Retry delay when the screen could not be saved just then. */
-const SAVE_RETRY_MS = 500;
 
 /** How long output may wait on xterm before the pane is built again. xterm
  *  parses in slices between frames, so a busy one still finishes a write now

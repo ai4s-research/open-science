@@ -1,0 +1,121 @@
+[
+  {
+    "at": 473,
+    "cols": 80,
+    "resized": 0,
+    "rows": 20,
+    "screen": "\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b[0m\u001b[?1049h\u001b[H\u001b[2J\u001b[1;1H\u001b[2;1H\u001b[3;1H\u001b[4;1H\u001b[5;1H\u001b[6;1H\u001b[7;1H\u001b[8;1H\u001b[9;1H\u001b[10;1H\u001b[11;1H  1  def step_1(value):  # 第 1 步：处理数据  x\u001b[12;1H  2  def step_2(value):  # 第 2 步：处理数据  xx\u001b[13;1H  3  def step_3(value):  # 第 3 步：处理数据  xxx\u001b[14;1H  4  def step_4(value):  # 第 4 步：处理数据  xxxx\u001b[15;1H  5  def step_5(value):  # 第 5 步：处理数据  xxxxx\u001b[16;1H  6  def step_6(value):  # 第 6 步：处理数据  xxxxxx\u001b[17;1H  7  def step_7(value):  # 第 7 步：处理数据  xxxxxxx\u001b[18;1H  8  def step_8(value):  # 第 8 步：处理数据  xxxxxxxx\u001b[19;1H  9  def step_9(value):  # 第 9 步：处理数据 🙂 xxxxxxxxx\u001b[20;1H 10  def step_10(value):  # 第 10 步：\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[20;39H\u001b[0m\u001b[?1h\u001b="
+  },
+  {
+    "at": 946,
+    "cols": 80,
+    "resized": 0,
+    "rows": 20,
+    "screen": "\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b[0m\u001b[?1049h\u001b[H\u001b[2J\u001b[1;1H\u001b[2;1H\u001b[3;1H  1  def step_1(value):  # 第 1 步：处理数据  x\u001b[4;1H  2  def step_2(value):  # 第 2 步：处理数据  xx\u001b[5;1H  3  def step_3(value):  # 第 3 步：处理数据  xxx\u001b[6;1H  4  def step_4(value):  # 第 4 步：处理数据  xxxx\u001b[7;1H  5  def step_5(value):  # 第 5 步：处理数据  xxxxx\u001b[8;1H  6  def step_6(value):  # 第 6 步：处理数据  xxxxxx\u001b[9;1H  7  def step_7(value):  # 第 7 步：处理数据  xxxxxxx\u001b[10;1H  8  def step_8(value):  # 第 8 步：处理数据  xxxxxxxx\u001b[11;1H  9  def step_9(value):  # 第 9 步：处理数据 🙂 xxxxxxxxx\u001b[12;1H 10  def step_10(value):  # 第 10 步：处理数据  xxxxxxxxxx\u001b[13;1H 11  def step_11(value):  # 第 11 步：处理数据  xxxxxxxxxxx\u001b[14;1H 12  def step_12(value):  # 第 12 步：处理数据  xxxxxxxxxxxx\u001b[15;1H 13  def step_13(value):  # 第 13 步：处理数据  xxxxxxxxxxxxx\u001b[16;1H 14  def step_14(value):  # 第 14 步：处理数据  xxxxxxxxxxxxxx\u001b[17;1H 15  def step_15(value):  # 第 15 步：处理数据  xxxxxxxxxxxxxxx\u001b[18;1H 16  def step_16(value):  # 第 16 步：处理数据  xxxxxxxxxxxxxxxx\u001b[19;1H 17  def step_17(value):  # 第 17 步：处理数据  xxxxxxxxxxxxxxxxx\u001b[20;1H 18  def step_18(value):  # 第 18 步：处理数据 🙂 xxxxxxxxxxxxxx\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[20;65H\u001b[0m\u001b[?1h\u001b="
+  },
+  {
+    "at": 1419,
+    "cols": 80,
+    "resized": 0,
+    "rows": 20,
+    "screen": "\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b[0m\u001b[?1049h\u001b[H\u001b[2J\u001b[1;1H  6  def step_6(value):  # 第 6 步：处理数据  xxxxxx\u001b[2;1H  7  def step_7(value):  # 第 7 步：处理数据  xxxxxxx\u001b[3;1H  8  def step_8(value):  # 第 8 步：处理数据  xxxxxxxx\u001b[4;1H  9  def step_9(value):  # 第 9 步：处理数据 🙂 xxxxxxxxx\u001b[5;1H 10  def step_10(value):  # 第 10 步：处理数据  xxxxxxxxxx\u001b[6;1H 11  def step_11(value):  # 第 11 步：处理数据  xxxxxxxxxxx\u001b[7;1H 12  def step_12(value):  # 第 12 步：处理数据  xxxxxxxxxxxx\u001b[8;1H 13  def step_13(value):  # 第 13 步：处理数据  xxxxxxxxxxxxx\u001b[9;1H 14  def step_14(value):  # 第 14 步：处理数据  xxxxxxxxxxxxxx\u001b[10;1H 15  def step_15(value):  # 第 15 步：处理数据  xxxxxxxxxxxxxxx\u001b[11;1H 16  def step_16(value):  # 第 16 步：处理数据  xxxxxxxxxxxxxxxx\u001b[12;1H 17  def step_17(value):  # 第 17 步：处理数据  xxxxxxxxxxxxxxxxx\u001b[13;1H 18  def step_18(value):  # 第 18 步：处理数据 🙂 xxxxxxxxxxxxxxxxxx\u001b[14;1H 19  def step_19(value):  # 第 19 步：处理数据  xxxxxxxxxxxxxxxxxxx\u001b[15;1H 20  def step_20(value):  # 第 20 步：处理数据  xxxxxxxxxxxxxxxxxxxx\u001b[16;1H 21  def step_21(value):  # 第 21 步：处理数据  xxxxxxxxxxxxxxxxxxxxx\u001b[17;1H 22  def step_22(value):  # 第 22 步：处理数据  xxxxxxxxxxxxxxxxxxxxxx\u001b[18;1H 23  def step_23(value):  # 第 23 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxx\u001b[19;1H 24  def step_24(value):  # 第 24 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxx\u001b[20;1H 25  def step_25(value):  # 第 25 步：处理数据  xxxxxxxxxxxxx\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[20;62H\u001b[0m\u001b[?1h\u001b="
+  },
+  {
+    "at": 1892,
+    "cols": 80,
+    "resized": 0,
+    "rows": 20,
+    "screen": "\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b[0m\u001b[?1049h\u001b[H\u001b[2J\u001b[1;1H 13  def step_13(value):  # 第 13 步：处理数据  xxxxxxxxxxxxx\u001b[2;1H 14  def step_14(value):  # 第 14 步：处理数据  xxxxxxxxxxxxxx\u001b[3;1H 15  def step_15(value):  # 第 15 步：处理数据  xxxxxxxxxxxxxxx\u001b[4;1H 16  def step_16(value):  # 第 16 步：处理数据  xxxxxxxxxxxxxxxx\u001b[5;1H 17  def step_17(value):  # 第 17 步：处理数据  xxxxxxxxxxxxxxxxx\u001b[6;1H 18  def step_18(value):  # 第 18 步：处理数据 🙂 xxxxxxxxxxxxxxxxxx\u001b[7;1H 19  def step_19(value):  # 第 19 步：处理数据  xxxxxxxxxxxxxxxxxxx\u001b[8;1H 20  def step_20(value):  # 第 20 步：处理数据  xxxxxxxxxxxxxxxxxxxx\u001b[9;1H 21  def step_21(value):  # 第 21 步：处理数据  xxxxxxxxxxxxxxxxxxxxx\u001b[10;1H 22  def step_22(value):  # 第 22 步：处理数据  xxxxxxxxxxxxxxxxxxxxxx\u001b[11;1H 23  def step_23(value):  # 第 23 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxx\u001b[12;1H 24  def step_24(value):  # 第 24 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxx\u001b[13;1H 25  def step_25(value):  # 第 25 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxxx\u001b[14;1H 26  def step_26(value):  # 第 26 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[15;1H 27  def step_27(value):  # 第 27 步：处理数据 🙂 xxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[16;1H 28  def step_28(value):  # 第 28 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[17;1H 29  def step_29(value):  # 第 29 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[18;1H 30  def step_30(value):  # 第 30 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[19;1H 31  def step_31(value):  # 第 31 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[20;1H 32  def step_32(value):  # 第\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[20;31H\u001b[0m\u001b[?1h\u001b="
+  },
+  {
+    "at": 2365,
+    "cols": 80,
+    "resized": 0,
+    "rows": 20,
+    "screen": "\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b[0m\u001b[?1049h\u001b[H\u001b[2J\u001b[1;1H 24  def step_24(value):  # 第 24 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxx\u001b[2;1H 25  def step_25(value):  # 第 25 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxxx\u001b[3;1H 26  def step_26(value):  # 第 26 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[4;1H 27  def step_27(value):  # 第 27 步：处理数据 🙂 xxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[5;1H 28  def step_28(value):  # 第 28 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[6;1H 29  def step_29(value):  # 第 29 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[7;1H 30  def step_30(value):  # 第 30 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[8;1H 31  def step_31(value):  # 第 31 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[9;1H 32  def step_32(value):  # 第 32 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[10;1H 33  def step_33(value):  # 第 33 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[11;1Hx\u001b[12;1H 34  def step_34(value):  # 第 34 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[13;1Hxx\u001b[14;1H 35  def step_35(value):  # 第 35 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[15;1Hxxx\u001b[16;1H 36  def step_36(value):  # 第 36 步：处理数据 🙂 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[17;1Hxxxxxx\u001b[18;1H 37  def step_37(value):  # 第 37 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[19;1Hxxxxx\u001b[20;1H 38  def step_38(v\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[20;19H\u001b[0m\u001b[?1h\u001b="
+  },
+  {
+    "at": 2838,
+    "cols": 80,
+    "resized": 0,
+    "rows": 20,
+    "screen": "\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b[0m\u001b[?1049h\u001b[H\u001b[2J\u001b[1;1H 34  def step_34(value):  # 第 34 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[2;1Hxx\u001b[3;1H 35  def step_35(value):  # 第 35 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[4;1Hxxx\u001b[5;1H 36  def step_36(value):  # 第 36 步：处理数据 🙂 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[6;1Hxxxxxx\u001b[7;1H 37  def step_37(value):  # 第 37 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[8;1Hxxxxx\u001b[9;1H 38  def step_38(value):  # 第 38 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[10;1Hxxxxxx\u001b[11;1H 39  def step_39(value):  # 第 39 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[12;1Hxxxxxxx\u001b[13;1H 40  def step_40(value):  # 第 40 步：处理数据\u001b[14;1H 41  def step_41(value):  # 第 41 步：处理数据  x\u001b[15;1H 42  def step_42(value):  # 第 42 步：处理数据  xx\u001b[16;1H 43  def step_43(value):  # 第 43 步：处理数据  xxx\u001b[17;1H 44  def step_44(value):  # 第 44 步：处理数据  xxxx\u001b[18;1H 45  def step_45(value):  # 第 45 步：处理数据 🙂 xxxxx\u001b[19;1H 46  def step_46(value):  # 第 46 步：处理数据  xxxxxx\u001b[20;1H\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[20;2H\u001b[0m\u001b[?1h\u001b="
+  },
+  {
+    "at": 3311,
+    "cols": 80,
+    "resized": 0,
+    "rows": 20,
+    "screen": "\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b[0m\u001b[?1049h\u001b[H\u001b[2J\u001b[1;1H 38  def step_38(value):  # 第 38 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[2;1Hxxxxxx\u001b[3;1H 39  def step_39(value):  # 第 39 步：处理数据  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u001b[4;1Hxxxxxxx\u001b[5;1H 40  def step_40(value):  # 第 40 步：处理数据\u001b[6;1H 41  def step_41(value):  # 第 41 步：处理数据  x\u001b[7;1H 42  def step_42(value):  # 第 42 步：处理数据  xx\u001b[8;1H 43  def step_43(value):  # 第 43 步：处理数据  xxx\u001b[9;1H 44  def step_44(value):  # 第 44 步：处理数据  xxxx\u001b[10;1H 45  def step_45(value):  # 第 45 步：处理数据 🙂 xxxxx\u001b[11;1H 46  def step_46(value):  # 第 46 步：处理数据  xxxxxx\u001b[12;1H 47  def step_47(value):  # 第 47 步：处理数据  xxxxxxx\u001b[13;1H 48  def step_48(value):  # 第 48 步：处理数据  xxxxxxxx\u001b[14;1H 49  def step_49(value):  # 第 49 步：处理数据  xxxxxxxxx\u001b[15;1H 50  def step_50(value):  # 第 50 步：处理数据  xxxxxxxxxx\u001b[16;1H 51  def step_51(value):  # 第 51 步：处理数据  xxxxxxxxxxx\u001b[17;1H 52  def step_52(value):  # 第 52 步：处理数据  xxxxxxxxxxxx\u001b[18;1H 53  def step_53(value):  # 第 53 步：处理数据  xxxxxxxxxxxxx\u001b[19;1H 54  def step_54(value):  # 第 54 步：处理数据 🙂 xxxxxxxxxxxxxx\u001b[20;1H 55  def step_55(value):  # 第 55 步：处理\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[20;43H\u001b[0m\u001b[?1h\u001b="
+  },
+  {
+    "at": 3784,
+    "cols": 80,
+    "resized": 0,
+    "rows": 20,
+    "screen": "\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b[0m\u001b[?1049h\u001b[H\u001b[2J\u001b[1;1H 42  def step_42(value):  # 第 42 步：处理数据  xx\u001b[2;1H 43  def step_43(value):  # 第 43 步：处理数据\u001b[3;1H 44  def step_44(value):  # 第 44 步：处理数据  xxxx\u001b[4;1H 45  def step_45(value):  # 第 45 步：处理数据 🙂 xxxxx\u001b[5;1H 46  def step_46(value):  # 第 46 步：处理数据  xxxxxx\u001b[6;1H 47  def step_47(value):  # 第 47 步：处理数据  xxxxxxx\u001b[7;1H 48  def step_48(value):  # 第 48 步：处理数据  xxxxxxxx\u001b[8;1H 49  def step_49(value):  # 第 49 步：处理数据  xxxxxxxxx\u001b[9;1H 50  def step_50(value):  # 第 50 步：处理数据  xxxxxxxxxx\u001b[10;1H 51  def step_51(value):  # 第 51 步：处理数据  xxxxxxxxxxx\u001b[11;1H 52  def step_52(value):  # 第 52 步：处理数据  xxxxxxxxxxxx\u001b[12;1H 53  def step_53(value):  # 第 53 步：处理数据  xxxxxxxxxxxxx\u001b[13;1H 54  def step_54(value):  # 第 54 步：处理数据 🙂 xxxxxxxxxxxxxx\u001b[14;1H 55  def step_55(value):  # 第 55 步：处理数据  xxxxxxxxxxxxxxx\u001b[15;1H 56  def step_56(value):  # 第 56 步：处理数据  xxxxxxxxxxxxxxxx\u001b[16;1H 57  def step_57(value):  # 第 57 步：处理数据  xxxxxxxxxxxxxxxxx\u001b[17;1H 58  def step_58(value):  # 第 58 步：处理数据  xxxxxxxxxxxxxxxxxx\u001b[18;1H 59  def step_59(value):  # 第 59 步：处理数据  xxxxxxxxxxxxxxxxxxx\u001b[19;1H 60  def step_60(value):  # 第 60 步：处理数据  xxxxxxxxxxxxxxxxxxxx\u001b[20;1H\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[2;47H\u001b[0m\u001b[?1h\u001b="
+  },
+  {
+    "at": 4257,
+    "cols": 80,
+    "resized": 0,
+    "rows": 20,
+    "screen": "\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b[0m\u001b[?1049h\u001b[H\u001b[2J\u001b[1;1H 42  def step_42(value):  # 第 42 步：处理数据  xx\u001b[2;1H 43  def step_43(value):  # 第 43 步：处理数据  xxx\u001b[3;1H 44  def step_44(value):  # 第 44 步：处理数据  xxxx\u001b[4;1H 45  def step_45(value):  # 第 45 步：处理数据 🙂 xxxxx\u001b[5;1H 46  def step_46(value):  # 第 46 步：处理数据  xxxxxx\u001b[6;1H 47  def step_47(value):  # 第 47 步：处理数据  xxxxxxx\u001b[7;1H 48  def step_48(value):  # 第 48 步：处理数据  xxxxxxxx\u001b[8;1H 49  def step_49(value):  # 第 49 步：处理数据  xxxxxxxxx\u001b[9;1H 50  def step_50(value):  # 第 50 步：处理数据  xxxxxxxxxx\u001b[10;1H 51  def step_51(value):  # 第 51 步：处理数据  x\u001b[11;1H 52  def step_52(value):  # 第 52 步：处理数据  xxxxxxxxxxxx\u001b[12;1H 53  def step_53(value):  # 第 53 步：处理数据  xxxxxxxxxxxxx\u001b[13;1H 54  def step_54(value):  # 第 54 步：处理数据 🙂 xxxxxxxxxxxxxx\u001b[14;1H 55  def step_55(value):  # 第 55 步：处理数据  xxxxxxxxxxxxxxx\u001b[15;1H 56  def step_56(value):  # 第 56 步：处理数据  xxxxxxxxxxxxxxxx\u001b[16;1H 57  def step_57(value):  # 第 57 步：处理数据  xxxxxxxxxxxxxxxxx\u001b[17;1H 58  def step_58(value):  # 第 58 步：处理数据  xxxxxxxxxxxxxxxxxx\u001b[18;1H 59  def step_59(value):  # 第 59 步：处理数据  xxxxxxxxxxxxxxxxxxx\u001b[19;1H 60  def step_60(value):  # 第 60 步：处理数据  xxxxxxxxxxxxxxxxxxxx\u001b[20;1H\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[10;50H\u001b[0m\u001b[?1h\u001b="
+  },
+  {
+    "at": 4730,
+    "cols": 80,
+    "resized": 0,
+    "rows": 20,
+    "screen": "\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b[0m\u001b[?1049h\u001b[H\u001b[2J\u001b[1;1H 42  def step_42(value):  # 第 42 步：处理数据  xx\u001b[2;1H 43  def step_43(value):  # 第 43 步：处理数据  xxx\u001b[3;1H 44  def step_44(value):  # 第 44 步：处理数据  xxxx\u001b[4;1H 45  def step_45(value):  # 第 45 步：处理数据 🙂 xxxxx\u001b[5;1H 46  def step_46(value):  # 第 46 步：处理数据  xxxxxx\u001b[6;1H 47  def step_47(value):  # 第 47 步：处理数据  xxxxxxx\u001b[7;1H 48  def step_48(value):  # 第 48 步：处理数据  xxxxxxxx\u001b[8;1H 49  def step_49(value):  # 第 49 步：处理数据  xxxxxxxxx\u001b[9;1H 50  def step_50(value):  # 第 50 步：处理数据  xxxxxxxxxx\u001b[10;1H 51  def step_51(value):  # 第 51 步：处理数据  xxxxxxxxxxx\u001b[11;1H 52  def step_52(value):  # 第 52 步：处理数据  xxxxxxxxxxxx\u001b[12;1H 53  def step_53(value):  # 第 53 步：处理数据  xxxxxxxxxxxxx\u001b[13;1H 54  def step_54(value):  # 第 54 步：处理数据 🙂 xxxxxxxxxxxxxx\u001b[14;1H 55  def step_55(value):  # 第 55 步：处理数据  xxxxxxxxxxxxxxx\u001b[15;1H 56  def step_56(value):  # 第 56 步：处理数据  xxxxxxxxxxxxxxxx\u001b[16;1H 57  def step_57(value):  # 第 57 步：处理数据  xxxxxxxxxxxxxxxxx\u001b[17;1H 58  def step_58(value):  # 第 58 步：处理数据  xxxx\u001b[18;1H 59  def step_59(value):  # 第 59 步：处理数据  xxxxxxxxxxxxxxxxxxx\u001b[19;1H 60  def step_60(value):  # 第 60 步：处理数据  xxxxxxxxxxxxxxxxxxxx\u001b[20;1H\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[17;53H\u001b[0m\u001b[?1h\u001b="
+  },
+  {
+    "at": 5203,
+    "cols": 80,
+    "resized": 0,
+    "rows": 20,
+    "screen": "\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b[0m\u001b[?1049h\u001b[H\u001b[2J\u001b[1;1H 42  def step_42(value):  # 第 42 步：处理数据  xx\u001b[2;1H 43  def step_43(value):  # 第 43 步：处理数据  xxx\u001b[3;1H 44  def step_44(value):  # 第 44 步：处理数据  xxxx\u001b[4;1H 45  def step_45(value):  # 第 45 步：处理数据 🙂 xxxxx\u001b[5;1H 46  def step_46(value):  # 第 46 步：处理数据  xxxxxx\u001b[6;1H 47  def step_4\u001b[7;1H 48  def step_48(value):  # 第 48 步：处理数据  xxxxxxxx\u001b[8;1H 49  def step_49(value):  # 第 49 步：处理数据  xxxxxxxxx\u001b[9;1H 50  def step_50(value):  # 第 50 步：处理数据  xxxxxxxxxx\u001b[10;1H 51  def step_51(value):  # 第 51 步：处理数据  xxxxxxxxxxx\u001b[11;1H 52  def step_52(value):  # 第 52 步：处理数据  xxxxxxxxxxxx\u001b[12;1H 53  def step_53(value):  # 第 53 步：处理数据  xxxxxxxxxxxxx\u001b[13;1H 54  def step_54(value):  # 第 54 步：处理数据 🙂 xxxxxxxxxxxxxx\u001b[14;1H 55  def step_55(value):  # 第 55 步：处理数据  xxxxxxxxxxxxxxx\u001b[15;1H 56  def step_56(value):  # 第 56 步：处理数据  xxxxxxxxxxxxxxxx\u001b[16;1H 57  def step_57(value):  # 第 57 步：处理数据  xxxxxxxxxxxxxxxxx\u001b[17;1H 58  def step_58(value):  # 第 58 步：处理数据  xxxxxxxxxxxxxxxxxx\u001b[18;1H 59  def step_59(value):  # 第 59 步：处理数据  xxxxxxxxxxxxxxxxxxx\u001b[19;1H 60  def step_60(value):  # 第 60 步：处理数据  xxxxxxxxxxxxxxxxxxxx\u001b[20;1H\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[6;16H\u001b[0m\u001b[?1h\u001b="
+  },
+  {
+    "at": 5676,
+    "cols": 80,
+    "resized": 0,
+    "rows": 20,
+    "screen": "\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b[0m\u001b[?1049h\u001b[H\u001b[2J\u001b[1;1H 42  def step_42(value):  # 第 42 步：处理数据  xx\u001b[2;1H 43  def step_43(value):  # 第 43 步：处理数据  xxx\u001b[3;1H 44  def step_44(value):  # 第 44 步：处理数据  xxxx\u001b[4;1H 45  def step_45(value):  # 第 45 步：处理数据 🙂 xxxxx\u001b[5;1H 46  def step_46(value):  # 第 46 步：处理数据  xxxxxx\u001b[6;1H 47  def step_47(value):  # 第 47 步：处理数据  xxxxxxx\u001b[7;1H 48  def step_48(value):  # 第 48 步：处理数据  xxxxxxxx\u001b[8;1H 49  def step_49(value):  # 第 49 步：处理数据  xxxxxxxxx\u001b[9;1H 50  def step_50(value):  # 第 50 步：处理数据  xxxxxxxxxx\u001b[10;1H 51  def step_51(value):  # 第 51 步：处理数据  xxxxxxxxxxx\u001b[11;1H 52  def step_52(value):  # 第 52 步：处理数据  xxxxxxxxxxxx\u001b[12;1H 53  def step_53(value):  # 第 53 步：处理数据  xxxxxxxxxxxxx\u001b[13;1H 54  def step_54(value):  # 第 54 步：处理数据 🙂 xxxxxxxx\u001b[14;1H 55  def step_55(value):  # 第 55 步：处理数据  xxxxxxxxxxxxxxx\u001b[15;1H 56  def step_56(value):  # 第 56 步：处理数据  xxxxxxxxxxxxxxxx\u001b[16;1H 57  def step_57(value):  # 第 57 步：处理数据  xxxxxxxxxxxxxxxxx\u001b[17;1H 58  def step_58(value):  # 第 58 步：处理数据  xxxxxxxxxxxxxxxxxx\u001b[18;1H 59  def step_59(value):  # 第 59 步：处理数据  xxxxxxxxxxxxxxxxxxx\u001b[19;1H 60  def step_60(value):  # 第 60 步：处理数据  xxxxxxxxxxxxxxxxxxxx\u001b[20;1H\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[13;59H\u001b[0m\u001b[?1h\u001b="
+  },
+  {
+    "at": 6149,
+    "cols": 80,
+    "resized": 0,
+    "rows": 20,
+    "screen": "\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b[0m\u001b[?1049h\u001b[H\u001b[2J\u001b[1;1H 42  def step_42(value):  # 第 42 步：处理数据  xx\u001b[2;1H 43  def step_43(value):  # 第 43 步：处理数据  xxx\u001b[3;1H 44  def step_44(value):  # 第 44 步：处理数据  xxxx\u001b[4;1H 45  def step_45(value):  # 第 45 步：处理数据 🙂 xxxxx\u001b[5;1H 46  def step_46(value):  # 第 46 步：处理数据  xxxxxx\u001b[6;1H 47  def step_47(value):  # 第 47 步：处理数据  xxxxxxx\u001b[7;1H 48  def step_48(value):  # 第 48 步：处理数据  xxxxxxxx\u001b[8;1H 49  def step_49(value):  # 第 49 步：处理数据  xxxxxxxxx\u001b[9;1H 50  def step_50(value):  # 第 50 步：处理数据  xxxxxxxxxx\u001b[10;1H 51  def step_51(value):  # 第 51 步：处理数据  xxxxxxxxxxx\u001b[11;1H 52  def step_52(value):  # 第 52 步：处理数据  xxxxxxxxxxxx\u001b[12;1H 53  def step_53(value):  # 第 53 步：处理数据  xxxxxxxxxxxxx\u001b[13;1H 54  def step_54(value):  # 第 54 步：处理数据 🙂 xxxxxxxxxxxxxx\u001b[14;1H 55  def step_55(value):  # 第 55 步：处理数据  xxxxxxxxxxxxxxx\u001b[15;1H 56  def step_56(value):  # 第 56 步：处理数据  xxxxxxxxxxxxxxxx\u001b[16;1H 57  def step_57(value):  # 第 57 步：处理数据  xxxxxxxxxxxxxxxxx\u001b[17;1H 58  def step_58(value):  # 第 58 步：处理数据  xxxxxxxxxxxxxxxxxx\u001b[18;1H 59  def step_59(value):  # 第 59 步：处理数据  xxxxxxxxxxxxxxxxxxx\u001b[19;1H 60  def step_60(value):  # 第 60 步：处理数据  xxxxxxxxxxxxxxxxxxxx\u001b[20;1H\u001b[0;7mPattern not found  (press R\u001b[0m\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[20;28H\u001b[0;7m\u001b[?1h\u001b="
+  },
+  {
+    "at": 6160,
+    "cols": 60,
+    "resized": 1,
+    "rows": 16,
+    "screen": "\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b[0m\u001b[?1049h\u001b[H\u001b[2J\u001b[1;1H 46  def step_46(value):  # 第 46 步：处理数据  xxxxxx\u001b[2;1H 47  def step_47(value):  # 第 47 步：处理数据  xxxxxxx\u001b[3;1H 48  def step_48(value):  # 第 48 步：处理数据  xxxxxxxx\u001b[4;1H 49  def step_49(value):  # 第 49 步：处理数据  xxxxxxxxx\u001b[5;1H 50  def step_50(value):  # 第 50 步：处理数据  xxxxxxxxxx\u001b[6;1H 51  def step_51(value):  # 第 51 步：处理数据  xxxxxxxxxxx\u001b[7;1H 52  def step_52(value):  # 第 52 步：处理数据  xxxxxxxxxxxx\u001b[8;1H 53  def step_53(value):  # 第 53 步：处理数据  xxxxxxxxxxxx\u001b[9;1H 54  def step_54(value):  # 第 54 步：处理数据 🙂 xxxxxxxxxx\u001b[10;1H 55  def step_55(value):  # 第 55 步：处理数据  xxxxxxxxxxxx\u001b[11;1H 56  def step_56(value):  # 第 56 步：处理数据  xxxxxxxxxxxx\u001b[12;1H 57  def step_57(value):  # 第 57 步：处理数据  xxxxxxxxxxxx\u001b[13;1H 58  def step_58(value):  # 第 58 步：处理数据  xxxxxxxxxxxx\u001b[14;1H 59  def step_59(value):  # 第 59 步：处理数据  xxxxxxxxxxxx\u001b[15;1H 60  def step_60(value):  # 第 60 步：处理数据  xxxxxxxxxxxx\u001b[16;1H\u001b[0;7mPattern not found  (press RETURN)\u001b[0m\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[16;34H\u001b[0m\u001b[?1h\u001b="
+  },
+  {
+    "at": 6622,
+    "cols": 60,
+    "resized": 1,
+    "rows": 16,
+    "screen": "\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b[0m\u001b[?1049h\u001b[H\u001b[2J\u001b[1;1H 42  def step_42(value):  # 第 42 步：处理数据  xx\u001b[2;1H 43  def step_43(value):  # 第 43 步：处理数据  xxx\u001b[3;1H 44  def step_44(value):  # 第 44 步：处理数据  xxxx\u001b[4;1H 45  def step_45(value):  # 第 45 步：处理数据 🙂 xxxxx\u001b[5;1H 46  def step_46(value):  # 第 46 步：处理数据  xxxxxx\u001b[6;1H 47  def step_47(value):  # 第 47 步：处理数据  xxxxxxx\u001b[7;1H 48  def step_48(value):  # 第 48 步：处理数据  xxxxxxxx\u001b[8;1H 49  def step_49(value):  # 第 49 步：处理数据  xxxxxxxxx\u001b[9;1H 50  def step_50(value):  # 第 50 步：处理数据  xxxxxxxxxx\u001b[10;1H\u001b[11;1H\u001b[12;1H\u001b[13;1H\u001b[14;1H\u001b[15;1H\u001b[16;1H\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[10;1H\u001b[0m\u001b[?1h\u001b="
+  },
+  {
+    "at": 7095,
+    "cols": 60,
+    "resized": 1,
+    "rows": 16,
+    "screen": "\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b[0m\u001b[?1049h\u001b[H\u001b[2J\u001b[1;1H 42  def step_42(value):  # 第 42 步：处理数据  xx\u001b[2;1H 43  def step_43(value):  # 第 43 步：处理数据  xxx\u001b[3;1H 44  def step_44(value):  # 第 44 步：处理数据  xxxx\u001b[4;1H 45  def step_45(value):  # 第 45 步：处理数据 🙂 xxxxx\u001b[5;1H 46  def step_46(value):  # 第 46 步：处理数据  xxxx\u001b[6;1H\u001b[7;1H\u001b[8;1H\u001b[9;1H\u001b[10;1H\u001b[11;1H\u001b[12;1H\u001b[13;1H\u001b[14;1H\u001b[15;1H\u001b[16;1H\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[5;53H\u001b[0m\u001b[?1h\u001b="
+  },
+  {
+    "at": 7555,
+    "cols": 60,
+    "resized": 1,
+    "rows": 16,
+    "screen": "\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n\u001b[1;1H\u001b[0m\u001b7\u001b[0m\u001b]8;;\u001b\\\u001b[1;1H\u001b[0m"
+  }
+]

@@ -54,6 +54,9 @@ vi.mock("@xterm/xterm", () => ({
     buffer = {
       active: { viewportY: 0, baseY: 0, getLine: (y: number) => ({ translateToString: () => xterm.screen[y] ?? "" }) },
     };
+    reset() {
+      xterm.writes.push("<reset>");
+    }
     scrollToTop() {}
     scrollToLine() {}
     write(data: string, done?: () => void) {
@@ -89,13 +92,9 @@ const addon = class {
     return false;
   }
   clearDecorations() {}
-  serialize() {
-    return "<screen>";
-  }
 };
 vi.mock("@xterm/addon-fit", () => ({ FitAddon: addon }));
 vi.mock("@xterm/addon-search", () => ({ SearchAddon: addon }));
-vi.mock("@xterm/addon-serialize", () => ({ SerializeAddon: addon }));
 vi.mock("@xterm/addon-unicode11", () => ({ Unicode11Addon: addon }));
 vi.mock("@xterm/addon-webgl", () => ({ WebglAddon: addon }));
 
@@ -225,14 +224,14 @@ describe("TerminalPane theme", () => {
 });
 
 describe("TerminalPane reopen", () => {
-  /** The output channel the pane subscribed with, and what it asked for. */
+  /** The output channel the pane subscribed with. */
   const subscribed = () => {
     const call = vi.mocked(invoke).mock.calls.find(([cmd]) => cmd === "terminal_subscribe")!;
-    const args = call[1] as { since: number | null; onEvent: { onmessage: (m: unknown) => void } };
-    return { since: args.since, send: (m: unknown) => args.onEvent.onmessage(m) };
+    const args = call[1] as { onEvent: { onmessage: (m: unknown) => void } };
+    return { args: call[1], send: (m: unknown) => args.onEvent.onmessage(m) };
   };
-  const reopen = async (leafId: string, screen: { end: number; data: string }) => {
-    opened.value = { created: false, cols: 61, rows: 22, screen };
+  const reopen = async (leafId: string, cols = 61, rows = 22) => {
+    opened.value = { created: false, cols, rows };
     vi.mocked(invoke).mockClear();
     xterm.writes = [];
     render(<TerminalPane leafId={leafId} />);
@@ -240,50 +239,50 @@ describe("TerminalPane reopen", () => {
     opened.value = { created: true };
   };
 
-  it("starts at the running shell's size, draws its saved screen, then the output after it", async () => {
-    await reopen("reopen-1", { end: 500, data: "<saved>" });
+  it("starts at the running shell's size and draws the host's screen of it, then the output after it", async () => {
+    await reopen("reopen-1");
     expect([xterm.last!.cols, xterm.last!.rows]).toEqual([61, 22]);
-    const { since, send } = subscribed();
-    expect(since).toBe(500);
-    send({ kind: "data", data: "after", from: 500, end: 505 });
-    send({ kind: "data", data: "live", end: 509 });
-    expect(xterm.writes).toEqual(["<saved>", "after", "live"]);
+    const { args, send } = subscribed();
+    expect(Object.keys(args as object).sort()).toEqual(["id", "onEvent"]);
+    send({ kind: "screen", cols: 61, rows: 22 });
+    send({ kind: "data", data: "<screen>" });
+    send({ kind: "data", data: "live" });
+    expect(xterm.writes).toEqual(["<reset>", "<screen>", "live"]);
   });
 
-  it("drops a saved screen the output no longer follows on from", async () => {
-    await reopen("reopen-2", { end: 500, data: "<saved>" });
-    subscribed().send({ kind: "data", data: "everything", from: 120, end: 900 });
-    expect(xterm.writes).toEqual(["everything"]);
+  it("draws the screen at the size it was drawn at", async () => {
+    await reopen("reopen-2");
+    // The shell was resized between the open and the screen.
+    subscribed().send({ kind: "screen", cols: 70, rows: 20 });
+    expect([xterm.last!.cols, xterm.last!.rows]).toEqual([70, 20]);
   });
 
   const box = () => document.querySelector<HTMLElement>(".overflow-clip")!;
 
   it("stays out of sight until the screen is redrawn at the pane's size", async () => {
-    await reopen("reopen-3", { end: 500, data: "<saved>" });
+    await reopen("reopen-3");
     const { send } = subscribed();
     xterm.screen = ["an earlier line of output", "turn line 1 of the latest turn", "turn line 2"];
-    act(() => send({ kind: "data", data: "", from: 500, end: 500 }));
-    // The pane is 80x24, the shell 61x22: the saved screen is drawn at 61x22
-    // and the shell told the pane's size.
+    act(() => send({ kind: "screen", cols: 61, rows: 22 }));
+    act(() => send({ kind: "data", data: "<screen>" }));
+    // The pane is 80x24, the shell 61x22: the screen is drawn at 61x22 and
+    // the shell told the pane's size.
     act(() => send({ kind: "control", by: null, cols: 61, rows: 22 }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("terminal_resize", { id: "reopen-3", cols: 80, rows: 24 }));
     expect(box().style.visibility).toBe("hidden");
 
     const erase = `\x1b[H${"\x1b[2K\x1b[1B".repeat(24)}\x1b[H`;
-    act(() => send({ kind: "data", data: `${erase}turn line 1 of the latest turn\nturn line 2\x1b[?25h`, end: 600 }));
+    act(() => send({ kind: "data", data: `${erase}turn line 1 of the latest turn\nturn line 2\x1b[?25h` }));
     await waitFor(() => expect(box().style.visibility).toBe(""));
     expect([xterm.last!.cols, xterm.last!.rows]).toEqual([80, 24]);
     xterm.screen = [];
   });
 
-  it("shows at once a screen saved at the pane's own size", async () => {
-    opened.value = { created: false, cols: 80, rows: 24, screen: { end: 500, data: "<saved>" } };
-    vi.mocked(invoke).mockClear();
-    render(<TerminalPane leafId="reopen-4" />);
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith("terminal_subscribe", expect.anything()));
-    opened.value = { created: true };
+  it("shows at once a screen at the pane's own size", async () => {
+    await reopen("reopen-4", 80, 24);
     const { send } = subscribed();
-    act(() => send({ kind: "data", data: "", from: 500, end: 500 }));
+    act(() => send({ kind: "screen", cols: 80, rows: 24 }));
+    act(() => send({ kind: "data", data: "<screen>" }));
     act(() => send({ kind: "control", by: null, cols: 80, rows: 24 }));
     await waitFor(() => expect(box().style.visibility).toBe(""));
     expect(invoke).not.toHaveBeenCalledWith("terminal_resize", expect.anything());
