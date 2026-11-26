@@ -204,6 +204,9 @@ export function ResourceSegment() {
   const { t } = useTranslation("nav");
   const [usage, refresh] = usePolled<ResourceUsage | null>(fetchResources, null);
   if (!usage) return null;
+  // Beside the terminal icon, the terminals: a process count there read as a
+  // count of shells, and moved with every subprocess an agent started.
+  const terminals = usage.groups.filter((g) => g.kind === "terminal").length;
 
   return (
     <Popover.Root onOpenChange={(open) => open && refresh()}>
@@ -214,12 +217,12 @@ export function ResourceSegment() {
         </span>
         <span className="text-muted/50">·</span>
         <TerminalIcon size={12} strokeWidth={1.5} />
-        <span className="text-[11px] tabular-nums">{usage.processCount}</span>
+        <span className="text-[11px] tabular-nums">{terminals}</span>
       </SegmentButton>
       <Panel>
         <PanelTitle
           title={t("status.resources.title")}
-          note={`${formatBytes(usage.memoryBytes)} · ${usage.processCount}`}
+          note={formatBytes(usage.memoryBytes)}
         />
         {/* A row per thing the user opened, heaviest first — the pane to go and
             look at, rather than a total to be annoyed by. */}

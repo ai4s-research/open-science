@@ -81,11 +81,13 @@ describe("what the workbench is costing", () => {
     });
   });
 
-  it("reads in GB, with the process count beside it", async () => {
+  it("reads in GB, with the number of terminals beside it", async () => {
     render(<ResourceSegment />);
 
     expect(await screen.findByText("12.29 GB")).toBeInTheDocument();
-    expect(screen.getByText("19")).toBeInTheDocument();
+    // One terminal, not the 19 processes under the app.
+    expect(screen.getByText("1")).toBeInTheDocument();
+    expect(screen.queryByText("19")).not.toBeInTheDocument();
   });
 
   it("says whose processes these are", async () => {
