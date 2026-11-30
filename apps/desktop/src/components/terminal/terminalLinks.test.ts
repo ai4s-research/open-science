@@ -5,6 +5,7 @@ import {
   BLANK,
   bufferAnchors,
   cellStyle,
+  hyperlinkTarget,
   lineCandidates,
   logicalLine,
   pickLongest,
@@ -277,6 +278,7 @@ describe("registerTerminalLinks", () => {
       buffer: { active: { length: 1, getLine: (y: number) => (y === 0 ? { ...row([...text]), isWrapped: false } : undefined) } },
       onWriteParsed: () => ({ dispose() {} }),
       registerLinkProvider: (p: ILinkProvider) => ((provider = p), { dispose() {} }),
+      options: {},
     } as unknown as Terminal;
     registerTerminalLinks(term, () => null);
     const shape = (links?: ILink[]) => links?.map(({ range, text }) => ({ range, text }));
@@ -286,5 +288,35 @@ describe("registerTerminalLinks", () => {
     provider!.provideLinks(1, (links) => (again = links));
     expect(shape(again)).toEqual(shape(first));
     expect(resolveLink).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("hyperlinks a program printed", () => {
+  it("open the link menu instead of xterm's confirm, which the webview never shows", async () => {
+    const term = {
+      buffer: { active: { length: 0, getLine: () => undefined } },
+      onWriteParsed: () => ({ dispose() {} }),
+      registerLinkProvider: () => ({ dispose() {} }),
+      options: {} as Terminal["options"],
+    } as unknown as Terminal;
+    const { useLinkMenu } = await import("@/lib/links");
+    registerTerminalLinks(term, () => null);
+    term.options.linkHandler!.activate(new MouseEvent("mouseup", { clientX: 12, clientY: 34 }), "https://test.itersci.ai/agent", {} as never);
+    await vi.waitFor(() =>
+      expect(useLinkMenu.getState().open).toEqual({ target: { kind: "url", url: "https://test.itersci.ai/agent" }, x: 12, y: 34 }),
+    );
+    expect(term.options.linkHandler!.allowNonHttpProtocols).toBe(true);
+  });
+
+  it("point at a web page, or at a file on this machine", async () => {
+    expect(await hyperlinkTarget("https://example.com/a?b#c", null)).toEqual({ kind: "url", url: "https://example.com/a?b#c" });
+    expect(await hyperlinkTarget("file:///Users/me/repo/SYSTEM%20NOTES.md#L1-L57", "/x")).toMatchObject({
+      kind: "path",
+      path: "/Users/me/repo/SYSTEM NOTES.md",
+    });
+    expect(resolveLink).toHaveBeenLastCalledWith("/Users/me/repo/SYSTEM NOTES.md", { cwd: "/x" });
+    expect(await hyperlinkTarget("file:///C:/work/a.py", null)).toMatchObject({ path: "C:/work/a.py" });
+    expect(await hyperlinkTarget("file://other-host/etc/hosts", null)).toBeNull();
+    expect(await hyperlinkTarget("mailto:a@b.c", null)).toBeNull();
   });
 });

@@ -276,6 +276,26 @@ const RESOLVED_MS = 3_000;
  * and then against the absolute paths the output has shown (see
  * `resolveLink`, the same rule as in answers).
  */
+/**
+ * What a hyperlink a program printed (OSC 8) points at: a web page, or a file
+ * on this machine (`file://`, a line fragment dropped). agy prints its URLs
+ * and file references this way.
+ */
+export async function hyperlinkTarget(uri: string, cwd: string | null): Promise<LinkTarget | null> {
+  if (/^https?:\/\//i.test(uri)) return { kind: "url", url: uri };
+  let url: URL;
+  try {
+    url = new URL(uri);
+  } catch {
+    return null;
+  }
+  // Another host's file is not on this disk.
+  if (url.protocol !== "file:" || (url.hostname && url.hostname !== "localhost")) return null;
+  // `file:///C:/x` names `C:/x` on Windows.
+  const path = decodeURIComponent(url.pathname).replace(/^\/(?=[A-Za-z]:)/, "");
+  return resolveLink(path, { cwd });
+}
+
 export function registerTerminalLinks(term: Terminal, cwd: () => string | null) {
   const row = (y: number): Row | null => {
     const line = term.buffer.active.getLine(y - 1);
@@ -287,6 +307,15 @@ export function registerTerminalLinks(term: Terminal, cwd: () => string | null) 
   const currentAnchors = () => (anchors ??= bufferAnchors(row, term.buffer.active.length));
   const resolved = new Map<string, { at: number; target: LinkTarget | null }>();
   const clicks = keepClicksAcrossRedraws(term);
+  // Hyperlinks open the same menu. xterm's own handler asks with
+  // `window.confirm`, which the desktop webview never shows: the click did
+  // nothing.
+  term.options.linkHandler = {
+    allowNonHttpProtocols: true,
+    activate: (event, uri) => {
+      void hyperlinkTarget(uri, cwd()).then((target) => target && activateLink(target, event));
+    },
+  };
   const provider = term.registerLinkProvider({
     provideLinks(y, callback) {
       const line = logicalLine(row, y, term.cols);
