@@ -24,7 +24,7 @@ import {
   type LargeFilePointer,
 } from "@/lib/artifactFile";
 import { isGatewayWeb } from "@/lib/webMode";
-import { isTauri } from "@/lib/tauri";
+import { isTauri, openExternal } from "@/lib/tauri";
 import { useRuntimeStore } from "@/lib/runtime";
 import { parseTableFile } from "@/lib/csv";
 import { formatNumber } from "@/i18n/format";
@@ -549,6 +549,25 @@ const MANUAL_EDIT_TOOL = "manual-edit";
  *  the file on disk is never far behind what is on screen. */
 const AUTOSAVE_DELAY_MS = 600;
 
+/** A previewed page, sandboxed. The server adds a script that hands a link to
+ *  the web here (the sandbox may not open it); it opens in the browser only
+ *  while the page has focus, so a page cannot open tabs nobody clicked for. */
+function HtmlPage({ title, url }: { title: string; url: string }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      const link = (e.data as { osdOpenLink?: unknown } | null)?.osdOpenLink;
+      if (typeof link !== "string" || !frame.current || e.source !== frame.current.contentWindow) return;
+      if (document.activeElement === frame.current) void openExternal(link);
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+  return (
+    <iframe ref={frame} title={title} src={url} sandbox="allow-scripts" className="h-full min-h-[480px] w-full bg-white" />
+  );
+}
+
 /** How often an open editor checks whether something else rewrote its file.
  *  A poll rather than a watcher: the write can come from the agent's sandbox,
  *  an external editor, or a git checkout, and only the bytes settle it. */
@@ -755,16 +774,7 @@ function Body({
   }
   if (kind === "html") {
     // Served URL preferred (relative assets resolve); srcdoc as browser fallback.
-    if (url) {
-      return (
-        <iframe
-          title={t("filePreview.htmlPreviewTitle")}
-          src={url}
-          sandbox="allow-scripts"
-          className="h-full min-h-[480px] w-full bg-white"
-        />
-      );
-    }
+    if (url) return <HtmlPage title={t("filePreview.htmlPreviewTitle")} url={url} />;
     if (text !== null) {
       return (
         <iframe

@@ -2072,6 +2072,20 @@ fn send_file(stream: &mut TcpStream, full: &Path) {
     } else {
         ""
     };
+    if mime == "text/html" {
+        // Whole, with its links taught to open in the browser (see with_link_script).
+        return match std::fs::read(full) {
+            Ok(page) => {
+                let page = crate::artifact_file::with_link_script(&page);
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\n{extra}Connection: close\r\n\r\n",
+                    page.len()
+                );
+                let _ = stream.write_all(head.as_bytes()).and_then(|_| stream.write_all(&page));
+            }
+            Err(e) => respond_json(stream, 404, &err_json(&e.to_string())),
+        };
+    }
     match std::fs::File::open(full).and_then(|f| Ok((f.metadata()?.len(), f))) {
         Ok((total, mut file)) => {
             let head = format!(

@@ -10,6 +10,7 @@ use std::sync::Mutex;
 use tauri::{AppHandle, State};
 
 use crate::artifact_file::{locate_under, mime_for, resolve_under, scope_path};
+use osd_core::artifact_file::with_link_script;
 use crate::runtime::workspace_dir;
 
 #[derive(Default)]
@@ -139,6 +140,15 @@ fn handle<F: Fn(&str) -> Option<PathBuf>>(mut stream: TcpStream, token: &str, ro
     };
     let ext = full.extension().and_then(|s| s.to_str()).unwrap_or("");
     let (mime, _) = mime_for(ext);
+    // A page whole, with its links taught to open in the browser; no ranges
+    // (nothing asks for part of a page).
+    if mime == "text/html" {
+        match std::fs::read(&full) {
+            Ok(page) => write_response(&mut stream, "200 OK", mime, &with_link_script(&page), head_only),
+            Err(_) => write_response(&mut stream, "500 Internal Server Error", "text/plain", b"read failed", head_only),
+        }
+        return;
+    }
     // A Range header (video seeking, large media) is answered with 206 Partial
     // Content; without one we serve the whole file but still advertise ranges.
     let range = head
@@ -546,12 +556,12 @@ mod tests {
 
         let (h, body) = get(port, "/tok/w/f.html");
         assert!(h.starts_with("HTTP/1.1 200"), "{h}");
-        assert_eq!(body, b"in-a");
+        assert!(body.ends_with(b"in-a"));
 
         *current.lock().unwrap() = b.clone();
         let (h, body) = get(port, "/tok/w/f.html");
         assert!(h.starts_with("HTTP/1.1 200"), "{h}");
-        assert_eq!(body, b"in-b");
+        assert!(body.ends_with(b"in-b"));
 
         // An unknown scope (or a bare unscoped path) never serves anything.
         let (h, _) = get(port, "/tok/x/f.html");
@@ -583,7 +593,9 @@ mod tests {
         // Correct token serves — without advertising CORS to foreign origins.
         let (h, body) = get(port, "/sekret/w/f.html");
         assert!(h.starts_with("HTTP/1.1 200"), "{h}");
-        assert_eq!(body, b"secret");
+        assert!(body.ends_with(b"secret"));
+        // A page comes with the script that opens its web links in the browser.
+        assert!(body.starts_with(b"<script>"));
         assert!(!h.contains("Access-Control-Allow-Origin"), "{h}");
 
         // Tokenless (the pre-token URL shape) and wrong-token requests are refused.

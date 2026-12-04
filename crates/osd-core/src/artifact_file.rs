@@ -15,6 +15,40 @@ pub fn exceeds_preview_cap(size: u64) -> bool {
     size > PREVIEW_CAP_BYTES
 }
 
+/// Added to each HTML page served for a preview. The page runs in a sandboxed
+/// iframe that may not open windows or navigate the app, so a link to the web
+/// did nothing (a new tab was blocked) or loaded the site inside the small
+/// frame. It now asks the app to open it in the browser; links to the page's
+/// own files still open in the frame. Nothing happens in a tab of its own.
+const LINK_SCRIPT: &str = r#"<script>(()=>{if(parent===window)return;
+const web=h=>{try{const u=new URL(h,document.baseURI);return /^https?:$/.test(u.protocol)&&u.origin!==location.origin?u.href:null}catch{return null}};
+const send=u=>parent.postMessage({osdOpenLink:u},"*");
+addEventListener("click",e=>{const a=e.target.closest&&e.target.closest("a[href]");if(!a||e.defaultPrevented)return;
+const h=a.getAttribute("href"),u=web(h);if(u){e.preventDefault();send(u)}
+else if(a.target&&a.target!=="_self"&&!/^(javascript|data):/i.test(h)){e.preventDefault();location.href=new URL(h,document.baseURI).href}});
+const open=window.open;window.open=function(h,...r){const u=h&&web(String(h));if(u){send(u);return null}return open.call(this,h,...r)};
+})()</script>"#;
+
+/// `html` with [`LINK_SCRIPT`] first in its head (or where the head would be:
+/// before a doctype it would put the page in quirks mode).
+pub fn with_link_script(html: &[u8]) -> Vec<u8> {
+    let lower = html.to_ascii_lowercase();
+    let after = |tag: &[u8]| {
+        let mut from = 0;
+        while let Some(i) = lower[from..].windows(tag.len()).position(|w| w == tag) {
+            let start = from + i;
+            let next = lower.get(start + tag.len()).copied();
+            if matches!(next, Some(b'>' | b'/' | b' ' | b'\t' | b'\n' | b'\r' | b'\x0c')) {
+                return lower[start..].iter().position(|&b| b == b'>').map(|j| start + j + 1);
+            }
+            from = start + 1;
+        }
+        None
+    };
+    let at = after(b"<head").or_else(|| after(b"<html")).or_else(|| after(b"<!doctype")).unwrap_or(0);
+    [&html[..at], LINK_SCRIPT.as_bytes(), &html[at..]].concat()
+}
+
 #[derive(serde::Serialize)]
 pub struct ArtifactFile {
     path: String,
@@ -917,6 +951,19 @@ fn base64_encode(input: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_link_script_goes_first_in_the_head() {
+        let put = |html: &str| String::from_utf8(super::with_link_script(html.as_bytes())).unwrap();
+        let at = |html: &str| put(html).find("<script>(()=>{if(parent").unwrap();
+        let page = "<!DOCTYPE html><html lang=en><HEAD data-x><meta charset=utf-8></head><header></header>";
+        assert_eq!(at(page), page.find("<meta").unwrap());
+        // <header> is not <head>; without a head, after <html>, then the doctype.
+        assert_eq!(at("<!doctype html><html><header>a</header>"), "<!doctype html><html>".len());
+        assert_eq!(at("<!doctype html><p>a"), "<!doctype html>".len());
+        assert_eq!(at("<p>a"), 0);
+        assert!(put("<head>é</head>").ends_with("</script>é</head>"));
+    }
+
     use super::{
         attach_paths, base64_decode, base64_encode, dir_entries, encode_for_preview,
         is_discardable_name, Attached,
