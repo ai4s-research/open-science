@@ -103,8 +103,6 @@
   "confirmDelete": {
     "sessionTitle": "세션을 삭제하시겠습니까?",
     "sessionBody": "\"{{title}}\" 및 관련 메시지가 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
-    "exampleTitle": "예제를 숨기시겠습니까?",
-    "exampleBody": "\"{{title}}\"이(가) 사이드바에서 숨겨집니다.",
     "deleteAction": "삭제",
     "hideAction": "숨기기"
   },

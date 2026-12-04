@@ -105,8 +105,6 @@
   "confirmDelete": {
     "sessionTitle": "Supprimer la session ?",
     "sessionBody": "« {{title}} » et ses messages seront supprimés. Cette action est irréversible.",
-    "exampleTitle": "Masquer l'exemple ?",
-    "exampleBody": "« {{title}} » sera masqué dans la barre latérale.",
     "deleteAction": "Supprimer",
     "hideAction": "Masquer"
   },

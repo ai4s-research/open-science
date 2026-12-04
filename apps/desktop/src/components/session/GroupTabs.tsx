@@ -21,6 +21,7 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
   DEFAULT_PROJECT,
   groupLabel,
+  leaves,
   projectGroups,
   selectActiveProjectId,
   terminalName,
@@ -33,7 +34,8 @@ import { toast } from "@/lib/toast";
 import { isTauri } from "@/lib/tauri";
 import { isGatewayWeb, layoutSource, type LayoutSource } from "@/lib/webMode";
 import { switchLayoutSource } from "@/lib/layoutSync";
-import { startSessionScreen, useRuntimeStore } from "@/lib/runtime";
+import { draftKeyFor, startSessionScreen, useRuntimeStore } from "@/lib/runtime";
+import { hasParkedDraft } from "@/lib/composerStash";
 import { ensureCliAgent, useInstalledAgents, type CliAgent } from "@/lib/cliAgents";
 import { useOverlayTitlebar, useUiStore } from "@/lib/store";
 import { overlayTitlebarStyle } from "@/lib/titlebar";
@@ -326,22 +328,27 @@ function LayoutSourceSwitcher() {
 }
 
 /**
- * Does closing this Screen need a confirmation?
- *
- * Two Screens are worth nothing and close on the click: an empty one, and the
- * tentative preview a sidebar click just opened and nobody has touched since
- * (`ephemeralGroupId` — any real interaction pins it, #3). EVERYTHING else asks
- * first, including a Screen restored by a relaunch: what a Screen holds is not
- * knowable from the layout alone, and closing one the user had arranged and
- * worked in is not a thing to do on a stray click.
- *
- * An earlier version of this asked only when it could SEE something to lose (an
- * unsent line, more than one pane). That was wrong the moment the app was
- * reopened: restored Screens carry real work and it looked like nothing.
+ * Does closing this Screen need a confirmation? Only when a pane in it holds
+ * something closing would lose:
+ * - a session: what is in it is not knowable from the layout, and a Screen
+ *   restored by a relaunch carries real work while looking like nothing;
+ * - a terminal: closing stops its shell and whatever runs there, and one
+ *   restored by a relaunch was never typed into here, so every terminal counts;
+ * - a new-session pane with an unsent line.
+ * Files, editors, notebooks and a session's artifact close on the click: an
+ * editor saves as it goes, and the rest are views of what is on disk.
+ * The tentative preview a sidebar click just opened (`ephemeralGroupId`) is
+ * untouched by definition (any real interaction pins it, #3).
  */
 function closeNeedsConfirm(group: LayoutGroup, ephemeralGroupId: string | null): boolean {
-  if (!group.tree) return false;
-  return group.id !== ephemeralGroupId;
+  if (!group.tree || group.id === ephemeralGroupId) return false;
+  return leaves(group.tree).some((leaf) =>
+    leaf.content
+      ? leaf.content.kind === "terminal"
+      : leaf.artifact
+        ? false
+        : leaf.sessionId !== null || hasParkedDraft(draftKeyFor(leaf.id)),
+  );
 }
 
 /**
@@ -574,7 +581,9 @@ export function GroupTabs() {
                     <ContextMenuItem
                       icon={<X size={14} />}
                       danger
-                      onSelect={() => setConfirmCloseId(g.id)}
+                      onSelect={() =>
+                        closeNeedsConfirm(g, ephemeralGroupId) ? setConfirmCloseId(g.id) : closeGroup(g.id)
+                      }
                     >
                       {t("group.close")}
                     </ContextMenuItem>

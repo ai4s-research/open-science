@@ -105,8 +105,6 @@
   "confirmDelete": {
     "sessionTitle": "Delete session?",
     "sessionBody": "\"{{title}}\" and its messages will be deleted. This cannot be undone.",
-    "exampleTitle": "Hide example?",
-    "exampleBody": "\"{{title}}\" will be hidden from the sidebar.",
     "deleteAction": "Delete",
     "hideAction": "Hide"
   },

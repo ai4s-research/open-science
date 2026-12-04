@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
-import { makeLeaf, useLayoutStore } from "@/lib/layout";
+import { makeContentLeaf, makeLeaf, useLayoutStore, type PaneContent } from "@/lib/layout";
 import { resetParkedDrafts } from "@/lib/composerStash";
 import { GroupTabs } from "./GroupTabs";
 
@@ -61,6 +61,41 @@ describe("GroupTabs Screen close", () => {
 
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(useLayoutStore.getState().groups).toHaveLength(1);
+  });
+
+  /** Screen A shows `content` alone. */
+  const showing = (content: PaneContent) => {
+    const leaf = makeContentLeaf(content);
+    useLayoutStore.setState({
+      groups: [
+        { id: "screen-a", name: "", tree: leaf, focusedLeafId: leaf.id, zoomedLeafId: null },
+        useLayoutStore.getState().groups[1],
+      ],
+      tree: leaf,
+      focusedLeafId: leaf.id,
+    });
+  };
+
+  // A file opened from a session or a terminal: an editor saves as it goes,
+  // so there is nothing to lose.
+  it("closes a Screen showing a file on the click", async () => {
+    showing({ kind: "editor", path: "report.html" });
+    render(<GroupTabs />);
+
+    await userEvent.click(screen.getAllByRole("button", { name: "Close screen" })[0]);
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(useLayoutStore.getState().groups).toHaveLength(1);
+  });
+
+  // Closing stops the shell; one a relaunch restored was never typed into here.
+  it("asks before closing a Screen with a terminal", async () => {
+    showing({ kind: "terminal" });
+    render(<GroupTabs />);
+
+    await userEvent.click(screen.getAllByRole("button", { name: "Close screen" })[0]);
+
+    expect(screen.getByRole("alertdialog", { name: "Close this Screen?" })).toBeInTheDocument();
   });
 
   // Anything the user has actually worked in — including every Screen a

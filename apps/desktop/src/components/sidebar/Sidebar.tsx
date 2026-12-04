@@ -508,13 +508,25 @@ export function Sidebar({ project }: { project: Project }) {
   const [pendingArchive, setPendingArchive] = useState<Row | null>(null);
   const [pendingRemoveProject, setPendingRemoveProject] = useState<ProjectInfo | null>(null);
 
+  const leave = (row: Row) => {
+    if (location.pathname === row.to) navigate("/live");
+  };
+  /** A session is asked about first: deleting it cannot be undone. An example
+   *  is only hidden, so it goes on the click. */
+  const askDelete = (row: Row) => {
+    if (row.kind === "session") {
+      setPendingDelete(row);
+      return;
+    }
+    hideExample(row.id);
+    leave(row);
+  };
   const confirmDelete = () => {
     const row = pendingDelete;
     setPendingDelete(null);
     if (!row) return;
-    if (row.kind === "session") void deleteSession(row.id);
-    else hideExample(row.id);
-    if (location.pathname === row.to) navigate("/live");
+    void deleteSession(row.id);
+    leave(row);
   };
 
   // With the overlay titlebar (macOS), reserve a draggable strip at the top so
@@ -653,7 +665,7 @@ export function Sidebar({ project }: { project: Project }) {
       label={row.kind === "example" ? t("rowMenu.exampleLabel") : t("rowMenu.sessionLabel")}
       items={
         row.kind === "example" ? (
-          <ContextMenuItem icon={<Trash2 size={14} />} danger onSelect={() => setPendingDelete(row)}>
+          <ContextMenuItem icon={<Trash2 size={14} />} danger onSelect={() => askDelete(row)}>
             {t("confirmDelete.hideAction")}
           </ContextMenuItem>
         ) : (
@@ -708,7 +720,7 @@ export function Sidebar({ project }: { project: Project }) {
               icon={<Trash2 size={14} />}
               danger
               disabled={webReadOnly}
-              onSelect={() => setPendingDelete(row)}
+              onSelect={() => askDelete(row)}
             >
               {t("confirmDelete.deleteAction")}
             </ContextMenuItem>
@@ -791,7 +803,7 @@ export function Sidebar({ project }: { project: Project }) {
           <RowButton
             label={t("history.deleteAria", { title: row.title })}
             danger
-            onClick={() => setPendingDelete(row)}
+            onClick={() => askDelete(row)}
           >
             <IconTrashOutlineRegular />
           </RowButton>
@@ -1347,21 +1359,9 @@ export function Sidebar({ project }: { project: Project }) {
 
         {pendingDelete && (
           <ConfirmDialog
-            title={
-              pendingDelete.kind === "session"
-                ? t("confirmDelete.sessionTitle")
-                : t("confirmDelete.exampleTitle")
-            }
-            body={
-              pendingDelete.kind === "session"
-                ? t("confirmDelete.sessionBody", { title: pendingDelete.title })
-                : t("confirmDelete.exampleBody", { title: pendingDelete.title })
-            }
-            confirmLabel={
-              pendingDelete.kind === "session"
-                ? t("confirmDelete.deleteAction")
-                : t("confirmDelete.hideAction")
-            }
+            title={t("confirmDelete.sessionTitle")}
+            body={t("confirmDelete.sessionBody", { title: pendingDelete.title })}
+            confirmLabel={t("confirmDelete.deleteAction")}
             onConfirm={confirmDelete}
             onCancel={() => setPendingDelete(null)}
           />

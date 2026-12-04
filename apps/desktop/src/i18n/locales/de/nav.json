@@ -105,8 +105,6 @@
   "confirmDelete": {
     "sessionTitle": "Sitzung löschen?",
     "sessionBody": "„{{title}}“ und die zugehörigen Nachrichten werden gelöscht. Dies kann nicht widerrufen werden.",
-    "exampleTitle": "Beispiel ausblenden?",
-    "exampleBody": "„{{title}}“ wird in der Seitenleiste ausgeblendet.",
     "deleteAction": "Löschen",
     "hideAction": "Ausblenden"
   },

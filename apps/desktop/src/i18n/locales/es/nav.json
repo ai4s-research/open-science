@@ -105,8 +105,6 @@
   "confirmDelete": {
     "sessionTitle": "¿Eliminar sesión?",
     "sessionBody": "\"{{title}}\" y sus mensajes se eliminarán. Esta acción no se puede deshacer.",
-    "exampleTitle": "¿Ocultar ejemplo?",
-    "exampleBody": "\"{{title}}\" se ocultará de la barra lateral.",
     "deleteAction": "Eliminar",
     "hideAction": "Ocultar"
   },

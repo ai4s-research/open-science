@@ -103,8 +103,6 @@
   "confirmDelete": {
     "sessionTitle": "删除会话？",
     "sessionBody": "“{{title}}”及其消息将被删除，此操作无法撤销。",
-    "exampleTitle": "隐藏示例？",
-    "exampleBody": "“{{title}}”将从侧边栏中隐藏。",
     "deleteAction": "删除",
     "hideAction": "隐藏"
   },

@@ -2,6 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useRuntimeStore } from "@/lib/runtime";
+import { mockProject } from "@/lib/mock";
 import { renderAt } from "@/test/render";
 
 const setSessionArchived = vi.fn(async () => true);
@@ -65,6 +66,19 @@ describe("sidebar right-click menus", () => {
     await userEvent.click(menu.getByText("Delete"));
 
     expect(await screen.findByRole("alertdialog")).toHaveTextContent("Delete session?");
+  });
+
+  // An example is only hidden, so it goes without a question.
+  it("hiding an example from its menu takes it away on the click", async () => {
+    useRuntimeStore.setState({ hiddenExamples: [] });
+    const example = mockProject.sessions[0];
+    renderAt("/skills");
+    const menu = await menuOn(example.title);
+    await userEvent.click(menu.getByText("Hide"));
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(useRuntimeStore.getState().hiddenExamples).toContain(example.id);
+    expect(screen.queryByText(example.title)).not.toBeInTheDocument();
   });
 
   it("a project offers project actions instead", async () => {
