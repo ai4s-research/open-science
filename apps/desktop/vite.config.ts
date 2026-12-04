@@ -8,6 +8,15 @@ const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    // What the app runs in: macOS 13's WebKit (minimumSystemVersion), WebView2,
+    // and current browsers for the web client. Vite's default lowers ES2021
+    // syntax for older ones, and esbuild 0.25 lowered xterm's `r ||= {}` in
+    // `requestMode` to an assignment to an undeclared name: every mode query a
+    // program sent (DECRQM; vim and Claude Code send them) threw, and the
+    // terminal drew nothing more until it was rebuilt seconds later.
+    target: ["safari16", "chrome111", "edge111", "firefox114"],
+  },
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
   },

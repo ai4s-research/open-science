@@ -433,8 +433,10 @@ export function TerminalPane({
       );
       const input = term.onData((data) => {
         if (following()) return;
-        // Typing in a terminal nobody controls takes it.
-        if (!control?.by) takeOver();
+        // Typing in a terminal nobody controls takes it. After xterm's parse:
+        // this also fires for xterm's own replies to a program's queries, mid
+        // write, and the resize a take-over may do would parse that write again.
+        if (!control?.by) setTimeout(takeOver);
         // The first keystroke is what makes this terminal worth asking about
         // before it is closed.
         markTerminalUsed(leafId);
