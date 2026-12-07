@@ -644,10 +644,6 @@
     "removeConfirm": "Remove {{account}}? Its conversations stay in your history.",
     "add": "Add account",
     "sharedHint": "Every account shares this agent's history, skills, commands and settings. A conversation started here keeps the account it started on; the agent started in a terminal runs as the one chosen here.",
-    "moveTitle": "Restart {{agent}} on {{account}}?",
-    "moveAction": "Restart",
-    "moveKeep": "Keep running",
-    "moveFailed": "Could not restart {{agent}}: {{detail}}",
     "waiting": "Continues here once you finish in the browser",
     "openLink": "Open",
     "codePlaceholder": "Code from the page",
@@ -673,13 +669,7 @@
       "notSignedIn": "Sign-in incomplete. Start again and finish it in the browser.",
       "notSignedInSaid": "Sign-in incomplete: {{said}}",
       "failed": "Sign-in stopped: {{detail}}"
-    },
-    "moveBody_one": "{{agent}} is running in a terminal on the previous account. Restarting stops it and resumes the same conversation on {{account}}; a reply in progress is cut off.",
-    "moveBody_other": "{{agent}} is running in {{count}} terminals on the previous account. Restarting stops each and resumes the same conversation on {{account}}; a reply in progress is cut off.",
-    "onSwitch": "When switching, {{agent}} already running in terminals:",
-    "onSwitchAsk": "Ask",
-    "onSwitchRestart": "Restart on the new account",
-    "onSwitchKeep": "Keep running"
+    }
   },
   "request": {
     "title": "Settings change requested",
@@ -702,5 +692,30 @@
     "proxyUrl": "Proxy address",
     "stallSilenceMinutes": "Minutes of silence before a stuck warning",
     "stallRepeatThreshold": "Repeats of one call before a loop warning"
+  },
+  "accountSwitch": {
+    "settingTitle": "When you switch accounts while Claude is running in terminals",
+    "settingDescription": "Idle sessions resume automatically on the new account. Busy sessions stay running with an option to restart.",
+    "restartIdle": "Restart idle sessions",
+    "alwaysRestart": "Always restart",
+    "neverRestart": "Never restart",
+    "restarting_one": "Restarting 1 Claude session on {{account}}",
+    "restarting_other": "Restarting {{count}} Claude sessions on {{account}}",
+    "switchedTo": "Switched to {{account}}",
+    "working_one": "1 session is working and stayed running.",
+    "working_other": "{{count}} sessions are working and stayed running.",
+    "restartNow": "Restart now",
+    "restartCount": "Restart {{count}}",
+    "otherNotMoved_one": "1 other session wasn't moved.",
+    "otherNotMoved_other": "{{count}} other sessions weren't moved.",
+    "review": "Review",
+    "reviewBody_one": "{{count}} Claude session wasn't moved to {{next}}.",
+    "reviewBody_other": "{{count}} Claude sessions weren't moved to {{next}}.",
+    "listLabel": "Claude sessions to restart",
+    "session": "Claude session",
+    "keepAsIs": "Keep as is",
+    "restartSession": "Restart session",
+    "restartSessions": "Restart {{count}} sessions",
+    "restartFailed": "Could not restart the session: {{detail}}"
   }
 }

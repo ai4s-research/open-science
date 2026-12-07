@@ -31,6 +31,8 @@ import {
   useTerminalFollowing,
 } from "@/lib/terminalSessions";
 import { useAccountsStore } from "@/lib/agentAccounts";
+import { keepCodex, restartCodex, useCodexNotices } from "@/lib/terminalAccountMove";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   findLeaf,
   resumeCommand,
@@ -95,11 +97,14 @@ export function TerminalPane({
   const available = terminalsAvailable(useRuntimeStore((s) => s.webTerminal));
   const [searching, setSearching] = useState(false);
   const followingKind = useTerminalFollowing((s) => s[leafId]);
-  // A shell from before terminals followed the chosen accounts, while one is
-  // chosen: what is typed there would run as the agent's own sign-in.
+  // Orca's old-terminal banner: a shell from before terminals followed the
+  // chosen Claude account, an account chosen, and Claude Code running here —
+  // which then runs as its own sign-in.
   const predates = usePredatesAccounts((s) => !!s[leafId]);
-  const accountChosen = useAccountsStore((s) => Object.keys(s.defaults).length > 0);
+  const claudeAccountChosen = useAccountsStore((s) => !!s.defaults["cli-claude-code"]);
   const [oldShellSeen, setOldShellSeen] = useState(false);
+  const [oldShellWhy, setOldShellWhy] = useState(false);
+  const codexNotice = useCodexNotices((s) => s[leafId]);
   // Bumped when the terminal is thrown away to be built again.
   const build = useTerminalBuild((s) => s[leafId] ?? 0);
   const searchingRef = useRef(searching);
@@ -441,6 +446,8 @@ export function TerminalPane({
       );
       const input = term.onData((data) => {
         if (following()) return;
+        // Held while the pane asks whether to restart its Codex (Orca's rule).
+        if (useCodexNotices.getState()[leafId]) return;
         // Typing in a terminal nobody controls takes it. After xterm's parse:
         // this also fires for xterm's own replies to a program's queries, mid
         // write, and the resize a take-over may do would parse that write again.
@@ -782,18 +789,35 @@ export function TerminalPane({
             onClose={() => findControls.get(leafId)?.close()}
           />
         )}
-        {predates && accountChosen && !oldShellSeen && (
+        {predates && claudeAccountChosen && agent?.kind === "claude" && agent.running && !oldShellSeen && (
           <OldShellNote
-            onUpdate={() =>
-              void bringUpToDate(leafId).then(
-                () => setOldShellSeen(true),
-                (err) =>
-                  toast.error(t(String(err) === "busy" ? "terminal.oldShell.busy" : "terminal.oldShell.failed", { detail: String(err) })),
-              )
-            }
+            onLearnMore={() => setOldShellWhy(true)}
             // eslint-disable-next-line i18next/no-literal-string -- split direction and pane kind, not UI copy
             onNew={onSplit && (() => onSplit("row", "terminal"))}
             onDismiss={() => setOldShellSeen(true)}
+          />
+        )}
+        {oldShellWhy && (
+          <ConfirmDialog
+            // eslint-disable-next-line i18next/no-literal-string -- dialog tone, not UI copy
+            tone="default"
+            title={t("terminal.oldShell.whyTitle")}
+            body={`${t("terminal.oldShell.whyDescription")} ${t("terminal.oldShell.whyCause")}`}
+            confirmLabel={t("terminal.oldShell.new")}
+            onConfirm={() => {
+              setOldShellWhy(false);
+              // eslint-disable-next-line i18next/no-literal-string -- split direction and pane kind, not UI copy
+              onSplit?.("row", "terminal");
+            }}
+            onCancel={() => setOldShellWhy(false)}
+          />
+        )}
+        {codexNotice && (
+          <CodexRestartNotice
+            previous={codexNotice.previous}
+            next={codexNotice.next}
+            onKeep={() => keepCodex(leafId)}
+            onRestart={() => void restartCodex(leafId)}
           />
         )}
         {followingKind && (
@@ -807,22 +831,16 @@ export function TerminalPane({
   );
 }
 
-/** Load the accounts into a shell from before, at its prompt (terminal_env.rs). */
-async function bringUpToDate(leafId: string): Promise<void> {
-  const { invoke } = await import("@tauri-apps/api/core");
-  await invoke("terminal_bring_up_to_date", { id: leafId });
-}
-
-/** Over the top of a terminal opened before it followed the accounts chosen
- *  in Settings, as Orca marks its old terminals: what it is, bringing it up to
- *  date where it is (its folder and history stay), or a new terminal beside. */
-function OldShellNote({ onUpdate, onNew, onDismiss }: { onUpdate: () => void; onNew?: () => void; onDismiss: () => void }) {
+/** Orca's banner over a terminal opened before terminals followed the chosen
+ *  Claude account (its ClaudeOldTerminalBanner). There is no updating it in
+ *  place: a new terminal has the update. */
+function OldShellNote({ onLearnMore, onNew, onDismiss }: { onLearnMore: () => void; onNew?: () => void; onDismiss: () => void }) {
   const { t } = useTranslation("session");
   return (
     <div className="absolute inset-x-0 top-0 z-10 flex items-center gap-3 border-b border-faint bg-surface/95 px-3 py-1.5 text-xs text-muted">
       <span className="min-w-0 flex-1">{t("terminal.oldShell.body")}</span>
-      <button className="shrink-0 text-accent hover:underline" onClick={onUpdate}>
-        {t("terminal.oldShell.update")}
+      <button className="shrink-0 hover:text-text hover:underline" onClick={onLearnMore}>
+        {t("terminal.oldShell.learnMore")}
       </button>
       {onNew && (
         <button className="shrink-0 text-accent hover:underline" onClick={onNew}>
@@ -832,6 +850,51 @@ function OldShellNote({ onUpdate, onNew, onDismiss }: { onUpdate: () => void; on
       <button className="shrink-0 hover:text-text" onClick={onDismiss} aria-label={t("terminal.oldShell.dismiss")}>
         <X size={13} />
       </button>
+    </div>
+  );
+}
+
+/** Orca's notice over a pane whose Codex still runs as the account switched
+ *  from (its CodexRestartChip): until it is answered, typing is held. Escape
+ *  or a click outside its card keeps the old account. */
+function CodexRestartNotice({
+  previous,
+  next,
+  onKeep,
+  onRestart,
+}: {
+  previous: string;
+  next: string;
+  onKeep: () => void;
+  onRestart: () => void;
+}) {
+  const { t } = useTranslation("session");
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onKeep();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onKeep]);
+  return (
+    <div className="absolute inset-0 z-20 flex items-center justify-center bg-surface/60 backdrop-blur-sm" onClick={onKeep}>
+      <div
+        role="dialog"
+        className="w-[min(380px,90%)] rounded-card border border-border bg-surface p-4 shadow-card"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="text-xs text-muted">{t("terminal.codexRestart.eyebrow")}</div>
+        <div className="mt-1 text-[14px] text-text">{t("terminal.codexRestart.title", { previous })}</div>
+        <p className="mt-1.5 text-[13px] text-muted">{t("terminal.codexRestart.body", { next })}</p>
+        <div className="mt-4 flex justify-end gap-3">
+          <button className="text-[13px] text-muted hover:text-text" onClick={onKeep}>
+            {t("terminal.codexRestart.keep")}
+          </button>
+          <button autoFocus className="text-[13px] text-accent hover:underline" onClick={onRestart}>
+            {t("terminal.codexRestart.restart")}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

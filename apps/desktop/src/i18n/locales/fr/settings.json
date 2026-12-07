@@ -644,10 +644,6 @@
     "removeConfirm": "Retirer {{account}} ? Ses conversations restent dans l’historique.",
     "add": "Ajouter un compte",
     "sharedHint": "Tous les comptes partagent l’historique, les skills, les commandes et les réglages de cet agent. Une conversation commencée ici garde son compte ; l’agent lancé dans un terminal utilise celui choisi ici.",
-    "moveTitle": "Redémarrer {{agent}} sur {{account}} ?",
-    "moveAction": "Redémarrer",
-    "moveKeep": "Laisser tourner",
-    "moveFailed": "Impossible de redémarrer {{agent}} : {{detail}}",
     "waiting": "La suite se fait ici une fois la connexion terminée dans le navigateur",
     "openLink": "Ouvrir",
     "codePlaceholder": "Code de la page",
@@ -673,13 +669,7 @@
       "notSignedIn": "Connexion inachevée. Recommencez et terminez-la dans le navigateur.",
       "notSignedInSaid": "Connexion inachevée : {{said}}",
       "failed": "Connexion interrompue : {{detail}}"
-    },
-    "moveBody_one": "{{agent}} tourne dans un terminal avec le compte précédent. Le redémarrer l’arrête et reprend la même conversation sur {{account}} ; une réponse en cours est interrompue.",
-    "moveBody_other": "{{agent}} tourne dans {{count}} terminaux avec le compte précédent. Les redémarrer les arrête et reprend chaque conversation sur {{account}} ; une réponse en cours est interrompue.",
-    "onSwitch": "Au changement, {{agent}} déjà lancé dans un terminal :",
-    "onSwitchAsk": "Demander",
-    "onSwitchRestart": "Redémarrer sur le nouveau compte",
-    "onSwitchKeep": "Laisser tourner"
+    }
   },
   "request": {
     "title": "Demande de modification des réglages",
@@ -702,5 +692,30 @@
     "proxyUrl": "Adresse du proxy",
     "stallSilenceMinutes": "Minutes de silence avant l’alerte de blocage",
     "stallRepeatThreshold": "Répétitions d’un appel avant l’alerte de boucle"
+  },
+  "accountSwitch": {
+    "settingTitle": "Quand vous changez de compte pendant que Claude tourne dans des terminaux",
+    "settingDescription": "Les sessions inactives reprennent automatiquement sur le nouveau compte. Les sessions occupées continuent, avec une option pour les redémarrer.",
+    "restartIdle": "Redémarrer les sessions inactives",
+    "alwaysRestart": "Toujours redémarrer",
+    "neverRestart": "Ne jamais redémarrer",
+    "restarting_one": "Redémarrage de 1 session Claude sur {{account}}",
+    "restarting_other": "Redémarrage de {{count}} sessions Claude sur {{account}}",
+    "switchedTo": "Passé à {{account}}",
+    "working_one": "1 session travaille et continue de tourner.",
+    "working_other": "{{count}} sessions travaillent et continuent de tourner.",
+    "restartNow": "Redémarrer maintenant",
+    "restartCount": "Redémarrer {{count}}",
+    "otherNotMoved_one": "1 autre session n’a pas été déplacée.",
+    "otherNotMoved_other": "{{count}} autres sessions n’ont pas été déplacées.",
+    "review": "Voir",
+    "reviewBody_one": "{{count}} session Claude n’a pas été déplacée vers {{next}}.",
+    "reviewBody_other": "{{count}} sessions Claude n’ont pas été déplacées vers {{next}}.",
+    "listLabel": "Sessions Claude à redémarrer",
+    "session": "Session Claude",
+    "keepAsIs": "Laisser tel quel",
+    "restartSession": "Redémarrer la session",
+    "restartSessions": "Redémarrer {{count}} sessions",
+    "restartFailed": "Impossible de redémarrer la session : {{detail}}"
   }
 }

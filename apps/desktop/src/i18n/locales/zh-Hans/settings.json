@@ -642,10 +642,6 @@
     "removeConfirm": "移除 {{account}}？它的对话仍保留在历史记录里。",
     "add": "添加账号",
     "sharedHint": "所有账号共用这个智能体的历史记录、技能、命令和设置。在这里开的对话固定用它创建时的账号；在终端里启动的智能体用这里选的账号。",
-    "moveTitle": "在 {{account}} 上重启 {{agent}}？",
-    "moveAction": "重启",
-    "moveKeep": "继续运行",
-    "moveFailed": "{{agent}} 没能重启：{{detail}}",
     "waiting": "在浏览器完成后，这里会自动继续",
     "openLink": "打开",
     "codePlaceholder": "授权码",
@@ -671,12 +667,7 @@
       "notSignedIn": "登录尚未完成。请重新开始，并在浏览器里完成登录。",
       "notSignedInSaid": "登录尚未完成：{{said}}",
       "failed": "登录中断：{{detail}}"
-    },
-    "moveBody": "有 {{count}} 个终端里的 {{agent}} 还在用之前的账号。重启会停掉它们，在 {{account}} 上接着原来的对话；正在生成的回复会中断。",
-    "onSwitch": "切换账号时，终端里正在运行的 {{agent}}：",
-    "onSwitchAsk": "询问",
-    "onSwitchRestart": "在新账号上重启",
-    "onSwitchKeep": "继续运行"
+    }
   },
   "request": {
     "title": "请求修改设置",
@@ -699,5 +690,26 @@
     "proxyUrl": "代理地址",
     "stallSilenceMinutes": "静默多少分钟后提示卡住",
     "stallRepeatThreshold": "同一调用重复几次后提示循环"
+  },
+  "accountSwitch": {
+    "settingTitle": "终端里有 Claude 在运行时切换账号",
+    "settingDescription": "空闲的会话自动在新账号上继续。忙碌的会话保持运行，并提供重启选项。",
+    "restartIdle": "重启空闲会话",
+    "alwaysRestart": "总是重启",
+    "neverRestart": "从不重启",
+    "restarting": "正在 {{account}} 上重启 {{count}} 个 Claude 会话",
+    "switchedTo": "已切换到 {{account}}",
+    "working": "{{count}} 个会话正在工作，保持运行。",
+    "restartNow": "立即重启",
+    "restartCount": "重启 {{count}} 个",
+    "otherNotMoved": "另有 {{count}} 个会话没有移动。",
+    "review": "查看",
+    "reviewBody": "{{count}} 个 Claude 会话没有移到 {{next}}。",
+    "listLabel": "要重启的 Claude 会话",
+    "session": "Claude 会话",
+    "keepAsIs": "保持不变",
+    "restartSession": "重启会话",
+    "restartSessions": "重启 {{count}} 个会话",
+    "restartFailed": "会话没能重启：{{detail}}"
   }
 }

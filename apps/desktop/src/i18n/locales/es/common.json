@@ -2,7 +2,8 @@
   "actions": {
     "save": "Guardar",
     "cancel": "Cancelar",
-    "remove": "Quitar"
+    "remove": "Quitar",
+    "close": "Cerrar"
   },
   "runtime": {
     "compact": {

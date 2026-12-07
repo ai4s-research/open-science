@@ -20,6 +20,7 @@ import { useOverlayTitlebar, useUiStore } from "@/lib/store";
 import { overlayTitlebarStyle } from "@/lib/titlebar";
 import { ensureJupyter, openExternal, watchFullscreen } from "@/lib/tauri";
 import { syncTerminalAccounts } from "@/lib/agentAccounts";
+import { AccountSwitchReview } from "@/components/settings/AccountSwitchReview";
 import { useSshStore } from "@/lib/ssh";
 import { useUpdateStore } from "@/lib/update";
 import { isGatewayWeb, gatewayToken, setUnauthorizedHandler } from "@/lib/webMode";
@@ -296,6 +297,7 @@ export function AppShell() {
       <LinkMenu />
       <JumpPalette />
       <Toaster />
+      <AccountSwitchReview />
       {/* Sign-in for an interactively authenticated compute host (#73): app-wide,
           because the prompt has to reach the user wherever the need arose — the
           Settings card or the conversation the agent is working in. */}

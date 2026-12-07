@@ -2,7 +2,8 @@
   "actions": {
     "save": "저장",
     "cancel": "취소",
-    "remove": "제거"
+    "remove": "제거",
+    "close": "닫기"
   },
   "runtime": {
     "compact": {

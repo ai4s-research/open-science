@@ -628,12 +628,20 @@
       }
     },
     "oldShell": {
-      "body": "Esta terminal se abrió antes de que las terminales siguieran la cuenta elegida en Ajustes: Claude Code y Codex iniciados aquí usan su propio inicio de sesión.",
-      "new": "Abrir una terminal nueva",
-      "dismiss": "Ocultar",
-      "update": "Actualizar esta terminal",
-      "busy": "Cierra primero el programa que se está ejecutando en esta terminal y luego actualízala.",
-      "failed": "No se pudo actualizar esta terminal: {{detail}}"
+      "body": "Esta terminal se abrió antes de la actualización de cuentas de Claude de Open Science, así que claude aquí usa el inicio de sesión predeterminado.",
+      "learnMore": "Más información",
+      "new": "Abrir terminal nueva",
+      "dismiss": "Descartar",
+      "whyTitle": "Por qué claude aquí no usa la cuenta elegida",
+      "whyDescription": "Open Science ahora guarda cada cuenta de Claude en su propia carpeta, y claude en una terminal nueva sigue la cuenta que elijas.",
+      "whyCause": "Las terminales abiertas antes de esta actualización no lo hacen, así que claude aquí inicia sesión con el inicio predeterminado. Abre una terminal nueva para usar la cuenta elegida."
+    },
+    "codexRestart": {
+      "eyebrow": "Cuenta cambiada",
+      "title": "Codex sigue con la sesión de {{previous}}",
+      "body": "Reinicia esta sesión para usar {{next}}. Seguirá en la cuenta anterior hasta que lo hagas.",
+      "keep": "Mantener la cuenta anterior",
+      "restart": "Reiniciar"
     }
   },
   "splitInto": {

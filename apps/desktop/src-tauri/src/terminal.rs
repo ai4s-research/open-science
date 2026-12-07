@@ -373,78 +373,27 @@ fn accounts(app: &AppHandle) -> crate::terminal_probe::Accounts {
     crate::terminal_probe::Accounts { claude: homes(data, AgentKind::Claude), codex: homes(data, AgentKind::Codex) }
 }
 
-/// Bring the zsh or bash in terminal `id`, from before terminals followed the
-/// accounts chosen in Settings, up to date in place: what loads the accounts
-/// is typed at its prompt (terminal_env.rs). Only at the prompt: typed into a
-/// program running there, it would be that program's input.
+/// Restart terminal `id` in a new shell running `command`, as Orca restarts a
+/// pane onto a newly selected account: the old shell and everything in it are
+/// ended, and a new one starts in the same pane, at the folder the old one was
+/// in, with the environment a new terminal gets now (the selected accounts,
+/// terminal_env.rs). Through the host, so a pane not on screen restarts too;
+/// one on screen is then built again by the window to show the new shell.
 #[tauri::command(async)]
-pub fn terminal_bring_up_to_date(app: AppHandle, id: String) -> Result<(), String> {
+pub fn terminal_respawn(app: AppHandle, id: String, command: String) -> Result<(), String> {
     let state = app.state::<TerminalState>();
     let mut inner = state.0.lock().map_err(|_| "terminal state poisoned")?;
     let t = inner.call(&app, |host| host.list())?.into_iter().find(|t| t.id == id).ok_or("the terminal has closed")?;
-    let shell = t.pid.filter(|pid| crate::terminal_probe::is_set_up_shell(*pid)).ok_or("not a zsh or bash")?;
-    if t.foreground.is_some_and(|fg| fg != shell) {
-        return Err("busy".into());
+    let cwd = t.pid.and_then(crate::terminal_probe::shell_cwd);
+    inner.terminals.remove(&id);
+    inner.call(&app, |host| host.close(&id))?;
+    let spawn = Spawn::from_command(&shell_command(&app, &id, cwd), t.cols, t.rows);
+    let (created, pid) = inner.call(&app, |host| host.open(&id, &spawn))?;
+    if let (true, Some(pid)) = (created, pid) {
+        crate::terminal_env::mark_follows(&app, &id, pid);
     }
-    let typed = crate::terminal_env::bring_up_to_date(&app)?;
-    inner.call(&app, |host| host.write(&id, &typed))?;
-    crate::terminal_env::mark_follows(&app, &id, shell);
-    Ok(())
-}
-
-/// Restart the agent running `session_id` in terminal `id` with `command`
-/// (its resume command, as another account): the account switch. The whole
-/// job in front is stopped (the agent and the tools it started), as Ctrl-C
-/// would take it; once the agent has exited, the command is typed at the
-/// shell's prompt. Through the host, so a terminal whose pane is not on
-/// screen is restarted too. Nothing happens when another program, or another
-/// session, is in front by now.
-#[tauri::command(async)]
-pub fn terminal_restart_agent(app: AppHandle, id: String, session_id: String, command: String) -> Result<(), String> {
-    let state = app.state::<TerminalState>();
-    let listed = state.0.lock().map_err(|_| "terminal state poisoned")?.call(&app, |host| host.list())?;
-    let t = listed.into_iter().find(|t| t.id == id).ok_or("the terminal has closed")?;
-    let (agent, pid) = crate::terminal_probe::agent_in(t.pid, t.foreground, &accounts(&app))
-        .ok_or("the agent is no longer running there")?;
-    if agent.session_id != session_id {
-        return Err("another session is running there now".into());
-    }
-    stop_job(t.foreground.ok_or("no foreground job")?, pid)?;
     let typed = format!("{command}\r");
-    let mut inner = state.0.lock().map_err(|_| "terminal state poisoned")?;
     inner.call(&app, |host| host.write(&id, &typed))
-}
-
-#[cfg(unix)]
-fn stop_job(group: u32, pid: u32) -> Result<(), String> {
-    use std::time::{Duration, Instant};
-    let alive = || unsafe { libc::kill(pid as libc::pid_t, 0) } == 0;
-    let gone_within = |wait: Duration| {
-        let deadline = Instant::now() + wait;
-        while alive() {
-            if Instant::now() > deadline {
-                return false;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        true
-    };
-    // SIGTERM lets the agent write what it has; one that hangs is killed.
-    unsafe { libc::killpg(group as libc::pid_t, libc::SIGTERM) };
-    if gone_within(Duration::from_secs(5)) {
-        return Ok(());
-    }
-    unsafe { libc::killpg(group as libc::pid_t, libc::SIGKILL) };
-    if gone_within(Duration::from_secs(2)) {
-        Ok(())
-    } else {
-        Err("the agent did not exit".into())
-    }
-}
-
-#[cfg(not(unix))]
-fn stop_job(_group: u32, _pid: u32) -> Result<(), String> {
-    Err("not supported on this platform".into())
 }
 
 /// Keystrokes, paste, anything the pane types.
@@ -615,26 +564,6 @@ impl osd_core::gateway::Terminals for GatewayTerminals {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(unix)]
-    #[test]
-    fn stopping_a_job_ends_it_and_what_it_started() {
-        use std::os::unix::process::CommandExt;
-        // A job in its own group, as a terminal's foreground job is: a shell
-        // standing in for the agent, and a tool it started.
-        let mut job = std::process::Command::new("sh")
-            .args(["-c", "sleep 30 & wait"])
-            .process_group(0)
-            .spawn()
-            .unwrap();
-        let pid = job.id();
-        // Reaped as it exits, as the terminal's shell reaps its job.
-        let reaper = std::thread::spawn(move || job.wait());
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        super::stop_job(pid, pid).unwrap();
-        reaper.join().unwrap().unwrap();
-        // The group is gone: nothing left to signal.
-        assert_eq!(unsafe { libc::killpg(pid as libc::pid_t, 0) }, -1);
-    }
 
     use super::*;
 

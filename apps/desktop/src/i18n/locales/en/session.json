@@ -628,12 +628,20 @@
       }
     },
     "oldShell": {
-      "body": "This terminal opened before terminals followed the account chosen in Settings: Claude Code and Codex started here use their own sign-in.",
-      "new": "Open a new terminal",
+      "body": "This terminal was opened before Open Science's Claude account update, so claude here uses the default login.",
+      "learnMore": "Learn more",
+      "new": "Open new terminal",
       "dismiss": "Dismiss",
-      "update": "Update this terminal",
-      "busy": "Quit the program running in this terminal first, then update it.",
-      "failed": "Could not update this terminal: {{detail}}"
+      "whyTitle": "Why claude here doesn't use the selected account",
+      "whyDescription": "Open Science now keeps each Claude account in its own folder, and claude in a new terminal follows the account you select.",
+      "whyCause": "Terminals opened before this update don't, so claude here signs in with the default login. Open a new terminal to use the selected account."
+    },
+    "codexRestart": {
+      "eyebrow": "Account switched",
+      "title": "Codex is still signed in as {{previous}}",
+      "body": "Restart this session to use {{next}}. It stays on the previous account until you do.",
+      "keep": "Keep old account",
+      "restart": "Restart"
     }
   },
   "splitInto": {

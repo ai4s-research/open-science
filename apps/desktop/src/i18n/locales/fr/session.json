@@ -628,12 +628,20 @@
       }
     },
     "oldShell": {
-      "body": "Ce terminal a été ouvert avant que les terminaux suivent le compte choisi dans les Réglages : Claude Code et Codex lancés ici utilisent leur propre connexion.",
+      "body": "Ce terminal a été ouvert avant la mise à jour des comptes Claude d’Open Science : claude y utilise la connexion par défaut.",
+      "learnMore": "En savoir plus",
       "new": "Ouvrir un nouveau terminal",
       "dismiss": "Masquer",
-      "update": "Mettre à jour ce terminal",
-      "busy": "Quittez d’abord le programme lancé dans ce terminal, puis mettez-le à jour.",
-      "failed": "Impossible de mettre à jour ce terminal : {{detail}}"
+      "whyTitle": "Pourquoi claude n’utilise pas ici le compte choisi",
+      "whyDescription": "Open Science garde désormais chaque compte Claude dans son propre dossier, et claude dans un nouveau terminal suit le compte choisi.",
+      "whyCause": "Les terminaux ouverts avant cette mise à jour ne le font pas : claude s’y connecte avec la connexion par défaut. Ouvrez un nouveau terminal pour utiliser le compte choisi."
+    },
+    "codexRestart": {
+      "eyebrow": "Compte changé",
+      "title": "Codex est toujours connecté en tant que {{previous}}",
+      "body": "Redémarrez cette session pour utiliser {{next}}. Elle reste sur le compte précédent jusque-là.",
+      "keep": "Garder l’ancien compte",
+      "restart": "Redémarrer"
     }
   },
   "splitInto": {

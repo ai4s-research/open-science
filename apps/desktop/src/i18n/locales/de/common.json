@@ -2,7 +2,8 @@
   "actions": {
     "save": "Speichern",
     "cancel": "Abbrechen",
-    "remove": "Entfernen"
+    "remove": "Entfernen",
+    "close": "Schließen"
   },
   "runtime": {
     "compact": {

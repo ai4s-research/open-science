@@ -2,7 +2,8 @@
   "actions": {
     "save": "保存",
     "cancel": "キャンセル",
-    "remove": "削除"
+    "remove": "削除",
+    "close": "閉じる"
   },
   "runtime": {
     "compact": {

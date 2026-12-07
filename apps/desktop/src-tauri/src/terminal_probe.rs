@@ -592,6 +592,11 @@ pub fn probe(shell: Option<u32>, foreground: Option<u32>, accounts: &Accounts) -
     TerminalProbe { cwd, agent, predates_accounts: false }
 }
 
+/// The folder a shell is in now.
+pub fn shell_cwd(pid: u32) -> Option<String> {
+    platform::process_cwd(pid)
+}
+
 /// Whether `shell` is one the app sets up (zsh, bash), so whether it could
 /// follow the accounts at all.
 pub fn is_set_up_shell(shell: u32) -> bool {

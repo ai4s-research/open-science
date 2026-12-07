@@ -1,63 +1,45 @@
-# Open Science terminal integration (see terminal_env.rs), for zsh and bash:
-# `claude` and `codex` run as the account chosen in Settings → Agents.
+# Open Science terminal integration (see terminal_env.rs), for zsh and bash,
+# after the user's startup files: the accounts chosen in Settings → Agents, as
+# Orca's terminals follow them (its claude-shell-function.ts and startup
+# wrappers).
 #
-# A new shell started with that account's folder set, and with what these
-# need: $OSD_AGENT_ACCOUNTS, the folder whose `claude.selected` and
-# `codex.selected` name the chosen account's folder (empty: the agent's own
-# sign-in), and $OSD_*_SET / $OSD_*_OWN, the folder it started with and the one
-# the app had. The startup scripts source this. A shell from before is brought
-# up to date by sourcing it with the accounts folder as $1 (the app types it
-# when asked), taking the folder it has as both.
-#
-# The choice is read again at every start, so a switch made later reaches this
-# terminal too. Kept:
-# - a `claude` or `codex` function of the user's own, which wins;
-# - a folder exported after the shell started (by hand, by the startup files,
-#   or restored from before a relaunch), which is the user's choice here.
-# An alias still reaches these: `function` keeps it out of the definition.
-# `env -u` takes out what would pick another login.
-if [[ -z ${OSD_AGENT_ACCOUNTS-} && -n ${1-} ]]; then
-  OSD_AGENT_ACCOUNTS=$1
-  OSD_CLAUDE_SET=${CLAUDE_CONFIG_DIR-} OSD_CLAUDE_OWN=${CLAUDE_CONFIG_DIR-}
-  OSD_CODEX_SET=${CODEX_HOME-} OSD_CODEX_OWN=${CODEX_HOME-}
-fi
-# Not the user's own: none yet, or one an earlier version of this defined.
-__osd_ours() {
-  ! typeset -f "$1" >/dev/null 2>&1 || typeset -f "$1" | command grep -q OSD_
-}
-if [[ -n ${OSD_AGENT_ACCOUNTS-} ]] && __osd_ours claude; then
+# Codex: the shell started with the chosen account's folder; it is kept over
+# whatever the startup files set.
+[[ -n ${OSD_CODEX_HOME-} ]] && export CODEX_HOME=$OSD_CODEX_HOME
+
+# Claude Code: `claude` reads the choice at every start, so a switch reaches
+# this terminal too. $OSD_AGENT_ACCOUNTS/claude.selected names the chosen
+# account's folder (empty: Claude Code's own sign-in). A folder in
+# CLAUDE_CONFIG_DIR that is neither the app's ($OSD_CLAUDE_INJECTED) nor the
+# user's own ($OSD_CLAUDE_OWN) was set here on purpose, and wins. The own
+# sign-in puts the user's own folder back. Only with a real `claude` and no
+# `claude` function of the user's own (one an earlier version of this defined
+# is replaced); an alias still reaches it, as `function` keeps the alias out
+# of the definition.
+__osd_claude_binary=$(unalias claude 2>/dev/null || :; command -v claude 2>/dev/null || :)
+if [[ -n ${OSD_AGENT_ACCOUNTS-} && -n $__osd_claude_binary && -x $__osd_claude_binary ]] &&
+  { ! typeset -f claude >/dev/null 2>&1 || typeset -f claude | command grep -q OSD_; }; then
   function claude {
     local home
-    if [[ ${CLAUDE_CONFIG_DIR-} != "${OSD_CLAUDE_SET-}" ]]; then
+    home=$(command cat -- "$OSD_AGENT_ACCOUNTS/claude.selected" 2>/dev/null)
+    if [[ -n ${CLAUDE_CONFIG_DIR-} && $CLAUDE_CONFIG_DIR != "${OSD_CLAUDE_INJECTED-}" ]] &&
+      [[ -z ${OSD_CLAUDE_OWN-} || ${CLAUDE_CONFIG_DIR%/} != "${OSD_CLAUDE_OWN%/}" ]]; then
       command claude "$@"
       return
     fi
-    home=$(command cat -- "$OSD_AGENT_ACCOUNTS/claude.selected" 2>/dev/null)
-    if [[ $home == /* ]]; then
-      command env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u CLAUDE_CODE_OAUTH_TOKEN \
-        -u AWS_BEARER_TOKEN_BEDROCK CLAUDE_CONFIG_DIR="$home" claude "$@"
-    elif [[ -n ${OSD_CLAUDE_OWN-} ]]; then
-      command env CLAUDE_CONFIG_DIR="$OSD_CLAUDE_OWN" claude "$@"
-    else
-      command env -u CLAUDE_CONFIG_DIR claude "$@"
-    fi
-  }
-fi
-if [[ -n ${OSD_AGENT_ACCOUNTS-} ]] && __osd_ours codex; then
-  function codex {
-    local home
-    if [[ ${CODEX_HOME-} != "${OSD_CODEX_SET-}" ]]; then
-      command codex "$@"
+    if [[ -z $home && -n ${CLAUDE_CONFIG_DIR-} && -n ${OSD_CLAUDE_OWN-} ]]; then
+      command env -u OSD_CLAUDE_INJECTED CLAUDE_CONFIG_DIR="$OSD_CLAUDE_OWN" claude "$@"
       return
     fi
-    home=$(command cat -- "$OSD_AGENT_ACCOUNTS/codex.selected" 2>/dev/null)
-    if [[ $home == /* ]]; then
-      command env -u OPENAI_API_KEY -u CODEX_API_KEY CODEX_HOME="$home" codex "$@"
-    elif [[ -n ${OSD_CODEX_OWN-} ]]; then
-      command env CODEX_HOME="$OSD_CODEX_OWN" codex "$@"
-    else
-      command env -u CODEX_HOME codex "$@"
+    if [[ -z $home ]]; then
+      command env -u CLAUDE_CONFIG_DIR -u OSD_CLAUDE_INJECTED claude "$@"
+      return
     fi
+    # Not a full path: refuse rather than run as the wrong account.
+    [[ $home == /* ]] || return 1
+    # As the app makes it: an account's folder stays private.
+    [[ -d $home ]] || command mkdir -p -m 700 -- "$home" 2>/dev/null
+    command env CLAUDE_CONFIG_DIR="$home" OSD_CLAUDE_INJECTED="$home" claude "$@"
   }
 fi
-unset -f __osd_ours
+unset __osd_claude_binary

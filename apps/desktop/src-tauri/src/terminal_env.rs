@@ -15,15 +15,17 @@
 // The record may hold secrets, so: one file per pane, in an owner-only folder,
 // only the variables the user changed, deleted when the pane is closed.
 //
-// Terminals also follow the account chosen in Settings → Agents for Claude Code
-// and Codex, as Orca's do. A new shell starts with that account's folder set
-// (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`), so whatever starts the agent there runs
-// as it — an alias to the agent's full path skips any shell function. The
-// scripts' `claude` and `codex` read the choice again at every start, so a
-// switch reaches the terminals already open too. A shell set up this way is
-// marked (`<pane>.accounts` beside its record, holding the shell's pid), so one
-// from before can be told apart — macOS shows no other process's environment —
-// and brought up to date in place (`bring_up_to_date`).
+// Terminals also follow the account chosen in Settings → Agents, as Orca's do
+// (its `claude-profile-router.ts`, `codex-home.ts`, shell functions):
+// - Claude Code: a new shell starts with the chosen account's folder set
+//   (`CLAUDE_CONFIG_DIR`, and `OSD_CLAUDE_INJECTED` naming it as the app's), and
+//   the scripts' `claude` reads the choice again at every start, so a switch
+//   reaches the terminals already open too.
+// - Codex: a new shell starts with the chosen account's `CODEX_HOME`, which the
+//   scripts keep over the user's startup files; an open shell keeps its own.
+// A shell set up this way is marked (`<pane>.accounts` beside its record,
+// holding the shell's pid), so one from before can be told apart: macOS shows
+// no other process's environment.
 use std::path::{Path, PathBuf};
 
 use osd_core::agent_accounts::{self, AgentKind};
@@ -118,48 +120,37 @@ pub fn follows_accounts(app: &AppHandle, id: &str, pid: u32) -> bool {
         .is_some_and(|m| m.trim() == pid.to_string())
 }
 
-/// What to type at the prompt of a zsh or bash from before, so that its
-/// `claude` and `codex` follow the accounts too: source the script with the
-/// accounts folder. A leading space keeps it out of history where the shell
-/// is set to; Ctrl-U first clears whatever was half typed.
-pub fn bring_up_to_date(app: &AppHandle) -> Result<String, String> {
-    let data = data_dir(app).ok_or("no data folder")?;
-    let script = data.join("shell-integration").join("agent-accounts.sh");
-    install(&script, AGENT_ACCOUNTS)?;
-    let accounts = agent_accounts::selections_dir(crate::env_of(app).data_dir());
-    Ok(format!(
-        "\x15 builtin source {} {}\r",
-        shell_quote(&script.display().to_string()),
-        shell_quote(&accounts.display().to_string())
-    ))
+/// The chosen account's folder, if one is chosen and still there.
+fn chosen(account_data: &Path, kind: AgentKind) -> Option<String> {
+    let home = std::fs::read_to_string(agent_accounts::selection_file(account_data, kind)).ok()?;
+    (Path::new(&home).is_absolute() && Path::new(&home).is_dir()).then_some(home)
 }
 
-/// Single-quoted for zsh and bash.
-fn shell_quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "'\\''"))
+/// Claude Code, as Orca's terminals: where the choice is read (always), the
+/// user's own folder (to put back for the agent's own sign-in), and, with an
+/// account chosen, its folder, marked as set by the app. What would pick
+/// another login (an API key) stays, as in Orca.
+fn start_claude_as_chosen(command: &mut CommandBuilder, account_data: &Path) {
+    command.env(ACCOUNTS_VAR, agent_accounts::selections_dir(account_data));
+    command.env_remove("OSD_CLAUDE_INJECTED");
+    if let Some(own) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()) {
+        command.env("OSD_CLAUDE_OWN", own);
+    }
+    if let Some(home) = chosen(account_data, AgentKind::Claude) {
+        command.env("CLAUDE_CONFIG_DIR", &home);
+        command.env("OSD_CLAUDE_INJECTED", &home);
+    }
 }
 
-/// Start the shell as the agent's chosen account: its folder set, and what the
-/// scripts need to tell it from a folder the user exports later
-/// (`OSD_<AGENT>_SET`) and to put the user's own back (`OSD_<AGENT>_OWN`).
-/// What would pick another login (an API key) stays: other tools in the shell
-/// may need it, and the scripts' `claude` and `codex` take it out.
-fn start_as_chosen(command: &mut CommandBuilder, kind: AgentKind, account_data: &Path) {
-    let var = kind.home_var();
-    let own = std::env::var(var).unwrap_or_default();
-    let chosen = std::fs::read_to_string(agent_accounts::selection_file(account_data, kind)).unwrap_or_default();
-    let set = if Path::new(&chosen).is_absolute() && Path::new(&chosen).is_dir() {
-        command.env(var, &chosen);
-        chosen
-    } else {
-        own.clone()
-    };
-    let tag = match kind {
-        AgentKind::Claude => "CLAUDE",
-        AgentKind::Codex => "CODEX",
-    };
-    command.env(format!("OSD_{tag}_SET"), set);
-    command.env(format!("OSD_{tag}_OWN"), own);
+/// Codex, as Orca's terminals: the chosen account's folder, also as
+/// `OSD_CODEX_HOME` for the scripts to keep over the user's startup files.
+/// With none chosen the user's own `CODEX_HOME` stays.
+fn start_codex_as_chosen(command: &mut CommandBuilder, account_data: &Path) {
+    command.env_remove("OSD_CODEX_HOME");
+    if let Some(home) = chosen(account_data, AgentKind::Codex) {
+        command.env("CODEX_HOME", &home);
+        command.env("OSD_CODEX_HOME", &home);
+    }
 }
 
 fn prepare_in(data: &Path, shell: &str, id: &str, account_data: &Path, command: &mut CommandBuilder) -> Result<(), String> {
@@ -194,10 +185,8 @@ fn prepare_in(data: &Path, shell: &str, id: &str, account_data: &Path, command: 
         Shell::Other => unreachable!(),
     }
     command.env("OSD_TERM_ENV_FILE", &record);
-    command.env(ACCOUNTS_VAR, agent_accounts::selections_dir(account_data));
-    for kind in [AgentKind::Claude, AgentKind::Codex] {
-        start_as_chosen(command, kind, account_data);
-    }
+    start_claude_as_chosen(command, account_data);
+    start_codex_as_chosen(command, account_data);
     Ok(())
 }
 
@@ -261,18 +250,12 @@ mod tests {
         prepare_in(&data, "/bin/zsh", "p7", &data, &mut command).unwrap();
         let env = |k: &str| command.get_env(k).map(|v| v.to_string_lossy().into_owned());
         assert_eq!(env("CLAUDE_CONFIG_DIR"), Some(home.display().to_string()));
-        assert_eq!(env("OSD_CLAUDE_SET"), Some(home.display().to_string()));
-        // No Codex account chosen: its folder is what the app had.
-        assert_eq!(env("OSD_CODEX_SET"), env("OSD_CODEX_OWN"));
+        assert_eq!(env("OSD_CLAUDE_INJECTED"), Some(home.display().to_string()));
+        // No Codex account chosen: nothing of the app's.
+        assert_eq!(env("OSD_CODEX_HOME"), None);
         assert_eq!(env(ACCOUNTS_VAR), Some(data.join("agent-accounts").display().to_string()));
         assert!(data.join("shell-integration/agent-accounts.sh").is_file());
         let _ = std::fs::remove_dir_all(&data);
-    }
-
-    #[test]
-    fn paths_are_typed_quoted() {
-        assert_eq!(shell_quote("/Users/a/Library/Application Support/x"), "'/Users/a/Library/Application Support/x'");
-        assert_eq!(shell_quote("/it's"), "'/it'\\''s'");
     }
 
     #[test]

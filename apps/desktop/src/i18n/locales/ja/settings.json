@@ -642,10 +642,6 @@
     "removeConfirm": "{{account}} を削除しますか？ 会話は履歴に残ります。",
     "add": "アカウントを追加",
     "sharedHint": "すべてのアカウントがこのエージェントの履歴、スキル、コマンド、設定を共有します。ここで始めた会話は開始時のアカウントを使い続け、ターミナルで起動したエージェントはここで選んだアカウントを使います。",
-    "moveTitle": "{{account}} で {{agent}} を再起動しますか？",
-    "moveAction": "再起動",
-    "moveKeep": "そのまま実行",
-    "moveFailed": "{{agent}} を再起動できませんでした：{{detail}}",
     "waiting": "ブラウザーで完了すると、ここで自動的に続きます",
     "openLink": "開く",
     "codePlaceholder": "ページのコード",
@@ -671,12 +667,7 @@
       "notSignedIn": "サインインが完了していません。やり直して、ブラウザーで完了してください。",
       "notSignedInSaid": "サインインが完了していません：{{said}}",
       "failed": "サインインが中断しました：{{detail}}"
-    },
-    "moveBody": "{{count}} 個のターミナルで {{agent}} が以前のアカウントのまま動いています。再起動すると停止し、{{account}} で同じ会話を再開します。生成中の返信は中断されます。",
-    "onSwitch": "切り替え時、ターミナルで実行中の {{agent}}：",
-    "onSwitchAsk": "確認する",
-    "onSwitchRestart": "新しいアカウントで再起動",
-    "onSwitchKeep": "そのまま実行"
+    }
   },
   "request": {
     "title": "設定の変更リクエスト",
@@ -699,5 +690,26 @@
     "proxyUrl": "プロキシのアドレス",
     "stallSilenceMinutes": "停止の警告までの無音の分数",
     "stallRepeatThreshold": "ループの警告までの同じ呼び出しの回数"
+  },
+  "accountSwitch": {
+    "settingTitle": "ターミナルで Claude が実行中にアカウントを切り替えたとき",
+    "settingDescription": "アイドル状態のセッションは新しいアカウントで自動的に再開します。作業中のセッションは実行を続け、再起動を選べます。",
+    "restartIdle": "アイドルのセッションを再起動",
+    "alwaysRestart": "常に再起動",
+    "neverRestart": "再起動しない",
+    "restarting": "{{account}} で {{count}} 件の Claude セッションを再起動しています",
+    "switchedTo": "{{account}} に切り替えました",
+    "working": "{{count}} 件のセッションは作業中のため実行を続けています。",
+    "restartNow": "今すぐ再起動",
+    "restartCount": "{{count}} 件を再起動",
+    "otherNotMoved": "ほかに {{count}} 件のセッションは移動していません。",
+    "review": "確認",
+    "reviewBody": "{{count}} 件の Claude セッションは {{next}} に移動していません。",
+    "listLabel": "再起動する Claude セッション",
+    "session": "Claude セッション",
+    "keepAsIs": "このままにする",
+    "restartSession": "セッションを再起動",
+    "restartSessions": "{{count}} 件のセッションを再起動",
+    "restartFailed": "セッションを再起動できませんでした：{{detail}}"
   }
 }

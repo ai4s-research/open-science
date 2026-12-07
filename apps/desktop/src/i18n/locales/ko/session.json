@@ -612,12 +612,20 @@
       }
     },
     "oldShell": {
-      "body": "이 터미널은 설정에서 고른 계정을 따르기 전에 열렸습니다. 여기서 실행하는 Claude Code와 Codex는 자체 로그인을 씁니다.",
+      "body": "이 터미널은 Open Science의 Claude 계정 업데이트 전에 열려서 여기의 claude는 기본 로그인을 씁니다.",
+      "learnMore": "자세히",
       "new": "새 터미널 열기",
       "dismiss": "닫기",
-      "update": "이 터미널 업데이트",
-      "busy": "먼저 이 터미널에서 실행 중인 프로그램을 종료한 뒤 업데이트하세요.",
-      "failed": "이 터미널을 업데이트하지 못했습니다: {{detail}}"
+      "whyTitle": "여기의 claude가 선택한 계정을 쓰지 않는 이유",
+      "whyDescription": "Open Science는 이제 Claude 계정마다 별도 폴더를 두며, 새 터미널의 claude는 선택한 계정을 따릅니다.",
+      "whyCause": "이 업데이트 전에 연 터미널은 따르지 않으므로 여기의 claude는 기본 로그인으로 로그인합니다. 선택한 계정을 쓰려면 새 터미널을 여세요."
+    },
+    "codexRestart": {
+      "eyebrow": "계정 전환됨",
+      "title": "Codex가 아직 {{previous}}(으)로 로그인되어 있습니다",
+      "body": "{{next}}을(를) 쓰려면 이 세션을 다시 시작하세요. 다시 시작할 때까지 이전 계정을 씁니다.",
+      "keep": "이전 계정 유지",
+      "restart": "다시 시작"
     }
   },
   "splitInto": {

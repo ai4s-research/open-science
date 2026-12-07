@@ -8,6 +8,7 @@ import { openExternal } from "@/lib/tauri";
 import type { CliAgent } from "@/lib/cliAgents";
 import {
   accountKindOf,
+  accountHome,
   accountLabel,
   linkIn,
   startLogin,
@@ -15,9 +16,8 @@ import {
   type AccountKind,
   type LoginResult,
 } from "@/lib/agentAccounts";
-import { agentsOffAccount, moveToAccount, type RunningAgent } from "@/lib/terminalAccountMove";
+import { afterClaudeSwitch, afterCodexSwitch } from "@/lib/terminalAccountMove";
 import { chipCls } from "./inputCls";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 /**
  * The accounts one agent runs as, under its row in Settings → Agents.
@@ -25,8 +25,8 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
  * A short list to choose from: the agent's own login first, then the accounts
  * added here. The one chosen is where a new conversation on this agent starts;
  * the composer can still pick another for each new conversation. It is also
- * the account the agent runs as in a terminal; one already running there is
- * restarted on it, or asked about first, as chosen below.
+ * the account a new terminal starts the agent as; what a switch does to the
+ * ones already running is Orca's (lib/terminalAccountMove.ts).
  */
 export function AgentAccounts({ agent }: { agent: CliAgent }) {
   const kind = accountKindOf(agent.id);
@@ -42,27 +42,27 @@ function AccountsList({ kind, agentId, agentName }: { kind: AccountKind; agentId
   const remove = useAccountsStore((s) => s.remove);
   const setDefault = useAccountsStore((s) => s.setDefault);
   const [adding, setAdding] = useState(false);
-  const onSwitch = useAccountsStore((s) => s.onSwitch[kind]);
-  const setOnSwitch = useAccountsStore((s) => s.setOnSwitch);
-  /** The agent still running in terminals as the account just switched from. */
-  const [move, setMove] = useState<{ home: string | null; label: string; running: RunningAgent[] } | null>(null);
+  const running = useAccountsStore((s) => s.claudeRunningSessions);
+  const setRunning = useAccountsStore((s) => s.setClaudeRunningSessions);
 
-  const restart = (m: NonNullable<typeof move>) => {
-    setMove(null);
-    void moveToAccount(kind, m.running, m.home).then((failed) => {
-      for (const f of failed) toast.error(t("accounts.moveFailed", { agent: agentName, detail: f.error }));
-    });
-  };
+  /** The folder an account row runs in; null for the agent's own sign-in. */
+  const homeOf = (id: string | null) => (id ? accountHome(kind, id) : Promise.resolve(null));
   const choose = (id: string | null, label: string) => {
-    setDefault(agentId, id)
-      .then(async (home) => {
-        if (home === undefined || onSwitch === "keep") return;
-        const running = await agentsOffAccount(kind, home);
-        if (running.length === 0) return;
-        if (onSwitch === "restart") restart({ home, label, running });
-        else setMove({ home, label, running });
-      })
-      .catch((err) => toast.error(String(err)));
+    const previous = chosen;
+    void (async () => {
+      const previousHome = await homeOf(previous).catch(() => null);
+      const nextHome = await setDefault(agentId, id);
+      if (nextHome === undefined) return;
+      if (kind === "claude") {
+        await afterClaudeSwitch({ previousHome, nextHome, nextLabel: label, policy: running });
+      } else {
+        const homes = await Promise.all(
+          rows.filter((r) => r.id).map(async (r) => [await homeOf(r.id).catch(() => null), r.label] as const),
+        );
+        const labelOf = (home: string | null) => (home && homes.find(([h]) => h === home)?.[1]) || rows[0].label;
+        await afterCodexSwitch({ nextHome, nextLabel: label, labelOf });
+      }
+    })().catch((err) => toast.error(String(err)));
   };
 
   useEffect(() => {
@@ -140,29 +140,22 @@ function AccountsList({ kind, agentId, agentName }: { kind: AccountKind; agentId
           {t("accounts.add")}
         </button>
       )}
-      <label className="mt-1 flex h-8 items-center gap-2 text-xs text-muted">
-        {t("accounts.onSwitch", { agent: agentName })}
-        <select
-          className={chipCls("text-xs")}
-          value={onSwitch}
-          onChange={(e) => setOnSwitch(kind, e.target.value as typeof onSwitch)}
-        >
-          <option value="ask">{t("accounts.onSwitchAsk")}</option>
-          <option value="restart">{t("accounts.onSwitchRestart")}</option>
-          <option value="keep">{t("accounts.onSwitchKeep")}</option>
-        </select>
-      </label>
-      {move && (
-        <ConfirmDialog
-          // eslint-disable-next-line i18next/no-literal-string -- dialog tone, not UI copy
-          tone="default"
-          title={t("accounts.moveTitle", { agent: agentName, account: move.label })}
-          body={t("accounts.moveBody", { agent: agentName, count: move.running.length, account: move.label })}
-          confirmLabel={t("accounts.moveAction")}
-          cancelLabel={t("accounts.moveKeep")}
-          onConfirm={() => restart(move)}
-          onCancel={() => setMove(null)}
-        />
+      {kind === "claude" && (
+        <div className="mt-2">
+          <label className="flex items-center gap-2 text-xs text-text">
+            <span className="min-w-0 flex-1">{t("accountSwitch.settingTitle")}</span>
+            <select
+              className={chipCls("text-xs")}
+              value={running}
+              onChange={(e) => setRunning(e.target.value as typeof running)}
+            >
+              <option value="ask">{t("accountSwitch.restartIdle")}</option>
+              <option value="restart">{t("accountSwitch.alwaysRestart")}</option>
+              <option value="keep">{t("accountSwitch.neverRestart")}</option>
+            </select>
+          </label>
+          <p className="text-[11px] leading-relaxed text-muted">{t("accountSwitch.settingDescription")}</p>
+        </div>
       )}
     </div>
   );

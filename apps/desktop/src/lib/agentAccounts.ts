@@ -92,42 +92,38 @@ interface AccountsStore {
   /** Resolves to the folder the agent typed in a terminal now runs in (null:
    *  its own sign-in); undefined for an agent without accounts. */
   setDefault: (baseAgentId: string, account: string | null) => Promise<string | null | undefined>;
-  /** What a switch does to the agent already running in terminals. */
-  onSwitch: Record<AccountKind, OnSwitch>;
-  setOnSwitch: (kind: AccountKind, value: OnSwitch) => void;
+  /** What a Claude Code switch does to the sessions running in terminals. */
+  claudeRunningSessions: ClaudeRunningSessions;
+  setClaudeRunningSessions: (value: ClaudeRunningSessions) => void;
 }
 
-/** After a switch, the agent already running in terminals as the account left:
- *  asked about, restarted on the new one, or kept. Orca's choice, `ask` first. */
-export type OnSwitch = "ask" | "restart" | "keep";
-const ON_SWITCH_KEY = "ai4s.accounts.onSwitch.v1";
+/** After a Claude Code switch, the sessions running in terminals on the
+ *  account left (Orca's `claudeAccountSwitchRunningSessions`): idle ones
+ *  restarted on the new account and busy ones left with an offer to restart
+ *  (`ask`, the default), all restarted (`restart`), or none (`keep`). */
+export type ClaudeRunningSessions = "ask" | "restart" | "keep";
+const CLAUDE_RUNNING_KEY = "ai4s.accounts.claudeRunningSessions.v1";
 
-function readOnSwitch(): Record<AccountKind, OnSwitch> {
-  const out: Record<AccountKind, OnSwitch> = { claude: "ask", codex: "ask" };
+function readClaudeRunningSessions(): ClaudeRunningSessions {
   try {
-    const raw: unknown = JSON.parse(window.localStorage.getItem(ON_SWITCH_KEY) ?? "{}");
-    for (const kind of ["claude", "codex"] as const) {
-      const v = (raw as Record<string, unknown> | null)?.[kind];
-      if (v === "ask" || v === "restart" || v === "keep") out[kind] = v;
-    }
+    const v = window.localStorage.getItem(CLAUDE_RUNNING_KEY);
+    return v === "restart" || v === "keep" ? v : "ask";
   } catch {
-    /* the default */
+    return "ask";
   }
-  return out;
 }
 
 export const useAccountsStore = create<AccountsStore>((set, get) => ({
   byKind: {},
   defaults: typeof window === "undefined" ? {} : readDefaults(),
-  onSwitch: typeof window === "undefined" ? { claude: "ask", codex: "ask" } : readOnSwitch(),
-  setOnSwitch: (kind, value) => {
-    const onSwitch = { ...get().onSwitch, [kind]: value };
+  claudeRunningSessions: typeof window === "undefined" ? "ask" : readClaudeRunningSessions(),
+  setClaudeRunningSessions: (value) => {
     try {
-      window.localStorage.setItem(ON_SWITCH_KEY, JSON.stringify(onSwitch));
+      window.localStorage.setItem(CLAUDE_RUNNING_KEY, value);
     } catch {
       /* kept for this run */
     }
-    set({ onSwitch });
+    set({ claudeRunningSessions: value });
   },
   load: async (kind) => {
     if (!isTauri) return;
@@ -152,10 +148,10 @@ export const useAccountsStore = create<AccountsStore>((set, get) => ({
   },
 }));
 
-/** The agent typed in a terminal runs as the chosen account too, as in Orca:
- *  a new shell starts as it, and the shell's `claude` and `codex` read the
- *  choice at each start (terminal_env.rs). Conversations started here keep the
- *  account they started on. */
+/** The agent in a terminal runs as the chosen account too, as in Orca: a new
+ *  shell starts as it, and the shell's `claude` reads the choice at each start
+ *  (terminal_env.rs). Conversations started here keep the account they
+ *  started on. */
 async function selectTerminalAccount(baseAgentId: string, account: string | null): Promise<string | null | undefined> {
   const kind = accountKindOf(baseAgentId);
   if (!isTauri || !kind) return undefined;

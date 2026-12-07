@@ -644,10 +644,6 @@
     "removeConfirm": "{{account}} entfernen? Die Gespräche bleiben im Verlauf.",
     "add": "Konto hinzufügen",
     "sharedHint": "Alle Konten teilen Verlauf, Skills, Befehle und Einstellungen dieses Agenten. Ein hier begonnenes Gespräch behält sein Konto; im Terminal gestartet läuft der Agent mit dem hier gewählten.",
-    "moveTitle": "{{agent}} mit {{account}} neu starten?",
-    "moveAction": "Neu starten",
-    "moveKeep": "Weiterlaufen lassen",
-    "moveFailed": "{{agent}} konnte nicht neu gestartet werden: {{detail}}",
     "waiting": "Geht hier weiter, sobald die Anmeldung im Browser fertig ist",
     "openLink": "Öffnen",
     "codePlaceholder": "Code von der Seite",
@@ -673,13 +669,7 @@
       "notSignedIn": "Anmeldung unvollständig. Neu beginnen und im Browser abschließen.",
       "notSignedInSaid": "Anmeldung unvollständig: {{said}}",
       "failed": "Anmeldung abgebrochen: {{detail}}"
-    },
-    "moveBody_one": "{{agent}} läuft in einem Terminal noch mit dem vorigen Konto. Ein Neustart beendet es und setzt dasselbe Gespräch mit {{account}} fort; eine laufende Antwort bricht ab.",
-    "moveBody_other": "{{agent}} läuft in {{count}} Terminals noch mit dem vorigen Konto. Ein Neustart beendet jedes und setzt dasselbe Gespräch mit {{account}} fort; eine laufende Antwort bricht ab.",
-    "onSwitch": "Beim Wechsel, {{agent}} im Terminal:",
-    "onSwitchAsk": "Fragen",
-    "onSwitchRestart": "Mit dem neuen Konto neu starten",
-    "onSwitchKeep": "Weiterlaufen lassen"
+    }
   },
   "request": {
     "title": "Anfrage zur Änderung der Einstellungen",
@@ -702,5 +692,30 @@
     "proxyUrl": "Proxy-Adresse",
     "stallSilenceMinutes": "Minuten Stille bis zur Hänger-Warnung",
     "stallRepeatThreshold": "Wiederholungen eines Aufrufs bis zur Schleifen-Warnung"
+  },
+  "accountSwitch": {
+    "settingTitle": "Wenn du das Konto wechselst, während Claude in Terminals läuft",
+    "settingDescription": "Untätige Sitzungen laufen automatisch mit dem neuen Konto weiter. Beschäftigte Sitzungen laufen weiter, mit der Möglichkeit zum Neustart.",
+    "restartIdle": "Untätige Sitzungen neu starten",
+    "alwaysRestart": "Immer neu starten",
+    "neverRestart": "Nie neu starten",
+    "restarting_one": "1 Claude-Sitzung wird mit {{account}} neu gestartet",
+    "restarting_other": "{{count}} Claude-Sitzungen werden mit {{account}} neu gestartet",
+    "switchedTo": "Zu {{account}} gewechselt",
+    "working_one": "1 Sitzung arbeitet und läuft weiter.",
+    "working_other": "{{count}} Sitzungen arbeiten und laufen weiter.",
+    "restartNow": "Jetzt neu starten",
+    "restartCount": "{{count}} neu starten",
+    "otherNotMoved_one": "1 weitere Sitzung wurde nicht verschoben.",
+    "otherNotMoved_other": "{{count}} weitere Sitzungen wurden nicht verschoben.",
+    "review": "Prüfen",
+    "reviewBody_one": "{{count}} Claude-Sitzung wurde nicht zu {{next}} verschoben.",
+    "reviewBody_other": "{{count}} Claude-Sitzungen wurden nicht zu {{next}} verschoben.",
+    "listLabel": "Neu zu startende Claude-Sitzungen",
+    "session": "Claude-Sitzung",
+    "keepAsIs": "So lassen",
+    "restartSession": "Sitzung neu starten",
+    "restartSessions": "{{count}} Sitzungen neu starten",
+    "restartFailed": "Die Sitzung konnte nicht neu gestartet werden: {{detail}}"
   }
 }

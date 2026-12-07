@@ -1,49 +1,78 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TerminalProbe } from "./layout";
-import { agentsOffAccount, moveToAccount } from "./terminalAccountMove";
+import { useToastStore } from "./toast";
+import { afterClaudeSwitch, afterCodexSwitch, restartCodex, useCodexNotices, useSwitchReview } from "./terminalAccountMove";
 
 const invoke = vi.hoisted(() => vi.fn(async (..._args: unknown[]): Promise<unknown> => undefined));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 /** What the terminals report: the live ones only, whatever the layout keeps. */
-const report: Record<string, TerminalProbe> = {
-  p1: { cwd: "/w", agent: { kind: "claude", sessionId: "s-own" } },
-  p2: { cwd: "/w", agent: { kind: "claude", sessionId: "s-a", accountHome: "/a/home" } },
-  p3: { cwd: "/w", agent: { kind: "codex", sessionId: "c-own" } },
-  p4: { cwd: "/w", agent: null },
-};
+let report: Record<string, TerminalProbe> = {};
+const respawned = () =>
+  invoke.mock.calls.filter(([c]) => c === "terminal_respawn").map(([, a]) => a as { id: string; command: string });
 
 beforeEach(() => {
   invoke.mockReset();
   invoke.mockImplementation(async (command: unknown) => (command === "terminal_probe" ? report : undefined));
+  useToastStore.setState({ toasts: [] });
+  useSwitchReview.setState({ review: null });
+  useCodexNotices.setState({}, true);
+  report = {
+    p1: { cwd: "/w", agent: { kind: "claude", sessionId: "s-own" } },
+    p2: { cwd: "/w", agent: { kind: "claude", sessionId: "s-a", accountHome: "/a" } },
+    p3: { cwd: "/w", agent: { kind: "claude", sessionId: "s-c", accountHome: "/c" } },
+    p4: { cwd: "/w", agent: { kind: "codex", sessionId: "x-own" } },
+    p5: { cwd: "/w", agent: { kind: "codex", sessionId: "x-b", accountHome: "/xb" } },
+  };
 });
 
-describe("moving terminals' agents to the chosen account", () => {
-  it("finds the agent running as another account, and only that agent", async () => {
-    expect(await agentsOffAccount("claude", "/a/home")).toEqual([{ id: "p1", sessionId: "s-own" }]);
-    expect(await agentsOffAccount("claude", null)).toEqual([{ id: "p2", sessionId: "s-a" }]);
-    expect(await agentsOffAccount("codex", "/c/home")).toEqual([{ id: "p3", sessionId: "c-own" }]);
-    expect(await agentsOffAccount("codex", null)).toEqual([]);
+const switchClaude = (policy: "ask" | "restart" | "keep") =>
+  afterClaudeSwitch({ previousHome: null, nextHome: "/a", nextLabel: "a@x", policy });
+
+describe("a Claude Code switch, as Orca", () => {
+  it("never restart: nothing", async () => {
+    await switchClaude("keep");
+    expect(respawned()).toEqual([]);
+    expect(useToastStore.getState().toasts).toEqual([]);
   });
 
-  it("restarts each with its resume command as the new account", async () => {
-    const failed = await moveToAccount("claude", [{ id: "p1", sessionId: "s1" }], "/b/home");
-    expect(failed).toEqual([]);
-    const [command, args] = invoke.mock.calls[0] as [string, { id: string; sessionId: string; command: string }];
-    expect(command).toBe("terminal_restart_agent");
-    expect(args.id).toBe("p1");
-    expect(args.sessionId).toBe("s1");
-    expect(args.command).toMatch(/CLAUDE_CONFIG_DIR='\/b\/home' claude --resume s1$/);
+  it("always restart: each session on the account left, in a new shell resuming it", async () => {
+    await switchClaude("restart");
+    await vi.waitFor(() => expect(respawned()).toEqual([{ id: "p1", command: "claude --resume s-own" }]));
+    const [t] = useToastStore.getState().toasts;
+    expect(t.message).toBe("Restarting 1 Claude session on a@x");
+    // One on yet another account is not moved, only offered for review.
+    expect(t.detail).toBe("1 other session wasn't moved.");
+    t.actions![0].run();
+    expect(useSwitchReview.getState().review?.panes.map((p) => p.id)).toEqual(["p3"]);
   });
 
-  it("back to the own sign-in resumes by the plain name, which the shell routes", async () => {
-    await moveToAccount("codex", [{ id: "p3", sessionId: "c1" }], null);
-    expect((invoke.mock.calls[0][1] as { command: string }).command).toBe("codex resume c1");
+  it("restart idle sessions: none can be known idle, so all stay, with Restart now", async () => {
+    await switchClaude("ask");
+    expect(respawned()).toEqual([]);
+    const [t] = useToastStore.getState().toasts;
+    expect(t.message).toBe("Switched to a@x");
+    expect(t.detail).toBe("1 session is working and stayed running. 1 other session wasn't moved.");
+    expect(t.persist).toBe(true);
+    expect(t.actions!.map((a) => a.label)).toEqual(["Restart now", "Review"]);
+    t.actions![0].run();
+    await vi.waitFor(() => expect(respawned()).toEqual([{ id: "p1", command: "claude --resume s-own" }]));
   });
 
-  it("says which could not be restarted, and why", async () => {
-    invoke.mockRejectedValueOnce("the terminal has closed");
-    const failed = await moveToAccount("claude", [{ id: "p9", sessionId: "s9" }], "/b/home");
-    expect(failed).toEqual([{ id: "p9", error: "the terminal has closed" }]);
+  it("nothing on the account left: nothing to say", async () => {
+    await afterClaudeSwitch({ previousHome: "/z", nextHome: "/a", nextLabel: "a@x", policy: "ask" });
+    expect(useToastStore.getState().toasts).toEqual([]);
+  });
+});
+
+describe("a Codex switch, as Orca", () => {
+  it("marks each pane whose Codex runs as another account, and restarts one only when asked", async () => {
+    await afterCodexSwitch({ nextHome: "/xb", nextLabel: "b@x", labelOf: (h) => (h ? h : "own") });
+    expect(Object.keys(useCodexNotices.getState())).toEqual(["p4"]);
+    expect(useCodexNotices.getState().p4).toMatchObject({ previous: "own", next: "b@x" });
+    expect(respawned()).toEqual([]);
+    await restartCodex("p4");
+    expect(respawned()).toEqual([{ id: "p4", command: "codex resume x-own" }]);
+    expect(useCodexNotices.getState()).toEqual({});
   });
 });

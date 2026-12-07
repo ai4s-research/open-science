@@ -644,10 +644,6 @@
     "removeConfirm": "¿Quitar {{account}}? Sus conversaciones siguen en el historial.",
     "add": "Añadir cuenta",
     "sharedHint": "Todas las cuentas comparten el historial, las skills, los comandos y los ajustes de este agente. Una conversación empezada aquí conserva su cuenta; el agente iniciado en una terminal usa la elegida aquí.",
-    "moveTitle": "¿Reiniciar {{agent}} en {{account}}?",
-    "moveAction": "Reiniciar",
-    "moveKeep": "Dejar en marcha",
-    "moveFailed": "No se pudo reiniciar {{agent}}: {{detail}}",
     "waiting": "Sigue aquí en cuanto termines en el navegador",
     "openLink": "Abrir",
     "codePlaceholder": "Código de la página",
@@ -673,13 +669,7 @@
       "notSignedIn": "Inicio de sesión incompleto. Empieza de nuevo y termínalo en el navegador.",
       "notSignedInSaid": "Inicio de sesión incompleto: {{said}}",
       "failed": "Inicio de sesión interrumpido: {{detail}}"
-    },
-    "moveBody_one": "{{agent}} sigue en una terminal con la cuenta anterior. Reiniciarlo lo detiene y retoma la misma conversación en {{account}}; una respuesta en curso se corta.",
-    "moveBody_other": "{{agent}} sigue en {{count}} terminales con la cuenta anterior. Reiniciarlos los detiene y retoma cada conversación en {{account}}; una respuesta en curso se corta.",
-    "onSwitch": "Al cambiar, {{agent}} ya en marcha en una terminal:",
-    "onSwitchAsk": "Preguntar",
-    "onSwitchRestart": "Reiniciar en la cuenta nueva",
-    "onSwitchKeep": "Dejar en marcha"
+    }
   },
   "request": {
     "title": "Solicitud de cambio de ajustes",
@@ -702,5 +692,30 @@
     "proxyUrl": "Dirección del proxy",
     "stallSilenceMinutes": "Minutos de silencio antes del aviso de bloqueo",
     "stallRepeatThreshold": "Repeticiones de una llamada antes del aviso de bucle"
+  },
+  "accountSwitch": {
+    "settingTitle": "Al cambiar de cuenta mientras Claude se ejecuta en terminales",
+    "settingDescription": "Las sesiones inactivas continúan automáticamente en la cuenta nueva. Las ocupadas siguen en marcha, con la opción de reiniciarlas.",
+    "restartIdle": "Reiniciar sesiones inactivas",
+    "alwaysRestart": "Reiniciar siempre",
+    "neverRestart": "No reiniciar nunca",
+    "restarting_one": "Reiniciando 1 sesión de Claude en {{account}}",
+    "restarting_other": "Reiniciando {{count}} sesiones de Claude en {{account}}",
+    "switchedTo": "Cambiado a {{account}}",
+    "working_one": "1 sesión está trabajando y sigue en marcha.",
+    "working_other": "{{count}} sesiones están trabajando y siguen en marcha.",
+    "restartNow": "Reiniciar ahora",
+    "restartCount": "Reiniciar {{count}}",
+    "otherNotMoved_one": "1 sesión más no se movió.",
+    "otherNotMoved_other": "{{count}} sesiones más no se movieron.",
+    "review": "Revisar",
+    "reviewBody_one": "{{count}} sesión de Claude no se movió a {{next}}.",
+    "reviewBody_other": "{{count}} sesiones de Claude no se movieron a {{next}}.",
+    "listLabel": "Sesiones de Claude que reiniciar",
+    "session": "Sesión de Claude",
+    "keepAsIs": "Dejar como está",
+    "restartSession": "Reiniciar sesión",
+    "restartSessions": "Reiniciar {{count}} sesiones",
+    "restartFailed": "No se pudo reiniciar la sesión: {{detail}}"
   }
 }

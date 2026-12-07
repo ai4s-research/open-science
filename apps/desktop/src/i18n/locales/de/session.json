@@ -628,12 +628,20 @@
       }
     },
     "oldShell": {
-      "body": "Dieses Terminal wurde geöffnet, bevor Terminals dem in den Einstellungen gewählten Konto folgten: Claude Code und Codex laufen hier mit ihrer eigenen Anmeldung.",
+      "body": "Dieses Terminal wurde vor dem Claude-Konto-Update von Open Science geöffnet, daher nutzt claude hier die Standardanmeldung.",
+      "learnMore": "Mehr erfahren",
       "new": "Neues Terminal öffnen",
       "dismiss": "Ausblenden",
-      "update": "Dieses Terminal aktualisieren",
-      "busy": "Beende zuerst das Programm, das in diesem Terminal läuft, und aktualisiere es dann.",
-      "failed": "Dieses Terminal konnte nicht aktualisiert werden: {{detail}}"
+      "whyTitle": "Warum claude hier nicht das gewählte Konto nutzt",
+      "whyDescription": "Open Science legt jetzt jedes Claude-Konto in einem eigenen Ordner ab, und claude in einem neuen Terminal folgt dem gewählten Konto.",
+      "whyCause": "Terminals, die vor diesem Update geöffnet wurden, tun das nicht, daher meldet sich claude hier mit der Standardanmeldung an. Öffne ein neues Terminal, um das gewählte Konto zu nutzen."
+    },
+    "codexRestart": {
+      "eyebrow": "Konto gewechselt",
+      "title": "Codex ist noch als {{previous}} angemeldet",
+      "body": "Starte diese Sitzung neu, um {{next}} zu nutzen. Bis dahin bleibt sie beim vorigen Konto.",
+      "keep": "Altes Konto behalten",
+      "restart": "Neu starten"
     }
   },
   "splitInto": {
