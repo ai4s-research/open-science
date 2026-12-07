@@ -21,8 +21,9 @@
 // as it — an alias to the agent's full path skips any shell function. The
 // scripts' `claude` and `codex` read the choice again at every start, so a
 // switch reaches the terminals already open too. A shell set up this way is
-// marked (`<pane>.accounts` beside its record), so one from before can be told
-// apart: macOS shows no other process's environment.
+// marked (`<pane>.accounts` beside its record, holding the shell's pid), so one
+// from before can be told apart — macOS shows no other process's environment —
+// and brought up to date in place (`bring_up_to_date`).
 use std::path::{Path, PathBuf};
 
 use osd_core::agent_accounts::{self, AgentKind};
@@ -32,6 +33,7 @@ use tauri::{AppHandle, Manager};
 const ZSHENV: &str = include_str!("../shell-integration/zsh/.zshenv");
 const ZSHRC: &str = include_str!("../shell-integration/zsh/.zshrc");
 const BASH_RCFILE: &str = include_str!("../shell-integration/bash-rcfile");
+const AGENT_ACCOUNTS: &str = include_str!("../shell-integration/agent-accounts.sh");
 
 fn data_dir(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_data_dir().ok()
@@ -93,14 +95,48 @@ pub fn prepare(app: &AppHandle, shell: &str, id: &str, command: &mut CommandBuil
 /// Set in a shell that follows the accounts: the folder naming them.
 const ACCOUNTS_VAR: &str = "OSD_AGENT_ACCOUNTS";
 
-/// The mark of a pane whose shell follows the accounts.
+/// The mark of a pane whose shell follows the accounts: that shell's pid. A
+/// pid, not just a file: a pane keeps its id across shells, and only the shell
+/// that was set up follows.
 fn accounts_mark(data: &Path, id: &str) -> Option<PathBuf> {
     record_path(data, id).map(|p| p.with_extension("accounts"))
 }
 
-/// Whether the shell now in pane `id` was set up to follow the accounts.
-pub fn follows_accounts(app: &AppHandle, id: &str) -> bool {
-    data_dir(app).and_then(|d| accounts_mark(&d, id)).is_some_and(|p| p.exists())
+/// The shell `pid` in pane `id` follows the accounts: called once it is
+/// spawned set up (or brought up to date), never for one found running.
+pub fn mark_follows(app: &AppHandle, id: &str, pid: u32) {
+    if let Some(mark) = data_dir(app).and_then(|d| accounts_mark(&d, id)) {
+        let _ = std::fs::write(mark, pid.to_string());
+    }
+}
+
+/// Whether the shell `pid` in pane `id` follows the accounts.
+pub fn follows_accounts(app: &AppHandle, id: &str, pid: u32) -> bool {
+    data_dir(app)
+        .and_then(|d| accounts_mark(&d, id))
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .is_some_and(|m| m.trim() == pid.to_string())
+}
+
+/// What to type at the prompt of a zsh or bash from before, so that its
+/// `claude` and `codex` follow the accounts too: source the script with the
+/// accounts folder. A leading space keeps it out of history where the shell
+/// is set to; Ctrl-U first clears whatever was half typed.
+pub fn bring_up_to_date(app: &AppHandle) -> Result<String, String> {
+    let data = data_dir(app).ok_or("no data folder")?;
+    let script = data.join("shell-integration").join("agent-accounts.sh");
+    install(&script, AGENT_ACCOUNTS)?;
+    let accounts = agent_accounts::selections_dir(crate::env_of(app).data_dir());
+    Ok(format!(
+        "\x15 builtin source {} {}\r",
+        shell_quote(&script.display().to_string()),
+        shell_quote(&accounts.display().to_string())
+    ))
+}
+
+/// Single-quoted for zsh and bash.
+fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
 }
 
 /// Start the shell as the agent's chosen account: its folder set, and what the
@@ -137,6 +173,7 @@ fn prepare_in(data: &Path, shell: &str, id: &str, account_data: &Path, command: 
     owner_only(&records)?;
 
     let integration = data.join("shell-integration");
+    install(&integration.join("agent-accounts.sh"), AGENT_ACCOUNTS)?;
     match kind {
         Shell::Zsh => {
             let dir = integration.join("zsh");
@@ -160,9 +197,6 @@ fn prepare_in(data: &Path, shell: &str, id: &str, account_data: &Path, command: 
     command.env(ACCOUNTS_VAR, agent_accounts::selections_dir(account_data));
     for kind in [AgentKind::Claude, AgentKind::Codex] {
         start_as_chosen(command, kind, account_data);
-    }
-    if let Some(mark) = accounts_mark(data, id) {
-        std::fs::write(mark, b"").map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -231,8 +265,14 @@ mod tests {
         // No Codex account chosen: its folder is what the app had.
         assert_eq!(env("OSD_CODEX_SET"), env("OSD_CODEX_OWN"));
         assert_eq!(env(ACCOUNTS_VAR), Some(data.join("agent-accounts").display().to_string()));
-        assert!(accounts_mark(&data, "p7").unwrap().exists());
+        assert!(data.join("shell-integration/agent-accounts.sh").is_file());
         let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn paths_are_typed_quoted() {
+        assert_eq!(shell_quote("/Users/a/Library/Application Support/x"), "'/Users/a/Library/Application Support/x'");
+        assert_eq!(shell_quote("/it's"), "'/it'\\''s'");
     }
 
     #[test]

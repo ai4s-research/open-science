@@ -630,7 +630,10 @@
     "oldShell": {
       "body": "This terminal opened before terminals followed the account chosen in Settings: Claude Code and Codex started here use their own sign-in.",
       "new": "Open a new terminal",
-      "dismiss": "Dismiss"
+      "dismiss": "Dismiss",
+      "update": "Update this terminal",
+      "busy": "Quit the program running in this terminal first, then update it.",
+      "failed": "Could not update this terminal: {{detail}}"
     }
   },
   "splitInto": {

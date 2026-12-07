@@ -307,6 +307,7 @@ pub fn run() {
             terminal::terminal_subscribe,
             terminal::terminal_probe,
             terminal::terminal_restart_agent,
+            terminal::terminal_bring_up_to_date,
             terminal::clipboard_file_paths,
             terminal_env::terminal_env_prune,
             runs::record_run,

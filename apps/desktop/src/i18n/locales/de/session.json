@@ -630,7 +630,10 @@
     "oldShell": {
       "body": "Dieses Terminal wurde geöffnet, bevor Terminals dem in den Einstellungen gewählten Konto folgten: Claude Code und Codex laufen hier mit ihrer eigenen Anmeldung.",
       "new": "Neues Terminal öffnen",
-      "dismiss": "Ausblenden"
+      "dismiss": "Ausblenden",
+      "update": "Dieses Terminal aktualisieren",
+      "busy": "Beende zuerst das Programm, das in diesem Terminal läuft, und aktualisiere es dann.",
+      "failed": "Dieses Terminal konnte nicht aktualisiert werden: {{detail}}"
     }
   },
   "splitInto": {

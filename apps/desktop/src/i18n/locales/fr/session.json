@@ -630,7 +630,10 @@
     "oldShell": {
       "body": "Ce terminal a été ouvert avant que les terminaux suivent le compte choisi dans les Réglages : Claude Code et Codex lancés ici utilisent leur propre connexion.",
       "new": "Ouvrir un nouveau terminal",
-      "dismiss": "Masquer"
+      "dismiss": "Masquer",
+      "update": "Mettre à jour ce terminal",
+      "busy": "Quittez d’abord le programme lancé dans ce terminal, puis mettez-le à jour.",
+      "failed": "Impossible de mettre à jour ce terminal : {{detail}}"
     }
   },
   "splitInto": {

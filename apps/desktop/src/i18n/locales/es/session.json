@@ -630,7 +630,10 @@
     "oldShell": {
       "body": "Esta terminal se abrió antes de que las terminales siguieran la cuenta elegida en Ajustes: Claude Code y Codex iniciados aquí usan su propio inicio de sesión.",
       "new": "Abrir una terminal nueva",
-      "dismiss": "Ocultar"
+      "dismiss": "Ocultar",
+      "update": "Actualizar esta terminal",
+      "busy": "Cierra primero el programa que se está ejecutando en esta terminal y luego actualízala.",
+      "failed": "No se pudo actualizar esta terminal: {{detail}}"
     }
   },
   "splitInto": {

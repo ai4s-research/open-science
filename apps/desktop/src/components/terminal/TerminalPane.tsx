@@ -784,6 +784,13 @@ export function TerminalPane({
         )}
         {predates && accountChosen && !oldShellSeen && (
           <OldShellNote
+            onUpdate={() =>
+              void bringUpToDate(leafId).then(
+                () => setOldShellSeen(true),
+                (err) =>
+                  toast.error(t(String(err) === "busy" ? "terminal.oldShell.busy" : "terminal.oldShell.failed", { detail: String(err) })),
+              )
+            }
             // eslint-disable-next-line i18next/no-literal-string -- split direction and pane kind, not UI copy
             onNew={onSplit && (() => onSplit("row", "terminal"))}
             onDismiss={() => setOldShellSeen(true)}
@@ -800,14 +807,23 @@ export function TerminalPane({
   );
 }
 
+/** Load the accounts into a shell from before, at its prompt (terminal_env.rs). */
+async function bringUpToDate(leafId: string): Promise<void> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("terminal_bring_up_to_date", { id: leafId });
+}
+
 /** Over the top of a terminal opened before it followed the accounts chosen
- *  in Settings, as Orca marks its old terminals: what it is, and a new
- *  terminal beside, which does follow them. */
-function OldShellNote({ onNew, onDismiss }: { onNew?: () => void; onDismiss: () => void }) {
+ *  in Settings, as Orca marks its old terminals: what it is, bringing it up to
+ *  date where it is (its folder and history stay), or a new terminal beside. */
+function OldShellNote({ onUpdate, onNew, onDismiss }: { onUpdate: () => void; onNew?: () => void; onDismiss: () => void }) {
   const { t } = useTranslation("session");
   return (
     <div className="absolute inset-x-0 top-0 z-10 flex items-center gap-3 border-b border-faint bg-surface/95 px-3 py-1.5 text-xs text-muted">
       <span className="min-w-0 flex-1">{t("terminal.oldShell.body")}</span>
+      <button className="shrink-0 text-accent hover:underline" onClick={onUpdate}>
+        {t("terminal.oldShell.update")}
+      </button>
       {onNew && (
         <button className="shrink-0 text-accent hover:underline" onClick={onNew}>
           {t("terminal.oldShell.new")}

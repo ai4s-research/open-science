@@ -152,6 +152,11 @@ fn open(app: &AppHandle, id: String, cwd: Option<String>, cols: u16, rows: u16) 
     let (cols, rows) = running.map_or((cols, rows), |t| (t.cols, t.rows));
     let spawn = Spawn::from_command(&shell_command(app, &id, cwd), cols, rows);
     let (created, pid) = inner.call(app, |host| host.open(&id, &spawn))?;
+    // Only a shell started now was set up as `spawn` says; one found running
+    // keeps what it started with.
+    if let (true, Some(pid)) = (created, pid) {
+        crate::terminal_env::mark_follows(app, &id, pid);
+    }
     // This copy of the output is for the views (see `view`), from where the
     // host's screen is; an older host keeps no screen, and its recent output
     // is all there is.
@@ -353,8 +358,9 @@ pub fn terminal_probe(app: AppHandle) -> HashMap<String, crate::terminal_probe::
         .into_iter()
         .map(|t| {
             let mut probe = crate::terminal_probe::probe(t.pid, t.foreground, &accounts);
-            probe.predates_accounts = t.pid.is_some_and(crate::terminal_probe::is_set_up_shell)
-                && !crate::terminal_env::follows_accounts(&app, &t.id);
+            probe.predates_accounts = t.pid.is_some_and(|pid| {
+                crate::terminal_probe::is_set_up_shell(pid) && !crate::terminal_env::follows_accounts(&app, &t.id, pid)
+            });
             (t.id, probe)
         })
         .collect()
@@ -365,6 +371,25 @@ fn accounts(app: &AppHandle) -> crate::terminal_probe::Accounts {
     let env = crate::env_of(app);
     let data = env.data_dir();
     crate::terminal_probe::Accounts { claude: homes(data, AgentKind::Claude), codex: homes(data, AgentKind::Codex) }
+}
+
+/// Bring the zsh or bash in terminal `id`, from before terminals followed the
+/// accounts chosen in Settings, up to date in place: what loads the accounts
+/// is typed at its prompt (terminal_env.rs). Only at the prompt: typed into a
+/// program running there, it would be that program's input.
+#[tauri::command(async)]
+pub fn terminal_bring_up_to_date(app: AppHandle, id: String) -> Result<(), String> {
+    let state = app.state::<TerminalState>();
+    let mut inner = state.0.lock().map_err(|_| "terminal state poisoned")?;
+    let t = inner.call(&app, |host| host.list())?.into_iter().find(|t| t.id == id).ok_or("the terminal has closed")?;
+    let shell = t.pid.filter(|pid| crate::terminal_probe::is_set_up_shell(*pid)).ok_or("not a zsh or bash")?;
+    if t.foreground.is_some_and(|fg| fg != shell) {
+        return Err("busy".into());
+    }
+    let typed = crate::terminal_env::bring_up_to_date(&app)?;
+    inner.call(&app, |host| host.write(&id, &typed))?;
+    crate::terminal_env::mark_follows(&app, &id, shell);
+    Ok(())
 }
 
 /// Restart the agent running `session_id` in terminal `id` with `command`

@@ -614,7 +614,10 @@
     "oldShell": {
       "body": "这个终端开在账号跟随设置之前：在这里启动的 Claude Code 和 Codex 用的是它们自己的登录。",
       "new": "开一个新终端",
-      "dismiss": "关闭提示"
+      "dismiss": "关闭提示",
+      "update": "更新这个终端",
+      "busy": "先退出这个终端里正在运行的程序，再更新。",
+      "failed": "没能更新这个终端：{{detail}}"
     }
   },
   "splitInto": {
