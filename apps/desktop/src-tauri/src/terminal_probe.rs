@@ -31,6 +31,9 @@
 //     (`<agent dir>/sessions/--<cwd with / as ->--/<time>_<id>.jsonl`, first
 //     line `{"type":"session","id":…}`). None before its first message: pi
 //     writes nothing until then, and there is nothing to resume.
+//   - agy (Antigravity) keeps its conversation's folder open while it runs
+//     (`~/.gemini/antigravity-cli/brain/<conversation id>`, the id its log
+//     says it created and `agy --conversation` resumes); the newest wins.
 // - title: what the agent itself calls the session in its resume list, so a
 //   terminal is named after its conversation the way a chat session is.
 //   - Claude Code, in its own order: the agent name, the `/rename` title, the
@@ -58,7 +61,7 @@ use serde::Serialize;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentProbe {
-    /// "claude" | "codex" | "pi"
+    /// "claude" | "codex" | "pi" | "agy"
     pub kind: &'static str,
     pub session_id: String,
     /// The session's name in the agent, None while it has none.
@@ -455,6 +458,29 @@ fn parse_pi_name(line: &str) -> Option<(String, String)> {
     }
 }
 
+/// agy's conversation: the newest of the conversation folders it holds open.
+fn agy_conversation_of(pid: u32) -> Option<String> {
+    agy_conversation(platform::open_files(pid))
+}
+
+fn agy_conversation(held: impl IntoIterator<Item = PathBuf>) -> Option<String> {
+    held.into_iter()
+        .filter_map(|p| {
+            let mut parts = p.iter().map(|c| c.to_string_lossy().into_owned());
+            parts.by_ref().find(|c| c == "antigravity-cli")?;
+            (parts.next()? == "brain").then_some(())?;
+            let id = parts.next()?;
+            let plain = id.len() == 36 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+            plain.then_some(id)
+        })
+        .filter_map(|id| {
+            let home = home_dir()?.join(".gemini/antigravity-cli/brain").join(&id);
+            Some((std::fs::metadata(home).ok()?.modified().ok()?, id))
+        })
+        .max_by_key(|(modified, _)| *modified)
+        .map(|(_, id)| id)
+}
+
 /// pi's session id and the name it has, from its session file.
 fn pi_session_of(pid: u32) -> Option<(String, Option<String>)> {
     if !is_pi_args(&platform::process_args(pid)) {
@@ -575,6 +601,14 @@ fn agent_of(pid: u32, accounts: &Accounts) -> Option<AgentProbe> {
             title: codex_title(&session_id, account.as_deref()),
             session_id,
             account_home: account.map(|a| a.display().to_string()),
+        });
+    }
+    if platform::process_name(pid).is_some_and(|name| name == "agy") {
+        return agy_conversation_of(pid).map(|session_id| AgentProbe {
+            kind: "agy",
+            session_id,
+            title: None,
+            account_home: None,
         });
     }
     if let Some((session_id, title)) = pi_session_of(pid) {
@@ -1144,6 +1178,23 @@ mod tests {
         assert!(is_codex_name("codex-x86_64-un")); // Linux, truncated
         assert!(!is_codex_name("codexify"));
         assert!(!is_codex_name("node"));
+    }
+
+    #[test]
+    fn agy_is_found_by_the_conversation_folder_it_holds() {
+        let home = home_dir().unwrap().join(".gemini/antigravity-cli/brain");
+        let id = "0f0e0d0c-0b0a-4909-8807-060504030201";
+        let made = std::fs::create_dir_all(home.join(id)).is_ok();
+        let held = [
+            PathBuf::from("/x/.gemini/antigravity-cli/log/cli.log"),
+            home.join(id).join(".user_uploaded/a.png"),
+            PathBuf::from("/x/.gemini/antigravity-cli/brain/not-an-id"),
+        ];
+        if made {
+            assert_eq!(agy_conversation(held), Some(id.to_string()));
+            let _ = std::fs::remove_dir_all(home.join(id));
+        }
+        assert_eq!(agy_conversation([PathBuf::from("/x/brain/0f0e0d0c-0b0a-4909-8807-060504030201")]), None);
     }
 
     #[test]

@@ -46,6 +46,16 @@ export async function restartPane(kind: TerminalAgentKind, pane: AgentPane): Pro
   if (getTerminal(pane.id)) rebuildTerminal(pane.id);
 }
 
+/** One click on a terminal: end its shell, start a new one in the same pane
+ *  and folder — with what a new terminal gets now — and resume the agent that
+ *  was running there, if any. */
+export async function restartHere(id: string, agent?: { kind: TerminalAgentKind; sessionId: string }): Promise<void> {
+  const command = agent ? (resumeCommand({ ...agent, running: true }) ?? "") : "";
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("terminal_respawn", { id, command });
+  if (getTerminal(id)) rebuildTerminal(id);
+}
+
 async function restartAll(kind: TerminalAgentKind, panes: AgentPane[]): Promise<void> {
   const failed = (
     await Promise.all(panes.map((p) => restartPane(kind, p).then(() => null, (e: unknown) => String(e))))

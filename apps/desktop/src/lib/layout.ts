@@ -64,12 +64,12 @@ export interface TerminalAgent {
 }
 
 /** The terminal agents whose sessions the app can resume and move. */
-export type TerminalAgentKind = "claude" | "codex" | "pi";
-const TERMINAL_AGENT_KINDS: readonly string[] = ["claude", "codex", "pi"];
+export type TerminalAgentKind = "claude" | "codex" | "pi" | "agy";
+const TERMINAL_AGENT_KINDS: readonly string[] = ["claude", "codex", "pi", "agy"];
 
 /** The product name of a terminal agent, shown as-is in every language. */
 export function terminalAgentName(kind: TerminalAgentKind): string {
-  return { claude: "Claude Code", codex: "Codex", pi: "pi" }[kind];
+  return { claude: "Claude Code", codex: "Codex", pi: "pi", agy: "Antigravity" }[kind];
 }
 
 /** What a terminal is called: the name the user gave it, else the name of
@@ -98,6 +98,10 @@ export function resumeCommand(agent: TerminalAgent): string | null {
       break;
     case "pi":
       cmd = `pi --session ${agent.sessionId}`;
+      break;
+    case "agy":
+      // As Orca resumes Antigravity (agent-resume-argv.ts).
+      cmd = `agy --conversation ${agent.sessionId}`;
       break;
   }
   const kind = agent.accountHome && AGENT_ACCOUNT_KIND[agent.kind];

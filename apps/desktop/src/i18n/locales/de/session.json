@@ -630,11 +630,13 @@
     "oldShell": {
       "body": "Dieses Terminal wurde vor dem Claude-Konto-Update von Open Science geöffnet, daher nutzt claude hier die Standardanmeldung.",
       "learnMore": "Mehr erfahren",
-      "new": "Neues Terminal öffnen",
       "dismiss": "Ausblenden",
       "whyTitle": "Warum claude hier nicht das gewählte Konto nutzt",
       "whyDescription": "Open Science legt jetzt jedes Claude-Konto in einem eigenen Ordner ab, und claude in einem neuen Terminal folgt dem gewählten Konto.",
-      "whyCause": "Terminals, die vor diesem Update geöffnet wurden, tun das nicht, daher meldet sich claude hier mit der Standardanmeldung an. Öffne ein neues Terminal, um das gewählte Konto zu nutzen."
+      "whyCause": "Terminals, die vor diesem Update geöffnet wurden, tun das nicht, daher meldet sich claude hier mit der Standardanmeldung an. Starte das Terminal neu, um das gewählte Konto zu nutzen: Es öffnet sich im selben Ordner neu und setzt das Gespräch fort.",
+      "restart": "Terminal neu starten",
+      "restartHint": "Dieses Terminal schließen, im selben Ordner ein neues öffnen und {{agent}} fortsetzen",
+      "restartFailed": "Das Terminal konnte nicht neu gestartet werden: {{detail}}"
     },
     "codexRestart": {
       "eyebrow": "Konto gewechselt",

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TerminalProbe } from "./layout";
 import { useToastStore } from "./toast";
-import { afterClaudeSwitch, afterCodexSwitch, restartCodex, useCodexNotices, useSwitchReview } from "./terminalAccountMove";
+import { afterClaudeSwitch, afterCodexSwitch, restartCodex, restartHere, useCodexNotices, useSwitchReview } from "./terminalAccountMove";
 
 const invoke = vi.hoisted(() => vi.fn(async (..._args: unknown[]): Promise<unknown> => undefined));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -74,5 +74,18 @@ describe("a Codex switch, as Orca", () => {
     await restartCodex("p4");
     expect(respawned()).toEqual([{ id: "p4", command: "codex resume x-own" }]);
     expect(useCodexNotices.getState()).toEqual({});
+  });
+});
+
+describe("restarting a terminal in one click", () => {
+  it("starts a new shell in the pane and resumes the agent that ran there", async () => {
+    await restartHere("p9", { kind: "agy", sessionId: "5f649300-ca77-4a44-8aea-3afb2ee0f13f" });
+    await restartHere("p8", { kind: "claude", sessionId: "s1" });
+    await restartHere("p7");
+    expect(respawned()).toEqual([
+      { id: "p9", command: "agy --conversation 5f649300-ca77-4a44-8aea-3afb2ee0f13f" },
+      { id: "p8", command: "claude --resume s1" },
+      { id: "p7", command: "" },
+    ]);
   });
 });

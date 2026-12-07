@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { X } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { isMacUA, isTauri, logDebug } from "@/lib/tauri";
 import { isGatewayWeb } from "@/lib/webMode";
 import { copyText } from "@/lib/clipboard";
@@ -31,7 +31,7 @@ import {
   useTerminalFollowing,
 } from "@/lib/terminalSessions";
 import { useAccountsStore } from "@/lib/agentAccounts";
-import { keepCodex, restartCodex, useCodexNotices } from "@/lib/terminalAccountMove";
+import { keepCodex, restartCodex, restartHere, useCodexNotices } from "@/lib/terminalAccountMove";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   findLeaf,
@@ -105,6 +105,10 @@ export function TerminalPane({
   const [oldShellSeen, setOldShellSeen] = useState(false);
   const [oldShellWhy, setOldShellWhy] = useState(false);
   const codexNotice = useCodexNotices((s) => s[leafId]);
+  const restartHereNow = () =>
+    void restartHere(leafId, agent?.running ? agent : undefined).catch((e: unknown) =>
+      toast.error(t("terminal.oldShell.restartFailed", { detail: String(e) })),
+    );
   // Bumped when the terminal is thrown away to be built again.
   const build = useTerminalBuild((s) => s[leafId] ?? 0);
   const searchingRef = useRef(searching);
@@ -781,20 +785,22 @@ export function TerminalPane({
     <ContextMenu items={menuItems} label={t("terminal.menu.label")}>
       {/* `relative`: the search bar floats over the terminal rather than
           pushing it, so the line being read does not move as you type. */}
-      <div className="relative h-full w-full">
-        <div ref={host} className="h-full w-full bg-surface p-2" />
+      <div className="relative flex h-full w-full flex-col">
+        {/* In the layout, not over the terminal: the terminal fits below it,
+            as Orca's pane-top banner reserves its height. */}
+        {predates && claudeAccountChosen && agent?.kind === "claude" && agent.running && !oldShellSeen && (
+          <OldShellNote
+            agentName={terminalAgentName(agent.kind)}
+            onLearnMore={() => setOldShellWhy(true)}
+            onRestart={restartHereNow}
+            onDismiss={() => setOldShellSeen(true)}
+          />
+        )}
+        <div ref={host} className="min-h-0 w-full flex-1 bg-surface p-2" />
         {searching && (
           <TerminalSearch
             addon={getTerminal(leafId)?.search ?? null}
             onClose={() => findControls.get(leafId)?.close()}
-          />
-        )}
-        {predates && claudeAccountChosen && agent?.kind === "claude" && agent.running && !oldShellSeen && (
-          <OldShellNote
-            onLearnMore={() => setOldShellWhy(true)}
-            // eslint-disable-next-line i18next/no-literal-string -- split direction and pane kind, not UI copy
-            onNew={onSplit && (() => onSplit("row", "terminal"))}
-            onDismiss={() => setOldShellSeen(true)}
           />
         )}
         {oldShellWhy && (
@@ -803,11 +809,10 @@ export function TerminalPane({
             tone="default"
             title={t("terminal.oldShell.whyTitle")}
             body={`${t("terminal.oldShell.whyDescription")} ${t("terminal.oldShell.whyCause")}`}
-            confirmLabel={t("terminal.oldShell.new")}
+            confirmLabel={t("terminal.oldShell.restart")}
             onConfirm={() => {
               setOldShellWhy(false);
-              // eslint-disable-next-line i18next/no-literal-string -- split direction and pane kind, not UI copy
-              onSplit?.("row", "terminal");
+              restartHereNow();
             }}
             onCancel={() => setOldShellWhy(false)}
           />
@@ -831,25 +836,50 @@ export function TerminalPane({
   );
 }
 
-/** Orca's banner over a terminal opened before terminals followed the chosen
- *  Claude account (its ClaudeOldTerminalBanner). There is no updating it in
- *  place: a new terminal has the update. */
-function OldShellNote({ onLearnMore, onNew, onDismiss }: { onLearnMore: () => void; onNew?: () => void; onDismiss: () => void }) {
+/** Orca's warning strip across the top of a terminal opened before terminals
+ *  followed the chosen Claude account (its ClaudeOldTerminalBanner on
+ *  PaneTopWarningBanner): the icon, what it is, Learn more under it, and its
+ *  actions, which wrap below in a narrow pane. Its action restarts the
+ *  terminal in one click: a new shell in the same pane and folder, which has
+ *  the update, resuming the agent. */
+function OldShellNote({
+  agentName,
+  onLearnMore,
+  onRestart,
+  onDismiss,
+}: {
+  agentName: string;
+  onLearnMore: () => void;
+  onRestart: () => void;
+  onDismiss: () => void;
+}) {
   const { t } = useTranslation("session");
   return (
-    <div className="absolute inset-x-0 top-0 z-10 flex items-center gap-3 border-b border-faint bg-surface/95 px-3 py-1.5 text-xs text-muted">
-      <span className="min-w-0 flex-1">{t("terminal.oldShell.body")}</span>
-      <button className="shrink-0 hover:text-text hover:underline" onClick={onLearnMore}>
-        {t("terminal.oldShell.learnMore")}
-      </button>
-      {onNew && (
-        <button className="shrink-0 text-accent hover:underline" onClick={onNew}>
-          {t("terminal.oldShell.new")}
+    <div
+      role="status"
+      className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-warn/40 bg-[var(--dsw-alias-state-warn-tertiary)] px-3 py-2 text-xs"
+    >
+      <div className="flex min-w-[16rem] flex-1 items-start gap-2.5">
+        <TriangleAlert size={16} className="mt-0.5 shrink-0 text-warn" aria-hidden />
+        <div className="min-w-0 leading-5">
+          <p className="font-medium text-text">{t("terminal.oldShell.body")}</p>
+          <button className="text-text underline underline-offset-2 hover:text-text/80" onClick={onLearnMore}>
+            {t("terminal.oldShell.learnMore")}
+          </button>
+        </div>
+      </div>
+      <div className="flex shrink-0 items-center gap-1 pl-6">
+        <button
+          className="h-6 rounded-input border border-border bg-surface px-2 text-xs text-text hover:bg-surface-2"
+          title={t("terminal.oldShell.restartHint", { agent: agentName })}
+          onClick={onRestart}
+        >
+          {t("terminal.oldShell.restart")}
         </button>
-      )}
-      <button className="shrink-0 hover:text-text" onClick={onDismiss} aria-label={t("terminal.oldShell.dismiss")}>
-        <X size={13} />
-      </button>
+        <button className="h-6 rounded-input px-2 text-xs text-muted hover:bg-surface-2 hover:text-text" onClick={onDismiss}>
+          {t("terminal.oldShell.dismiss")}
+        </button>
+      </div>
     </div>
   );
 }
