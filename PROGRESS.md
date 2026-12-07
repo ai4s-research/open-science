@@ -1,5 +1,7 @@
 # Progress
 
+2026-12-06 10:00 · A web link in a previewed HTML page opens in the default browser (the sandboxed frame blocked it; the preview server now adds a script that hands it to the app, honoured only while the page has focus); a Screen of files closes without asking (only sessions, terminals and unsent text ask); an example session hides on the click while deleting a session still asks. Tested by the user from a package.
+
 2026-12-03 20:00 · Typing in a new terminal running vim or Claude Code shows at once again: esbuild lowered xterm's `r ||= {}` in its mode-query handler to an assignment to an undeclared name, so every DECRQM a program sent threw and the pane drew nothing until the 5 s watchdog rebuilt it; the build now targets what the app runs in (safari16 and current browsers), and a take-over from typing waits until xterm's parse ends. Tested by the user from a package.
 
 2026-11-30 10:00 · Reopening a terminal draws its screen exactly: the terminal host now keeps each terminal's screen (alacritty_terminal, aligned to xterm and checked against it on recorded Claude Code, vim, less and zsh output) and a view gets that screen plus exactly the output after it; the window's saved screens and replay heuristics are gone. Also: an OSC 8 hyperlink (agy prints them) opens the link menu instead of xterm's confirm, which the webview never showed; the status bar counts terminals, not processes. Tested by the user from a package.
