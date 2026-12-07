@@ -626,6 +626,11 @@
         "web": "interface web",
         "phone": "interface mobile"
       }
+    },
+    "oldShell": {
+      "body": "Ce terminal a été ouvert avant que les terminaux suivent le compte choisi dans les Réglages : Claude Code et Codex lancés ici utilisent leur propre connexion.",
+      "new": "Ouvrir un nouveau terminal",
+      "dismiss": "Masquer"
     }
   },
   "splitInto": {

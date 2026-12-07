@@ -641,12 +641,11 @@
     "remove": "移除账号",
     "removeConfirm": "移除 {{account}}？它的对话仍保留在历史记录里。",
     "add": "添加账号",
-    "sharedHint": "所有账号共用这个智能体的历史记录、技能、命令和设置。在这里开的对话固定用它创建时的账号；终端里运行 `claude` 用这里选的账号。",
-    "moveTitle": "在 {{account}} 上重启 Claude Code？",
-    "moveBody": "有 {{count}} 个终端里的 Claude Code 还在用之前的账号。重启会停掉它们，在 {{account}} 上接着原来的对话；正在生成的回复会中断。",
+    "sharedHint": "所有账号共用这个智能体的历史记录、技能、命令和设置。在这里开的对话固定用它创建时的账号；在终端里启动的智能体用这里选的账号。",
+    "moveTitle": "在 {{account}} 上重启 {{agent}}？",
     "moveAction": "重启",
     "moveKeep": "继续运行",
-    "moveFailed": "Claude Code 没能重启：{{detail}}",
+    "moveFailed": "{{agent}} 没能重启：{{detail}}",
     "waiting": "在浏览器完成后，这里会自动继续",
     "openLink": "打开",
     "codePlaceholder": "授权码",
@@ -672,7 +671,12 @@
       "notSignedIn": "登录尚未完成。请重新开始，并在浏览器里完成登录。",
       "notSignedInSaid": "登录尚未完成：{{said}}",
       "failed": "登录中断：{{detail}}"
-    }
+    },
+    "moveBody": "有 {{count}} 个终端里的 {{agent}} 还在用之前的账号。重启会停掉它们，在 {{account}} 上接着原来的对话；正在生成的回复会中断。",
+    "onSwitch": "切换账号时，终端里正在运行的 {{agent}}：",
+    "onSwitchAsk": "询问",
+    "onSwitchRestart": "在新账号上重启",
+    "onSwitchKeep": "继续运行"
   },
   "request": {
     "title": "请求修改设置",

@@ -643,13 +643,11 @@
     "remove": "Quitar cuenta",
     "removeConfirm": "¿Quitar {{account}}? Sus conversaciones siguen en el historial.",
     "add": "Añadir cuenta",
-    "sharedHint": "Todas las cuentas comparten el historial, las skills, los comandos y los ajustes de este agente. Una conversación empezada aquí conserva su cuenta; `claude` en una terminal usa la elegida aquí.",
-    "moveTitle": "¿Reiniciar Claude Code en {{account}}?",
-    "moveBody_one": "Claude Code sigue en una terminal con la cuenta anterior. Reiniciarlo lo detiene y retoma la misma conversación en {{account}}; una respuesta en curso se corta.",
-    "moveBody_other": "Claude Code sigue en {{count}} terminales con la cuenta anterior. Reiniciarlos los detiene y retoma cada conversación en {{account}}; una respuesta en curso se corta.",
+    "sharedHint": "Todas las cuentas comparten el historial, las skills, los comandos y los ajustes de este agente. Una conversación empezada aquí conserva su cuenta; el agente iniciado en una terminal usa la elegida aquí.",
+    "moveTitle": "¿Reiniciar {{agent}} en {{account}}?",
     "moveAction": "Reiniciar",
     "moveKeep": "Dejar en marcha",
-    "moveFailed": "No se pudo reiniciar Claude Code: {{detail}}",
+    "moveFailed": "No se pudo reiniciar {{agent}}: {{detail}}",
     "waiting": "Sigue aquí en cuanto termines en el navegador",
     "openLink": "Abrir",
     "codePlaceholder": "Código de la página",
@@ -675,7 +673,13 @@
       "notSignedIn": "Inicio de sesión incompleto. Empieza de nuevo y termínalo en el navegador.",
       "notSignedInSaid": "Inicio de sesión incompleto: {{said}}",
       "failed": "Inicio de sesión interrumpido: {{detail}}"
-    }
+    },
+    "moveBody_one": "{{agent}} sigue en una terminal con la cuenta anterior. Reiniciarlo lo detiene y retoma la misma conversación en {{account}}; una respuesta en curso se corta.",
+    "moveBody_other": "{{agent}} sigue en {{count}} terminales con la cuenta anterior. Reiniciarlos los detiene y retoma cada conversación en {{account}}; una respuesta en curso se corta.",
+    "onSwitch": "Al cambiar, {{agent}} ya en marcha en una terminal:",
+    "onSwitchAsk": "Preguntar",
+    "onSwitchRestart": "Reiniciar en la cuenta nueva",
+    "onSwitchKeep": "Dejar en marcha"
   },
   "request": {
     "title": "Solicitud de cambio de ajustes",

@@ -626,6 +626,11 @@
         "web": "Browser-Ansicht",
         "phone": "Handy-Ansicht"
       }
+    },
+    "oldShell": {
+      "body": "Dieses Terminal wurde geöffnet, bevor Terminals dem in den Einstellungen gewählten Konto folgten: Claude Code und Codex laufen hier mit ihrer eigenen Anmeldung.",
+      "new": "Neues Terminal öffnen",
+      "dismiss": "Ausblenden"
     }
   },
   "splitInto": {

@@ -21,6 +21,9 @@
 //     (`~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`, whose first line is
 //     `session_meta` with the id), so the file it holds names the session.
 //     The newest one wins: the desktop Codex app holds several at once.
+//     Its account: Codex also holds files in its own folder (its log
+//     database), and an account's folder links only the shared ones, so a
+//     held file under an account's folder names that account.
 //   - pi runs under node (its process name is `node`), so it is known by its
 //     arguments. It neither records its pid nor keeps its session open (each
 //     entry is an append), so its session is the newest file in its folder's
@@ -41,6 +44,10 @@
 //   Each file is append-only, so it is followed: every look reads only what was
 //   appended since the last one, and a name never scrolls out of view.
 //
+// - predates_accounts: whether the shell was set up to follow the accounts
+//   chosen in Settings is known where it was spawned (terminal_env.rs); the
+//   caller fills it in.
+//
 // Windows has neither a foreground process group nor a cheap cwd query, so
 // nothing is reported there and terminals restore as before.
 use std::collections::HashMap;
@@ -57,9 +64,16 @@ pub struct AgentProbe {
     /// The session's name in the agent, None while it has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    /// The account folder a Claude Code runs as; None for its own sign-in.
+    /// The account folder the agent runs as; None for its own sign-in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account_home: Option<String>,
+}
+
+/// The account folders added in Settings, per agent.
+#[derive(Default)]
+pub struct Accounts {
+    pub claude: Vec<PathBuf>,
+    pub codex: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -67,6 +81,10 @@ pub struct AgentProbe {
 pub struct TerminalProbe {
     pub cwd: Option<String>,
     pub agent: Option<AgentProbe>,
+    /// A zsh or bash started before terminals followed the accounts chosen in
+    /// Settings: `claude` and `codex` typed there keep the login it had.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub predates_accounts: bool,
 }
 
 /// `sessionId` and `cwd` from a `~/.claude/sessions/<pid>.json` record.
@@ -294,26 +312,37 @@ const CLAUDE_TAIL: u64 = 64 * 1024;
 
 /// Codex session ids by pid. A process's session never changes while it runs,
 /// and on macOS finding it costs an `lsof`, so it is looked up once per pid.
-fn codex_cache() -> &'static std::sync::Mutex<HashMap<u32, String>> {
-    static CACHE: std::sync::OnceLock<std::sync::Mutex<HashMap<u32, String>>> =
+type CodexSession = (String, Option<PathBuf>);
+
+fn codex_cache() -> &'static std::sync::Mutex<HashMap<u32, CodexSession>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<HashMap<u32, CodexSession>>> =
         std::sync::OnceLock::new();
     CACHE.get_or_init(Default::default)
 }
 
-fn codex_session_of(pid: u32) -> Option<String> {
-    if let Some(id) = codex_cache().lock().ok()?.get(&pid) {
-        return Some(id.clone());
+/// The account folder holding one of `held`; None for Codex's own.
+fn codex_account_of(held: &[PathBuf], accounts: &[PathBuf]) -> Option<PathBuf> {
+    accounts.iter().find(|home| held.iter().any(|f| f.starts_with(home))).cloned()
+}
+
+/// The session a Codex process writes, and the account folder it runs as.
+/// Asked of `lsof` once per process: neither changes while it runs.
+fn codex_session_of(pid: u32, accounts: &[PathBuf]) -> Option<CodexSession> {
+    if let Some(found) = codex_cache().lock().ok()?.get(&pid) {
+        return Some(found.clone());
     }
-    let rollout = newest_rollout(platform::open_files(pid))?;
+    let held = platform::open_files(pid);
+    let rollout = newest_rollout(held.iter().cloned())?;
     let id = parse_codex_rollout_head(&read_first_line(&rollout)?)?;
+    let found = (id, codex_account_of(&held, accounts));
     if let Ok(mut cache) = codex_cache().lock() {
         // Bounded: pids churn over a long session.
         if cache.len() > 256 {
             cache.clear();
         }
-        cache.insert(pid, id.clone());
+        cache.insert(pid, found.clone());
     }
-    Some(id)
+    Some(found)
 }
 
 /// `session_index.jsonl` line → (session id, thread name).
@@ -331,8 +360,10 @@ fn codex_home() -> Option<PathBuf> {
     home_dir().map(|h| h.join(".codex"))
 }
 
-fn codex_title(session_id: &str) -> Option<String> {
-    let names = follow(&codex_home()?.join("session_index.jsonl"), None, parse_codex_index)?;
+/// From the index in the folder it runs in: the index is not shared.
+fn codex_title(session_id: &str, account: Option<&Path>) -> Option<String> {
+    let home = account.map(Path::to_path_buf).or_else(codex_home)?;
+    let names = follow(&home.join("session_index.jsonl"), None, parse_codex_index)?;
     clean_title(names.get(session_id))
 }
 
@@ -528,8 +559,8 @@ fn follow(
     Some(names)
 }
 
-fn agent_of(pid: u32, accounts: &[PathBuf]) -> Option<AgentProbe> {
-    if let Some((session_id, cwd, account_home)) = claude_session_of(pid, accounts) {
+fn agent_of(pid: u32, accounts: &Accounts) -> Option<AgentProbe> {
+    if let Some((session_id, cwd, account_home)) = claude_session_of(pid, &accounts.claude) {
         let title = claude_title(&session_id, cwd.as_deref());
         return Some(AgentProbe {
             kind: "claude",
@@ -539,11 +570,11 @@ fn agent_of(pid: u32, accounts: &[PathBuf]) -> Option<AgentProbe> {
         });
     }
     if platform::process_name(pid).is_some_and(|name| is_codex_name(&name)) {
-        return codex_session_of(pid).map(|session_id| AgentProbe {
+        return codex_session_of(pid, &accounts.codex).map(|(session_id, account)| AgentProbe {
             kind: "codex",
-            title: codex_title(&session_id),
+            title: codex_title(&session_id, account.as_deref()),
             session_id,
-            account_home: None,
+            account_home: account.map(|a| a.display().to_string()),
         });
     }
     if let Some((session_id, title)) = pi_session_of(pid) {
@@ -554,15 +585,21 @@ fn agent_of(pid: u32, accounts: &[PathBuf]) -> Option<AgentProbe> {
 
 /// Probe one terminal: `shell` is the pid the pty spawned, `foreground` the
 /// pty's foreground process group leader (None where there is no such thing),
-/// `accounts` the Claude Code account folders added in Settings.
-pub fn probe(shell: Option<u32>, foreground: Option<u32>, accounts: &[PathBuf]) -> TerminalProbe {
+/// `accounts` the account folders added in Settings.
+pub fn probe(shell: Option<u32>, foreground: Option<u32>, accounts: &Accounts) -> TerminalProbe {
     let cwd = shell.and_then(platform::process_cwd);
     let agent = agent_in(shell, foreground, accounts).map(|(agent, _)| agent);
-    TerminalProbe { cwd, agent }
+    TerminalProbe { cwd, agent, predates_accounts: false }
+}
+
+/// Whether `shell` is one the app sets up (zsh, bash), so whether it could
+/// follow the accounts at all.
+pub fn is_set_up_shell(shell: u32) -> bool {
+    platform::process_name(shell).is_some_and(|n| matches!(n.trim_start_matches('-'), "zsh" | "bash"))
 }
 
 /// The agent in front of a terminal, and its process id.
-pub fn agent_in(shell: Option<u32>, foreground: Option<u32>, accounts: &[PathBuf]) -> Option<(AgentProbe, u32)> {
+pub fn agent_in(shell: Option<u32>, foreground: Option<u32>, accounts: &Accounts) -> Option<(AgentProbe, u32)> {
     let fg = foreground.filter(|fg| Some(*fg) != shell)?;
     std::iter::once(fg)
         .chain(platform::children(fg))
@@ -873,7 +910,7 @@ mod tests {
     fn live_pi() {
         let pid: u32 = std::env::var("PI_PID").unwrap().parse().unwrap();
         eprintln!("args {:?}", platform::process_args(pid));
-        eprintln!("probe {:?}", agent_of(pid, &[]));
+        eprintln!("probe {:?}", agent_of(pid, &Accounts::default()));
     }
 
     #[test]
@@ -1090,9 +1127,9 @@ mod tests {
             platform::process_name(pid),
             platform::process_cwd(pid),
             platform::children(pid),
-            agent_of(pid, &[])
+            agent_of(pid, &Accounts::default())
         );
-        assert!(agent_of(pid, &[]).is_some());
+        assert!(agent_of(pid, &Accounts::default()).is_some());
     }
 
     #[test]
@@ -1102,6 +1139,22 @@ mod tests {
         assert!(is_codex_name("codex-x86_64-un")); // Linux, truncated
         assert!(!is_codex_name("codexify"));
         assert!(!is_codex_name("node"));
+    }
+
+    #[test]
+    fn a_codex_holding_a_file_in_an_account_folder_runs_as_that_account() {
+        let a = PathBuf::from("/data/agent-accounts/codex/acct-1/home");
+        let b = PathBuf::from("/data/agent-accounts/codex/acct-2/home");
+        let held = |files: &[&str]| files.iter().map(PathBuf::from).collect::<Vec<_>>();
+        // The rollout resolves into the shared ~/.codex; the log database does not.
+        let own = held(&["/u/.codex/sessions/2026/12/06/rollout-x.jsonl", "/u/.codex/logs_2.sqlite"]);
+        let on_b = held(&["/u/.codex/sessions/2026/12/06/rollout-x.jsonl", "/data/agent-accounts/codex/acct-2/home/logs_2.sqlite"]);
+        let accounts = [a, b.clone()];
+        assert_eq!(codex_account_of(&own, &accounts), None);
+        assert_eq!(codex_account_of(&on_b, &accounts), Some(b));
+        // A sibling folder whose name starts the same is not the account's.
+        let near = held(&["/data/agent-accounts/codex/acct-1/home2/x"]);
+        assert_eq!(codex_account_of(&near, &accounts), None);
     }
 
     #[test]
@@ -1127,7 +1180,7 @@ mod tests {
     fn a_shell_at_its_prompt_has_no_agent() {
         // Foreground == the shell itself: nothing is running in it.
         let me = std::process::id();
-        let probe = probe(Some(me), Some(me), &[]);
+        let probe = probe(Some(me), Some(me), &Accounts::default());
         assert_eq!(probe.agent, None);
     }
 
@@ -1202,7 +1255,7 @@ mod tests {
         });
         let mut writer = pair.master.take_writer().unwrap();
         let shell = child.process_id();
-        let look = || probe(shell, pair.master.process_group_leader().map(|p| p as u32), &[]);
+        let look = || probe(shell, pair.master.process_group_leader().map(|p| p as u32), &Accounts::default());
         let until = |what: &str, ok: &dyn Fn(&TerminalProbe) -> bool| {
             let deadline = Instant::now() + Duration::from_secs(10);
             loop {

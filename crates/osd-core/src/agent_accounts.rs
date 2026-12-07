@@ -195,11 +195,17 @@ pub fn homes(data_dir: &Path, kind: AgentKind) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The file naming the folder of the account chosen in Settings, which a
-/// `claude` typed into a terminal reads at every start; empty for the agent's
-/// own sign-in. Beside the accounts' folders, never among them.
+/// The folder holding the account chosen in Settings for each agent, which
+/// `claude` and `codex` typed into a terminal read at every start (the
+/// terminal knows it as `OSD_AGENT_ACCOUNTS`).
+pub fn selections_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("agent-accounts")
+}
+
+/// The file naming the chosen account's folder; empty for the agent's own
+/// sign-in. Beside the accounts' folders, never among them.
 pub fn selection_file(data_dir: &Path, kind: AgentKind) -> PathBuf {
-    data_dir.join("agent-accounts").join(format!("{}.selected", kind.dir_name()))
+    selections_dir(data_dir).join(format!("{}.selected", kind.dir_name()))
 }
 
 /// The accounts added, oldest first. A folder without a readable record (a

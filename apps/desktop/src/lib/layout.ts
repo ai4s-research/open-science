@@ -110,7 +110,9 @@ export function resumeCommand(agent: TerminalAgent): string | null {
 /** What `terminal_probe` reports for one terminal (see terminal_probe.rs). */
 export interface TerminalProbe {
   cwd: string | null;
-  agent: { kind: TerminalAgent["kind"]; sessionId: string; title?: string } | null;
+  agent: { kind: TerminalAgent["kind"]; sessionId: string; title?: string; accountHome?: string } | null;
+  /** The shell started before terminals followed the accounts chosen in Settings. */
+  predatesAccounts?: boolean;
 }
 
 /** What a terminal types into its shell when it first opens: a still-running

@@ -84,6 +84,10 @@ export function putTerminal(leafId: string, terminal: LiveTerminal): void {
 const PROBE_INTERVAL_MS = 3000;
 let probing = false;
 
+/** Terminals whose shell started before terminals followed the accounts
+ *  chosen in Settings (terminal_env.rs), from the last probe. */
+export const usePredatesAccounts = create<Record<string, true>>(() => ({}));
+
 /** Start following every live terminal's folder and coding agent into the
  *  layout (`recordTerminal`). Once per app, from the first terminal on. */
 function ensureTerminalProbe(): void {
@@ -103,6 +107,14 @@ async function probeOnce(): Promise<void> {
     const report = await invoke<Record<string, TerminalProbe>>("terminal_probe");
     const { recordTerminal } = useLayoutStore.getState();
     for (const [leafId, probe] of Object.entries(report)) recordTerminal(leafId, probe);
+    const predates = Object.fromEntries(
+      Object.entries(report)
+        .filter(([, probe]) => probe.predatesAccounts)
+        .map(([leafId]) => [leafId, true as const]),
+    );
+    const was = usePredatesAccounts.getState();
+    const same = Object.keys(predates).length === Object.keys(was).length && Object.keys(predates).every((k) => was[k]);
+    if (!same) usePredatesAccounts.setState(predates, true);
   } catch {
     // A missed look is harmless: the next one is three seconds away.
   }

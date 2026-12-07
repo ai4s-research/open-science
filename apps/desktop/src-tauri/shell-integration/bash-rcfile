@@ -4,20 +4,48 @@
 # Written for bash 3.2, the one macOS ships: no associative arrays.
 [[ -f ~/.bashrc ]] && builtin source ~/.bashrc
 
-# `claude` runs as the account chosen in Settings → Agents: the file names its
-# folder, read at every start, so a switch there reaches this terminal too.
-# Empty is Claude Code's own sign-in. A `claude` function of the user's own
-# wins; an alias still reaches this one. `function` keeps an alias out of the
-# definition, and `env` takes out what would pick another login.
-if [[ -n $OSD_CLAUDE_ACCOUNT_FILE ]] && ! typeset -f claude >/dev/null 2>&1; then
+# `claude` and `codex` run as the account chosen in Settings → Agents. The shell
+# started with that account's folder set (terminal_env.rs); these read the
+# choice again at every start, so a switch made later reaches this terminal
+# too: a file in $OSD_AGENT_ACCOUNTS names the folder, empty for the agent's own
+# sign-in, which puts back the folder the app started with ($OSD_*_OWN). Kept:
+# - a `claude` or `codex` function of the user's own, which wins;
+# - a folder exported after the shell started (by hand, by the startup files,
+#   or restored from before a relaunch), which is the user's choice here.
+# An alias still reaches these: `function` keeps it out of the definition.
+# `env -u` takes out what would pick another login.
+if [[ -n $OSD_AGENT_ACCOUNTS ]] && ! typeset -f claude >/dev/null 2>&1; then
   function claude {
     local home
-    home=$(command cat -- "$OSD_CLAUDE_ACCOUNT_FILE" 2>/dev/null)
+    if [[ ${CLAUDE_CONFIG_DIR-} != "${OSD_CLAUDE_SET-}" ]]; then
+      command claude "$@"
+      return
+    fi
+    home=$(command cat -- "$OSD_AGENT_ACCOUNTS/claude.selected" 2>/dev/null)
     if [[ $home == /* ]]; then
       command env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u CLAUDE_CODE_OAUTH_TOKEN \
         -u AWS_BEARER_TOKEN_BEDROCK CLAUDE_CONFIG_DIR="$home" claude "$@"
+    elif [[ -n ${OSD_CLAUDE_OWN-} ]]; then
+      command env CLAUDE_CONFIG_DIR="$OSD_CLAUDE_OWN" claude "$@"
     else
-      command claude "$@"
+      command env -u CLAUDE_CONFIG_DIR claude "$@"
+    fi
+  }
+fi
+if [[ -n $OSD_AGENT_ACCOUNTS ]] && ! typeset -f codex >/dev/null 2>&1; then
+  function codex {
+    local home
+    if [[ ${CODEX_HOME-} != "${OSD_CODEX_SET-}" ]]; then
+      command codex "$@"
+      return
+    fi
+    home=$(command cat -- "$OSD_AGENT_ACCOUNTS/codex.selected" 2>/dev/null)
+    if [[ $home == /* ]]; then
+      command env -u OPENAI_API_KEY -u CODEX_API_KEY CODEX_HOME="$home" codex "$@"
+    elif [[ -n ${OSD_CODEX_OWN-} ]]; then
+      command env CODEX_HOME="$OSD_CODEX_OWN" codex "$@"
+    else
+      command env -u CODEX_HOME codex "$@"
     fi
   }
 fi

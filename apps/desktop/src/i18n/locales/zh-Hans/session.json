@@ -610,6 +610,11 @@
         "web": "网页端",
         "phone": "手机端"
       }
+    },
+    "oldShell": {
+      "body": "这个终端开在账号跟随设置之前：在这里启动的 Claude Code 和 Codex 用的是它们自己的登录。",
+      "new": "开一个新终端",
+      "dismiss": "关闭提示"
     }
   },
   "splitInto": {

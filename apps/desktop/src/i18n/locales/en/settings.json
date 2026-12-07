@@ -643,13 +643,11 @@
     "remove": "Remove account",
     "removeConfirm": "Remove {{account}}? Its conversations stay in your history.",
     "add": "Add account",
-    "sharedHint": "Every account shares this agent's history, skills, commands and settings. A conversation started here keeps the account it started on; `claude` typed in a terminal runs as the one chosen here.",
-    "moveTitle": "Restart Claude Code on {{account}}?",
-    "moveBody_one": "Claude Code is running in a terminal on the previous account. Restarting stops it and resumes the same conversation on {{account}}; a reply in progress is cut off.",
-    "moveBody_other": "Claude Code is running in {{count}} terminals on the previous account. Restarting stops each and resumes the same conversation on {{account}}; a reply in progress is cut off.",
+    "sharedHint": "Every account shares this agent's history, skills, commands and settings. A conversation started here keeps the account it started on; the agent started in a terminal runs as the one chosen here.",
+    "moveTitle": "Restart {{agent}} on {{account}}?",
     "moveAction": "Restart",
     "moveKeep": "Keep running",
-    "moveFailed": "Could not restart Claude Code: {{detail}}",
+    "moveFailed": "Could not restart {{agent}}: {{detail}}",
     "waiting": "Continues here once you finish in the browser",
     "openLink": "Open",
     "codePlaceholder": "Code from the page",
@@ -675,7 +673,13 @@
       "notSignedIn": "Sign-in incomplete. Start again and finish it in the browser.",
       "notSignedInSaid": "Sign-in incomplete: {{said}}",
       "failed": "Sign-in stopped: {{detail}}"
-    }
+    },
+    "moveBody_one": "{{agent}} is running in a terminal on the previous account. Restarting stops it and resumes the same conversation on {{account}}; a reply in progress is cut off.",
+    "moveBody_other": "{{agent}} is running in {{count}} terminals on the previous account. Restarting stops each and resumes the same conversation on {{account}}; a reply in progress is cut off.",
+    "onSwitch": "When switching, {{agent}} already running in terminals:",
+    "onSwitchAsk": "Ask",
+    "onSwitchRestart": "Restart on the new account",
+    "onSwitchKeep": "Keep running"
   },
   "request": {
     "title": "Settings change requested",

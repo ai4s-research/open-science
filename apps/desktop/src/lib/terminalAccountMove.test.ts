@@ -1,65 +1,49 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { makeContentLeaf, useLayoutStore, type PaneNode, type TerminalAgent } from "./layout";
-import { claudeOffAccount, moveClaudeToAccount } from "./terminalAccountMove";
+import type { TerminalProbe } from "./layout";
+import { agentsOffAccount, moveToAccount } from "./terminalAccountMove";
 
-const invoke = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => undefined));
+const invoke = vi.hoisted(() => vi.fn(async (..._args: unknown[]): Promise<unknown> => undefined));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
-const claude = (sessionId: string, extra: Partial<TerminalAgent> = {}): TerminalAgent => ({
-  kind: "claude",
-  sessionId,
-  running: true,
-  ...extra,
+/** What the terminals report: the live ones only, whatever the layout keeps. */
+const report: Record<string, TerminalProbe> = {
+  p1: { cwd: "/w", agent: { kind: "claude", sessionId: "s-own" } },
+  p2: { cwd: "/w", agent: { kind: "claude", sessionId: "s-a", accountHome: "/a/home" } },
+  p3: { cwd: "/w", agent: { kind: "codex", sessionId: "c-own" } },
+  p4: { cwd: "/w", agent: null },
+};
+
+beforeEach(() => {
+  invoke.mockReset();
+  invoke.mockImplementation(async (command: unknown) => (command === "terminal_probe" ? report : undefined));
 });
 
-function terminals(...agents: (TerminalAgent | undefined)[]) {
-  const panes = agents.map((agent) => makeContentLeaf({ kind: "terminal", agent }));
-  const tree: PaneNode = { kind: "split", id: "s", dir: "row", sizes: panes.map(() => 1 / panes.length), children: panes };
-  useLayoutStore.setState({
-    groups: [{ id: "g", name: "", tree, focusedLeafId: panes[0].id, zoomedLeafId: null }],
-  });
-  return panes.map((p) => p.id);
-}
-
-beforeEach(() => invoke.mockClear());
-
-describe("moving terminals' Claude Code to the chosen account", () => {
-  it("finds the Claude Code running as another account, and only that", () => {
-    const [own, acct, done, codex] = terminals(
-      claude("s-own"),
-      claude("s-acct", { accountHome: "/a/home" }),
-      claude("s-done", { running: false }),
-      { kind: "codex", sessionId: "c", running: true },
-    );
-    expect(claudeOffAccount("/a/home").map((r) => r.leafId)).toEqual([own]);
-    expect(claudeOffAccount(null).map((r) => r.leafId)).toEqual([acct]);
-    expect(claudeOffAccount("/b/home").map((r) => r.leafId)).toEqual([own, acct]);
-    void done;
-    void codex;
+describe("moving terminals' agents to the chosen account", () => {
+  it("finds the agent running as another account, and only that agent", async () => {
+    expect(await agentsOffAccount("claude", "/a/home")).toEqual([{ id: "p1", sessionId: "s-own" }]);
+    expect(await agentsOffAccount("claude", null)).toEqual([{ id: "p2", sessionId: "s-a" }]);
+    expect(await agentsOffAccount("codex", "/c/home")).toEqual([{ id: "p3", sessionId: "c-own" }]);
+    expect(await agentsOffAccount("codex", null)).toEqual([]);
   });
 
-  it("stops each and resumes its conversation as the new account", async () => {
-    const [id] = terminals(claude("s1"));
-    const failed = await moveClaudeToAccount(claudeOffAccount("/b/home"), "/b/home");
-
+  it("restarts each with its resume command as the new account", async () => {
+    const failed = await moveToAccount("claude", [{ id: "p1", sessionId: "s1" }], "/b/home");
     expect(failed).toEqual([]);
-    expect(invoke.mock.calls[0]).toEqual(["terminal_stop_agent", { id, sessionId: "s1" }]);
-    const [command, args] = invoke.mock.calls[1] as [string, { id: string; data: string }];
-    expect(command).toBe("terminal_write");
-    expect(args.data).toMatch(/CLAUDE_CONFIG_DIR='\/b\/home' claude --resume s1\r$/);
+    const [command, args] = invoke.mock.calls[0] as [string, { id: string; sessionId: string; command: string }];
+    expect(command).toBe("terminal_restart_agent");
+    expect(args.id).toBe("p1");
+    expect(args.sessionId).toBe("s1");
+    expect(args.command).toMatch(/CLAUDE_CONFIG_DIR='\/b\/home' claude --resume s1$/);
   });
 
-  it("back to the own sign-in resumes with plain claude", async () => {
-    terminals(claude("s1", { accountHome: "/a/home" }));
-    await moveClaudeToAccount(claudeOffAccount(null), null);
-    expect((invoke.mock.calls[1][1] as { data: string }).data).toBe("claude --resume s1\r");
+  it("back to the own sign-in resumes by the plain name, which the shell routes", async () => {
+    await moveToAccount("codex", [{ id: "p3", sessionId: "c1" }], null);
+    expect((invoke.mock.calls[0][1] as { command: string }).command).toBe("codex resume c1");
   });
 
-  it("types nothing where the stop failed", async () => {
-    terminals(claude("s1"));
-    invoke.mockRejectedValueOnce("another session is running there now");
-    const failed = await moveClaudeToAccount(claudeOffAccount("/b/home"), "/b/home");
-    expect(failed).toEqual([expect.objectContaining({ error: "another session is running there now" })]);
-    expect(invoke).toHaveBeenCalledTimes(1);
+  it("says which could not be restarted, and why", async () => {
+    invoke.mockRejectedValueOnce("the terminal has closed");
+    const failed = await moveToAccount("claude", [{ id: "p9", sessionId: "s9" }], "/b/home");
+    expect(failed).toEqual([{ id: "p9", error: "the terminal has closed" }]);
   });
 });

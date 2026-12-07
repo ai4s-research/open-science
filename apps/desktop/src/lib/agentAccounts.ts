@@ -89,14 +89,46 @@ interface AccountsStore {
   defaults: Record<string, string>;
   load: (kind: AccountKind) => Promise<void>;
   remove: (kind: AccountKind, id: string) => Promise<void>;
-  /** Resolves, for Claude Code, to the folder `claude` in a terminal now runs
-   *  in (null: its own sign-in); for any other agent to undefined. */
+  /** Resolves to the folder the agent typed in a terminal now runs in (null:
+   *  its own sign-in); undefined for an agent without accounts. */
   setDefault: (baseAgentId: string, account: string | null) => Promise<string | null | undefined>;
+  /** What a switch does to the agent already running in terminals. */
+  onSwitch: Record<AccountKind, OnSwitch>;
+  setOnSwitch: (kind: AccountKind, value: OnSwitch) => void;
+}
+
+/** After a switch, the agent already running in terminals as the account left:
+ *  asked about, restarted on the new one, or kept. Orca's choice, `ask` first. */
+export type OnSwitch = "ask" | "restart" | "keep";
+const ON_SWITCH_KEY = "ai4s.accounts.onSwitch.v1";
+
+function readOnSwitch(): Record<AccountKind, OnSwitch> {
+  const out: Record<AccountKind, OnSwitch> = { claude: "ask", codex: "ask" };
+  try {
+    const raw: unknown = JSON.parse(window.localStorage.getItem(ON_SWITCH_KEY) ?? "{}");
+    for (const kind of ["claude", "codex"] as const) {
+      const v = (raw as Record<string, unknown> | null)?.[kind];
+      if (v === "ask" || v === "restart" || v === "keep") out[kind] = v;
+    }
+  } catch {
+    /* the default */
+  }
+  return out;
 }
 
 export const useAccountsStore = create<AccountsStore>((set, get) => ({
   byKind: {},
   defaults: typeof window === "undefined" ? {} : readDefaults(),
+  onSwitch: typeof window === "undefined" ? { claude: "ask", codex: "ask" } : readOnSwitch(),
+  setOnSwitch: (kind, value) => {
+    const onSwitch = { ...get().onSwitch, [kind]: value };
+    try {
+      window.localStorage.setItem(ON_SWITCH_KEY, JSON.stringify(onSwitch));
+    } catch {
+      /* kept for this run */
+    }
+    set({ onSwitch });
+  },
   load: async (kind) => {
     if (!isTauri) return;
     const view = await call<AccountsView>("agent_accounts", { kind });
@@ -120,12 +152,14 @@ export const useAccountsStore = create<AccountsStore>((set, get) => ({
   },
 }));
 
-/** Claude Code in a terminal runs as the chosen account too: every terminal's
- *  `claude` reads the choice at each start (shell-integration). Orca does the
- *  same. Conversations started here keep the account they started on. */
+/** The agent typed in a terminal runs as the chosen account too, as in Orca:
+ *  a new shell starts as it, and the shell's `claude` and `codex` read the
+ *  choice at each start (terminal_env.rs). Conversations started here keep the
+ *  account they started on. */
 async function selectTerminalAccount(baseAgentId: string, account: string | null): Promise<string | null | undefined> {
-  if (!isTauri || accountKindOf(baseAgentId) !== "claude") return undefined;
-  return call<string | null>("agent_account_select", { kind: "claude", id: account });
+  const kind = accountKindOf(baseAgentId);
+  if (!isTauri || !kind) return undefined;
+  return call<string | null>("agent_account_select", { kind, id: account });
 }
 
 /** Hand the terminals the choice kept from the last run, once at start: the
@@ -133,7 +167,7 @@ async function selectTerminalAccount(baseAgentId: string, account: string | null
  *  account is gone falls back to the agent's own sign-in. */
 export async function syncTerminalAccounts(): Promise<void> {
   const { defaults, setDefault } = useAccountsStore.getState();
-  for (const base of Object.keys(KIND_OF).filter((b) => KIND_OF[b] === "claude")) {
+  for (const base of Object.keys(KIND_OF)) {
     const account = defaults[base] ?? null;
     await selectTerminalAccount(base, account).catch(() => (account ? setDefault(base, null) : undefined));
   }

@@ -610,6 +610,11 @@
         "web": "브라우저",
         "phone": "휴대폰"
       }
+    },
+    "oldShell": {
+      "body": "이 터미널은 설정에서 고른 계정을 따르기 전에 열렸습니다. 여기서 실행하는 Claude Code와 Codex는 자체 로그인을 씁니다.",
+      "new": "새 터미널 열기",
+      "dismiss": "닫기"
     }
   },
   "splitInto": {

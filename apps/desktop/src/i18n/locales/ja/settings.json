@@ -641,12 +641,11 @@
     "remove": "アカウントを削除",
     "removeConfirm": "{{account}} を削除しますか？ 会話は履歴に残ります。",
     "add": "アカウントを追加",
-    "sharedHint": "すべてのアカウントがこのエージェントの履歴、スキル、コマンド、設定を共有します。ここで始めた会話は開始時のアカウントを使い続け、ターミナルで実行する `claude` はここで選んだアカウントを使います。",
-    "moveTitle": "{{account}} で Claude Code を再起動しますか？",
-    "moveBody": "{{count}} 個のターミナルで Claude Code が以前のアカウントのまま動いています。再起動すると停止し、{{account}} で同じ会話を再開します。生成中の返信は中断されます。",
+    "sharedHint": "すべてのアカウントがこのエージェントの履歴、スキル、コマンド、設定を共有します。ここで始めた会話は開始時のアカウントを使い続け、ターミナルで起動したエージェントはここで選んだアカウントを使います。",
+    "moveTitle": "{{account}} で {{agent}} を再起動しますか？",
     "moveAction": "再起動",
     "moveKeep": "そのまま実行",
-    "moveFailed": "Claude Code を再起動できませんでした：{{detail}}",
+    "moveFailed": "{{agent}} を再起動できませんでした：{{detail}}",
     "waiting": "ブラウザーで完了すると、ここで自動的に続きます",
     "openLink": "開く",
     "codePlaceholder": "ページのコード",
@@ -672,7 +671,12 @@
       "notSignedIn": "サインインが完了していません。やり直して、ブラウザーで完了してください。",
       "notSignedInSaid": "サインインが完了していません：{{said}}",
       "failed": "サインインが中断しました：{{detail}}"
-    }
+    },
+    "moveBody": "{{count}} 個のターミナルで {{agent}} が以前のアカウントのまま動いています。再起動すると停止し、{{account}} で同じ会話を再開します。生成中の返信は中断されます。",
+    "onSwitch": "切り替え時、ターミナルで実行中の {{agent}}：",
+    "onSwitchAsk": "確認する",
+    "onSwitchRestart": "新しいアカウントで再起動",
+    "onSwitchKeep": "そのまま実行"
   },
   "request": {
     "title": "設定の変更リクエスト",

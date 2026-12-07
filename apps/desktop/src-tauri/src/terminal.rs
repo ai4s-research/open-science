@@ -347,34 +347,47 @@ pub fn terminal_probe(app: AppHandle) -> HashMap<String, crate::terminal_probe::
         Ok(mut inner) if !inner.terminals.is_empty() => inner.call(&app, |host| host.list()),
         _ => return HashMap::new(),
     };
-    let accounts = claude_accounts(&app);
+    let accounts = accounts(&app);
     listed
         .unwrap_or_default()
         .into_iter()
-        .map(|t| (t.id, crate::terminal_probe::probe(t.pid, t.foreground, &accounts)))
+        .map(|t| {
+            let mut probe = crate::terminal_probe::probe(t.pid, t.foreground, &accounts);
+            probe.predates_accounts = t.pid.is_some_and(crate::terminal_probe::is_set_up_shell)
+                && !crate::terminal_env::follows_accounts(&app, &t.id);
+            (t.id, probe)
+        })
         .collect()
 }
 
-fn claude_accounts(app: &AppHandle) -> Vec<std::path::PathBuf> {
-    osd_core::agent_accounts::homes(crate::env_of(app).data_dir(), osd_core::agent_accounts::AgentKind::Claude)
+fn accounts(app: &AppHandle) -> crate::terminal_probe::Accounts {
+    use osd_core::agent_accounts::{homes, AgentKind};
+    let env = crate::env_of(app);
+    let data = env.data_dir();
+    crate::terminal_probe::Accounts { claude: homes(data, AgentKind::Claude), codex: homes(data, AgentKind::Codex) }
 }
 
-/// Stop the agent running `session_id` in terminal `id`, leaving the shell at
-/// its prompt: the account switch restarts it there on the new account. The
-/// whole job in front goes (the agent and the tools it started), as Ctrl-C
-/// would take it, and this returns once the agent has exited. Nothing is
-/// stopped when another program, or another session, is in front by now.
+/// Restart the agent running `session_id` in terminal `id` with `command`
+/// (its resume command, as another account): the account switch. The whole
+/// job in front is stopped (the agent and the tools it started), as Ctrl-C
+/// would take it; once the agent has exited, the command is typed at the
+/// shell's prompt. Through the host, so a terminal whose pane is not on
+/// screen is restarted too. Nothing happens when another program, or another
+/// session, is in front by now.
 #[tauri::command(async)]
-pub fn terminal_stop_agent(app: AppHandle, id: String, session_id: String) -> Result<(), String> {
+pub fn terminal_restart_agent(app: AppHandle, id: String, session_id: String, command: String) -> Result<(), String> {
     let state = app.state::<TerminalState>();
     let listed = state.0.lock().map_err(|_| "terminal state poisoned")?.call(&app, |host| host.list())?;
-    let t = listed.into_iter().find(|t| t.id == id).ok_or("no such terminal")?;
-    let (agent, pid) = crate::terminal_probe::agent_in(t.pid, t.foreground, &claude_accounts(&app))
-        .ok_or("no agent is running there now")?;
+    let t = listed.into_iter().find(|t| t.id == id).ok_or("the terminal has closed")?;
+    let (agent, pid) = crate::terminal_probe::agent_in(t.pid, t.foreground, &accounts(&app))
+        .ok_or("the agent is no longer running there")?;
     if agent.session_id != session_id {
         return Err("another session is running there now".into());
     }
-    stop_job(t.foreground.ok_or("no foreground job")?, pid)
+    stop_job(t.foreground.ok_or("no foreground job")?, pid)?;
+    let typed = format!("{command}\r");
+    let mut inner = state.0.lock().map_err(|_| "terminal state poisoned")?;
+    inner.call(&app, |host| host.write(&id, &typed))
 }
 
 #[cfg(unix)]

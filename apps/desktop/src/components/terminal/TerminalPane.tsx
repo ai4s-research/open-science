@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { X } from "lucide-react";
 import { isMacUA, isTauri, logDebug } from "@/lib/tauri";
 import { isGatewayWeb } from "@/lib/webMode";
 import { copyText } from "@/lib/clipboard";
@@ -25,9 +26,11 @@ import {
   rebuildTerminal,
   setTerminalFollowing,
   takeOverAll,
+  usePredatesAccounts,
   useTerminalBuild,
   useTerminalFollowing,
 } from "@/lib/terminalSessions";
+import { useAccountsStore } from "@/lib/agentAccounts";
 import {
   findLeaf,
   resumeCommand,
@@ -92,6 +95,11 @@ export function TerminalPane({
   const available = terminalsAvailable(useRuntimeStore((s) => s.webTerminal));
   const [searching, setSearching] = useState(false);
   const followingKind = useTerminalFollowing((s) => s[leafId]);
+  // A shell from before terminals followed the chosen accounts, while one is
+  // chosen: what is typed there would run as the agent's own sign-in.
+  const predates = usePredatesAccounts((s) => !!s[leafId]);
+  const accountChosen = useAccountsStore((s) => Object.keys(s.defaults).length > 0);
+  const [oldShellSeen, setOldShellSeen] = useState(false);
   // Bumped when the terminal is thrown away to be built again.
   const build = useTerminalBuild((s) => s[leafId] ?? 0);
   const searchingRef = useRef(searching);
@@ -774,6 +782,13 @@ export function TerminalPane({
             onClose={() => findControls.get(leafId)?.close()}
           />
         )}
+        {predates && accountChosen && !oldShellSeen && (
+          <OldShellNote
+            // eslint-disable-next-line i18next/no-literal-string -- split direction and pane kind, not UI copy
+            onNew={onSplit && (() => onSplit("row", "terminal"))}
+            onDismiss={() => setOldShellSeen(true)}
+          />
+        )}
         {followingKind && (
           <ControlMask
             by={t(`terminal.control.by.${followingKind}`)}
@@ -782,6 +797,26 @@ export function TerminalPane({
         )}
       </div>
     </ContextMenu>
+  );
+}
+
+/** Over the top of a terminal opened before it followed the accounts chosen
+ *  in Settings, as Orca marks its old terminals: what it is, and a new
+ *  terminal beside, which does follow them. */
+function OldShellNote({ onNew, onDismiss }: { onNew?: () => void; onDismiss: () => void }) {
+  const { t } = useTranslation("session");
+  return (
+    <div className="absolute inset-x-0 top-0 z-10 flex items-center gap-3 border-b border-faint bg-surface/95 px-3 py-1.5 text-xs text-muted">
+      <span className="min-w-0 flex-1">{t("terminal.oldShell.body")}</span>
+      {onNew && (
+        <button className="shrink-0 text-accent hover:underline" onClick={onNew}>
+          {t("terminal.oldShell.new")}
+        </button>
+      )}
+      <button className="shrink-0 hover:text-text" onClick={onDismiss} aria-label={t("terminal.oldShell.dismiss")}>
+        <X size={13} />
+      </button>
+    </div>
   );
 }
 

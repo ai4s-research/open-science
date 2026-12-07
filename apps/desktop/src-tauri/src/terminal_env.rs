@@ -15,10 +15,17 @@
 // The record may hold secrets, so: one file per pane, in an owner-only folder,
 // only the variables the user changed, deleted when the pane is closed.
 //
-// The same scripts make `claude` run as the account chosen in Settings → Agents,
-// read at every start, so a switch there reaches the terminals already open.
+// Terminals also follow the account chosen in Settings → Agents for Claude Code
+// and Codex, as Orca's do. A new shell starts with that account's folder set
+// (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`), so whatever starts the agent there runs
+// as it — an alias to the agent's full path skips any shell function. The
+// scripts' `claude` and `codex` read the choice again at every start, so a
+// switch reaches the terminals already open too. A shell set up this way is
+// marked (`<pane>.accounts` beside its record), so one from before can be told
+// apart: macOS shows no other process's environment.
 use std::path::{Path, PathBuf};
 
+use osd_core::agent_accounts::{self, AgentKind};
 use portable_pty::CommandBuilder;
 use tauri::{AppHandle, Manager};
 
@@ -80,14 +87,46 @@ fn owner_only(_dir: &Path) -> Result<(), String> {
 /// leaves the command as it was: a terminal without the hook still has to open.
 pub fn prepare(app: &AppHandle, shell: &str, id: &str, command: &mut CommandBuilder) {
     let Some(data) = data_dir(app) else { return };
-    let account = osd_core::agent_accounts::selection_file(
-        crate::env_of(app).data_dir(),
-        osd_core::agent_accounts::AgentKind::Claude,
-    );
-    let _ = prepare_in(&data, shell, id, &account, command);
+    let _ = prepare_in(&data, shell, id, crate::env_of(app).data_dir(), command);
 }
 
-fn prepare_in(data: &Path, shell: &str, id: &str, account: &Path, command: &mut CommandBuilder) -> Result<(), String> {
+/// Set in a shell that follows the accounts: the folder naming them.
+const ACCOUNTS_VAR: &str = "OSD_AGENT_ACCOUNTS";
+
+/// The mark of a pane whose shell follows the accounts.
+fn accounts_mark(data: &Path, id: &str) -> Option<PathBuf> {
+    record_path(data, id).map(|p| p.with_extension("accounts"))
+}
+
+/// Whether the shell now in pane `id` was set up to follow the accounts.
+pub fn follows_accounts(app: &AppHandle, id: &str) -> bool {
+    data_dir(app).and_then(|d| accounts_mark(&d, id)).is_some_and(|p| p.exists())
+}
+
+/// Start the shell as the agent's chosen account: its folder set, and what the
+/// scripts need to tell it from a folder the user exports later
+/// (`OSD_<AGENT>_SET`) and to put the user's own back (`OSD_<AGENT>_OWN`).
+/// What would pick another login (an API key) stays: other tools in the shell
+/// may need it, and the scripts' `claude` and `codex` take it out.
+fn start_as_chosen(command: &mut CommandBuilder, kind: AgentKind, account_data: &Path) {
+    let var = kind.home_var();
+    let own = std::env::var(var).unwrap_or_default();
+    let chosen = std::fs::read_to_string(agent_accounts::selection_file(account_data, kind)).unwrap_or_default();
+    let set = if Path::new(&chosen).is_absolute() && Path::new(&chosen).is_dir() {
+        command.env(var, &chosen);
+        chosen
+    } else {
+        own.clone()
+    };
+    let tag = match kind {
+        AgentKind::Claude => "CLAUDE",
+        AgentKind::Codex => "CODEX",
+    };
+    command.env(format!("OSD_{tag}_SET"), set);
+    command.env(format!("OSD_{tag}_OWN"), own);
+}
+
+fn prepare_in(data: &Path, shell: &str, id: &str, account_data: &Path, command: &mut CommandBuilder) -> Result<(), String> {
     let kind = shell_kind(shell);
     if kind == Shell::Other {
         return Ok(());
@@ -118,15 +157,22 @@ fn prepare_in(data: &Path, shell: &str, id: &str, account: &Path, command: &mut 
         Shell::Other => unreachable!(),
     }
     command.env("OSD_TERM_ENV_FILE", &record);
-    // Where `claude` reads the account chosen in Settings (see the scripts).
-    command.env("OSD_CLAUDE_ACCOUNT_FILE", account);
+    command.env(ACCOUNTS_VAR, agent_accounts::selections_dir(account_data));
+    for kind in [AgentKind::Claude, AgentKind::Codex] {
+        start_as_chosen(command, kind, account_data);
+    }
+    if let Some(mark) = accounts_mark(data, id) {
+        std::fs::write(mark, b"").map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
 /// The pane is closed for good: its record goes with it.
 pub fn forget(app: &AppHandle, id: &str) {
-    if let Some(path) = data_dir(app).and_then(|d| record_path(&d, id)) {
-        let _ = std::fs::remove_file(path);
+    if let Some(data) = data_dir(app) {
+        for path in [record_path(&data, id), accounts_mark(&data, id)].into_iter().flatten() {
+            let _ = std::fs::remove_file(path);
+        }
     }
 }
 
@@ -148,7 +194,10 @@ fn prune_in(data: &Path, open: &[String]) {
     for entry in entries.flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        let pane = name.strip_suffix(".sh").or_else(|| name.strip_suffix(".sh.tmp"));
+        let pane = name
+            .strip_suffix(".sh")
+            .or_else(|| name.strip_suffix(".sh.tmp"))
+            .or_else(|| name.strip_suffix(".accounts"));
         if !pane.is_some_and(|p| open.iter().any(|o| o == p)) {
             let _ = std::fs::remove_file(entry.path());
         }
@@ -169,6 +218,24 @@ mod tests {
     }
 
     #[test]
+    fn a_new_shell_starts_as_the_chosen_account_and_is_marked() {
+        let data = std::env::temp_dir().join(format!("osd-term-acct-{}", std::process::id()));
+        let home = data.join("agent-accounts/claude/acct-1/home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(agent_accounts::selection_file(&data, AgentKind::Claude), home.display().to_string()).unwrap();
+        let mut command = CommandBuilder::new("/bin/zsh");
+        prepare_in(&data, "/bin/zsh", "p7", &data, &mut command).unwrap();
+        let env = |k: &str| command.get_env(k).map(|v| v.to_string_lossy().into_owned());
+        assert_eq!(env("CLAUDE_CONFIG_DIR"), Some(home.display().to_string()));
+        assert_eq!(env("OSD_CLAUDE_SET"), Some(home.display().to_string()));
+        // No Codex account chosen: its folder is what the app had.
+        assert_eq!(env("OSD_CODEX_SET"), env("OSD_CODEX_OWN"));
+        assert_eq!(env(ACCOUNTS_VAR), Some(data.join("agent-accounts").display().to_string()));
+        assert!(accounts_mark(&data, "p7").unwrap().exists());
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
     fn only_zsh_and_bash_get_the_hook() {
         assert_eq!(shell_kind("/bin/zsh"), Shell::Zsh);
         assert_eq!(shell_kind("/opt/homebrew/bin/bash"), Shell::Bash);
@@ -181,7 +248,7 @@ mod tests {
         let data = std::env::temp_dir().join(format!("osd-term-env-{}", std::process::id()));
         let records = records_dir(&data);
         std::fs::create_dir_all(&records).unwrap();
-        for f in ["p1.sh", "p2.sh", "p2.sh.tmp", "p3.sh.tmp", "stray"] {
+        for f in ["p1.sh", "p2.sh", "p2.sh.tmp", "p2.accounts", "p3.sh.tmp", "p3.accounts", "stray"] {
             std::fs::write(records.join(f), "").unwrap();
         }
         prune_in(&data, &["p2".to_string()]);
@@ -190,7 +257,7 @@ mod tests {
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         left.sort();
-        assert_eq!(left, ["p2.sh", "p2.sh.tmp"]);
+        assert_eq!(left, ["p2.accounts", "p2.sh", "p2.sh.tmp"]);
         let _ = std::fs::remove_dir_all(&data);
     }
 }

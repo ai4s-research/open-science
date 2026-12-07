@@ -643,13 +643,11 @@
     "remove": "Retirer le compte",
     "removeConfirm": "Retirer {{account}} ? Ses conversations restent dans l’historique.",
     "add": "Ajouter un compte",
-    "sharedHint": "Tous les comptes partagent l’historique, les skills, les commandes et les réglages de cet agent. Une conversation commencée ici garde son compte ; `claude` lancé dans un terminal utilise celui choisi ici.",
-    "moveTitle": "Redémarrer Claude Code sur {{account}} ?",
-    "moveBody_one": "Claude Code tourne dans un terminal avec le compte précédent. Le redémarrer l’arrête et reprend la même conversation sur {{account}} ; une réponse en cours est interrompue.",
-    "moveBody_other": "Claude Code tourne dans {{count}} terminaux avec le compte précédent. Les redémarrer les arrête et reprend chaque conversation sur {{account}} ; une réponse en cours est interrompue.",
+    "sharedHint": "Tous les comptes partagent l’historique, les skills, les commandes et les réglages de cet agent. Une conversation commencée ici garde son compte ; l’agent lancé dans un terminal utilise celui choisi ici.",
+    "moveTitle": "Redémarrer {{agent}} sur {{account}} ?",
     "moveAction": "Redémarrer",
     "moveKeep": "Laisser tourner",
-    "moveFailed": "Impossible de redémarrer Claude Code : {{detail}}",
+    "moveFailed": "Impossible de redémarrer {{agent}} : {{detail}}",
     "waiting": "La suite se fait ici une fois la connexion terminée dans le navigateur",
     "openLink": "Ouvrir",
     "codePlaceholder": "Code de la page",
@@ -675,7 +673,13 @@
       "notSignedIn": "Connexion inachevée. Recommencez et terminez-la dans le navigateur.",
       "notSignedInSaid": "Connexion inachevée : {{said}}",
       "failed": "Connexion interrompue : {{detail}}"
-    }
+    },
+    "moveBody_one": "{{agent}} tourne dans un terminal avec le compte précédent. Le redémarrer l’arrête et reprend la même conversation sur {{account}} ; une réponse en cours est interrompue.",
+    "moveBody_other": "{{agent}} tourne dans {{count}} terminaux avec le compte précédent. Les redémarrer les arrête et reprend chaque conversation sur {{account}} ; une réponse en cours est interrompue.",
+    "onSwitch": "Au changement, {{agent}} déjà lancé dans un terminal :",
+    "onSwitchAsk": "Demander",
+    "onSwitchRestart": "Redémarrer sur le nouveau compte",
+    "onSwitchKeep": "Laisser tourner"
   },
   "request": {
     "title": "Demande de modification des réglages",

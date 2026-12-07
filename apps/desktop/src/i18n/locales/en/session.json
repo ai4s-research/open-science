@@ -626,6 +626,11 @@
         "web": "browser",
         "phone": "phone"
       }
+    },
+    "oldShell": {
+      "body": "This terminal opened before terminals followed the account chosen in Settings: Claude Code and Codex started here use their own sign-in.",
+      "new": "Open a new terminal",
+      "dismiss": "Dismiss"
     }
   },
   "splitInto": {

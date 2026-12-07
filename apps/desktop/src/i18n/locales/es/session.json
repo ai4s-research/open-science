@@ -626,6 +626,11 @@
         "web": "versión web",
         "phone": "versión móvil"
       }
+    },
+    "oldShell": {
+      "body": "Esta terminal se abrió antes de que las terminales siguieran la cuenta elegida en Ajustes: Claude Code y Codex iniciados aquí usan su propio inicio de sesión.",
+      "new": "Abrir una terminal nueva",
+      "dismiss": "Ocultar"
     }
   },
   "splitInto": {
