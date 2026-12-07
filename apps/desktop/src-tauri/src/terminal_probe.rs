@@ -15,6 +15,8 @@
 //   wrapper.
 //   - Claude Code writes `~/.claude/sessions/<pid>.json` for every running
 //     process — `{ "pid", "sessionId", "cwd", … }` — so the pid IS the key.
+//     One running as an account added in Settings writes it in that account's
+//     folder instead (`sessions` is not shared), which names its account.
 //   - Codex keeps its session's rollout file open while it runs
 //     (`~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`, whose first line is
 //     `session_meta` with the id), so the file it holds names the session.
@@ -55,6 +57,9 @@ pub struct AgentProbe {
     /// The session's name in the agent, None while it has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// The account folder a Claude Code runs as; None for its own sign-in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account_home: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -126,11 +131,19 @@ fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
 }
 
-fn claude_session_of(pid: u32) -> Option<(String, Option<String>)> {
-    let record = claude_config_dir()?
-        .join("sessions")
-        .join(format!("{pid}.json"));
-    parse_claude_session(&std::fs::read_to_string(record).ok()?)
+/// The session a Claude Code process runs, its folder, and the account folder
+/// it runs as (None: its own sign-in), from whichever folder holds its record.
+fn claude_session_of(pid: u32, accounts: &[PathBuf]) -> Option<(String, Option<String>, Option<String>)> {
+    let read = |home: &Path| {
+        let record = home.join("sessions").join(format!("{pid}.json"));
+        parse_claude_session(&std::fs::read_to_string(record).ok()?)
+    };
+    if let Some((id, cwd)) = claude_config_dir().as_deref().and_then(read) {
+        return Some((id, cwd, None));
+    }
+    accounts
+        .iter()
+        .find_map(|home| read(home).map(|(id, cwd)| (id, cwd, Some(home.display().to_string()))))
 }
 
 /// Claude Code's folder name for a project: every character but an ASCII
@@ -515,13 +528,14 @@ fn follow(
     Some(names)
 }
 
-fn agent_of(pid: u32) -> Option<AgentProbe> {
-    if let Some((session_id, cwd)) = claude_session_of(pid) {
+fn agent_of(pid: u32, accounts: &[PathBuf]) -> Option<AgentProbe> {
+    if let Some((session_id, cwd, account_home)) = claude_session_of(pid, accounts) {
         let title = claude_title(&session_id, cwd.as_deref());
         return Some(AgentProbe {
             kind: "claude",
             session_id,
             title,
+            account_home,
         });
     }
     if platform::process_name(pid).is_some_and(|name| is_codex_name(&name)) {
@@ -529,24 +543,30 @@ fn agent_of(pid: u32) -> Option<AgentProbe> {
             kind: "codex",
             title: codex_title(&session_id),
             session_id,
+            account_home: None,
         });
     }
     if let Some((session_id, title)) = pi_session_of(pid) {
-        return Some(AgentProbe { kind: "pi", session_id, title });
+        return Some(AgentProbe { kind: "pi", session_id, title, account_home: None });
     }
     None
 }
 
 /// Probe one terminal: `shell` is the pid the pty spawned, `foreground` the
-/// pty's foreground process group leader (None where there is no such thing).
-pub fn probe(shell: Option<u32>, foreground: Option<u32>) -> TerminalProbe {
+/// pty's foreground process group leader (None where there is no such thing),
+/// `accounts` the Claude Code account folders added in Settings.
+pub fn probe(shell: Option<u32>, foreground: Option<u32>, accounts: &[PathBuf]) -> TerminalProbe {
     let cwd = shell.and_then(platform::process_cwd);
-    let agent = foreground.filter(|fg| Some(*fg) != shell).and_then(|fg| {
-        std::iter::once(fg)
-            .chain(platform::children(fg))
-            .find_map(agent_of)
-    });
+    let agent = agent_in(shell, foreground, accounts).map(|(agent, _)| agent);
     TerminalProbe { cwd, agent }
+}
+
+/// The agent in front of a terminal, and its process id.
+pub fn agent_in(shell: Option<u32>, foreground: Option<u32>, accounts: &[PathBuf]) -> Option<(AgentProbe, u32)> {
+    let fg = foreground.filter(|fg| Some(*fg) != shell)?;
+    std::iter::once(fg)
+        .chain(platform::children(fg))
+        .find_map(|pid| agent_of(pid, accounts).map(|agent| (agent, pid)))
 }
 
 #[cfg(target_os = "linux")]
@@ -853,7 +873,7 @@ mod tests {
     fn live_pi() {
         let pid: u32 = std::env::var("PI_PID").unwrap().parse().unwrap();
         eprintln!("args {:?}", platform::process_args(pid));
-        eprintln!("probe {:?}", agent_of(pid));
+        eprintln!("probe {:?}", agent_of(pid, &[]));
     }
 
     #[test]
@@ -1070,9 +1090,9 @@ mod tests {
             platform::process_name(pid),
             platform::process_cwd(pid),
             platform::children(pid),
-            agent_of(pid)
+            agent_of(pid, &[])
         );
-        assert!(agent_of(pid).is_some());
+        assert!(agent_of(pid, &[]).is_some());
     }
 
     #[test]
@@ -1085,10 +1105,29 @@ mod tests {
     }
 
     #[test]
+    fn a_claude_running_as_an_added_account_is_found_in_its_folder() {
+        let home = std::env::temp_dir().join(format!("osd-probe-account-{}", std::process::id()));
+        std::fs::create_dir_all(home.join("sessions")).unwrap();
+        // A pid no default folder has a record for.
+        let pid = u32::MAX - 7;
+        std::fs::write(
+            home.join("sessions").join(format!("{pid}.json")),
+            format!("{{\"pid\":{pid},\"sessionId\":\"acct-session\",\"cwd\":\"/w\"}}"),
+        )
+        .unwrap();
+        assert_eq!(claude_session_of(pid, &[]), None);
+        assert_eq!(
+            claude_session_of(pid, std::slice::from_ref(&home)),
+            Some(("acct-session".into(), Some("/w".into()), Some(home.display().to_string())))
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
     fn a_shell_at_its_prompt_has_no_agent() {
         // Foreground == the shell itself: nothing is running in it.
         let me = std::process::id();
-        let probe = probe(Some(me), Some(me));
+        let probe = probe(Some(me), Some(me), &[]);
         assert_eq!(probe.agent, None);
     }
 
@@ -1163,7 +1202,7 @@ mod tests {
         });
         let mut writer = pair.master.take_writer().unwrap();
         let shell = child.process_id();
-        let look = || probe(shell, pair.master.process_group_leader().map(|p| p as u32));
+        let look = || probe(shell, pair.master.process_group_leader().map(|p| p as u32), &[]);
         let until = |what: &str, ok: &dyn Fn(&TerminalProbe) -> bool| {
             let deadline = Instant::now() + Duration::from_secs(10);
             loop {
@@ -1216,6 +1255,7 @@ mod tests {
                 kind: "claude",
                 session_id: "claude-e2e-id".into(),
                 title: Some("Fix the build".into()),
+                account_home: None,
             })
         );
         assert_eq!(
@@ -1246,6 +1286,7 @@ mod tests {
                 kind: "codex",
                 session_id: "codex-e2e-id".into(),
                 title: Some("Review the parser".into()),
+                account_home: None,
             })
         );
 

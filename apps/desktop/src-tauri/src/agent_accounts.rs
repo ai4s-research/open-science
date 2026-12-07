@@ -386,6 +386,27 @@ pub fn launch_env(app: &AppHandle, kind: AgentKind, id: &str) -> Result<agent_ac
     Ok(agent_accounts::launch_env(kind, &home))
 }
 
+/// Choose the account a `claude` typed into a terminal runs as from now on
+/// (`id` None: the agent's own sign-in). Every terminal's `claude` reads the
+/// choice at each start (shell-integration), so it reaches the terminals
+/// already open. Returns the account's folder.
+#[tauri::command(async)]
+pub fn agent_account_select(app: AppHandle, kind: String, id: Option<String>) -> Result<Option<String>, String> {
+    let kind = AgentKind::parse(&kind)?;
+    let data = data_dir(&app);
+    let home = match id {
+        Some(id) => {
+            agent_accounts::find(&data, kind, &id)?;
+            let home = agent_accounts::home_dir(&data, kind, &id)?;
+            agent_accounts::prepare(kind, &home)?;
+            Some(home.display().to_string())
+        }
+        None => None,
+    };
+    osd_core::runtime::write_atomic(&agent_accounts::selection_file(&data, kind), home.as_deref().unwrap_or(""))?;
+    Ok(home)
+}
+
 /// The folder an account runs in, for a terminal resuming its conversation.
 #[tauri::command]
 pub fn agent_account_home(app: AppHandle, kind: String, id: String) -> Result<String, String> {

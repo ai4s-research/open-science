@@ -14,6 +14,9 @@
 //
 // The record may hold secrets, so: one file per pane, in an owner-only folder,
 // only the variables the user changed, deleted when the pane is closed.
+//
+// The same scripts make `claude` run as the account chosen in Settings → Agents,
+// read at every start, so a switch there reaches the terminals already open.
 use std::path::{Path, PathBuf};
 
 use portable_pty::CommandBuilder;
@@ -77,10 +80,14 @@ fn owner_only(_dir: &Path) -> Result<(), String> {
 /// leaves the command as it was: a terminal without the hook still has to open.
 pub fn prepare(app: &AppHandle, shell: &str, id: &str, command: &mut CommandBuilder) {
     let Some(data) = data_dir(app) else { return };
-    let _ = prepare_in(&data, shell, id, command);
+    let account = osd_core::agent_accounts::selection_file(
+        crate::env_of(app).data_dir(),
+        osd_core::agent_accounts::AgentKind::Claude,
+    );
+    let _ = prepare_in(&data, shell, id, &account, command);
 }
 
-fn prepare_in(data: &Path, shell: &str, id: &str, command: &mut CommandBuilder) -> Result<(), String> {
+fn prepare_in(data: &Path, shell: &str, id: &str, account: &Path, command: &mut CommandBuilder) -> Result<(), String> {
     let kind = shell_kind(shell);
     if kind == Shell::Other {
         return Ok(());
@@ -111,6 +118,8 @@ fn prepare_in(data: &Path, shell: &str, id: &str, command: &mut CommandBuilder) 
         Shell::Other => unreachable!(),
     }
     command.env("OSD_TERM_ENV_FILE", &record);
+    // Where `claude` reads the account chosen in Settings (see the scripts).
+    command.env("OSD_CLAUDE_ACCOUNT_FILE", account);
     Ok(())
 }
 

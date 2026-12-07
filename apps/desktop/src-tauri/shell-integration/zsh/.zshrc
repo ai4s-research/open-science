@@ -13,6 +13,24 @@ fi
 unset __osd_wrapper __osd_user_zdotdir
 [[ -f ${ZDOTDIR:-$HOME}/.zshrc ]] && builtin source "${ZDOTDIR:-$HOME}/.zshrc"
 
+# `claude` runs as the account chosen in Settings → Agents: the file names its
+# folder, read at every start, so a switch there reaches this terminal too.
+# Empty is Claude Code's own sign-in. A `claude` function of the user's own
+# wins; an alias still reaches this one. `function` keeps an alias out of the
+# definition, and `env` takes out what would pick another login.
+if [[ -n $OSD_CLAUDE_ACCOUNT_FILE ]] && ! typeset -f claude >/dev/null 2>&1; then
+  function claude {
+    local home
+    home=$(command cat -- "$OSD_CLAUDE_ACCOUNT_FILE" 2>/dev/null)
+    if [[ $home == /* ]]; then
+      command env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u CLAUDE_CODE_OAUTH_TOKEN \
+        -u AWS_BEARER_TOKEN_BEDROCK CLAUDE_CONFIG_DIR="$home" claude "$@"
+    else
+      command claude "$@"
+    fi
+  }
+fi
+
 # The environment as the startup files leave it. Only what differs from this
 # is recorded: the startup files run again on every launch anyway.
 typeset -gA __osd_env_base

@@ -19,6 +19,7 @@ import { ensureSetupProgressListener } from "@/lib/setup";
 import { useOverlayTitlebar, useUiStore } from "@/lib/store";
 import { overlayTitlebarStyle } from "@/lib/titlebar";
 import { ensureJupyter, openExternal, watchFullscreen } from "@/lib/tauri";
+import { syncTerminalAccounts } from "@/lib/agentAccounts";
 import { useSshStore } from "@/lib/ssh";
 import { useUpdateStore } from "@/lib/update";
 import { isGatewayWeb, gatewayToken, setUnauthorizedHandler } from "@/lib/webMode";
@@ -182,6 +183,11 @@ export function AppShell() {
       cancelled = true;
       unlisten?.();
     };
+  }, []);
+
+  // Terminals' `claude` runs as the account chosen in Settings.
+  useEffect(() => {
+    void syncTerminalAccounts().catch(() => {});
   }, []);
 
   // External links open in the system browser. Navigating the webview away

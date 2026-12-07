@@ -187,6 +187,21 @@ pub fn home_dir(data_dir: &Path, kind: AgentKind, id: &str) -> Result<PathBuf, S
     Ok(account_dir(data_dir, kind, id)?.join("home"))
 }
 
+/// The account folders added, for telling which account a running agent is.
+pub fn homes(data_dir: &Path, kind: AgentKind) -> Vec<PathBuf> {
+    list(data_dir, kind)
+        .iter()
+        .filter_map(|a| home_dir(data_dir, kind, &a.id).ok())
+        .collect()
+}
+
+/// The file naming the folder of the account chosen in Settings, which a
+/// `claude` typed into a terminal reads at every start; empty for the agent's
+/// own sign-in. Beside the accounts' folders, never among them.
+pub fn selection_file(data_dir: &Path, kind: AgentKind) -> PathBuf {
+    data_dir.join("agent-accounts").join(format!("{}.selected", kind.dir_name()))
+}
+
 /// The accounts added, oldest first. A folder without a readable record (a
 /// sign-in that never finished) is not an account.
 pub fn list(data_dir: &Path, kind: AgentKind) -> Vec<Account> {

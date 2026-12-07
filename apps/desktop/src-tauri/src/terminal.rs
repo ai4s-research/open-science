@@ -347,11 +347,66 @@ pub fn terminal_probe(app: AppHandle) -> HashMap<String, crate::terminal_probe::
         Ok(mut inner) if !inner.terminals.is_empty() => inner.call(&app, |host| host.list()),
         _ => return HashMap::new(),
     };
+    let accounts = claude_accounts(&app);
     listed
         .unwrap_or_default()
         .into_iter()
-        .map(|t| (t.id, crate::terminal_probe::probe(t.pid, t.foreground)))
+        .map(|t| (t.id, crate::terminal_probe::probe(t.pid, t.foreground, &accounts)))
         .collect()
+}
+
+fn claude_accounts(app: &AppHandle) -> Vec<std::path::PathBuf> {
+    osd_core::agent_accounts::homes(crate::env_of(app).data_dir(), osd_core::agent_accounts::AgentKind::Claude)
+}
+
+/// Stop the agent running `session_id` in terminal `id`, leaving the shell at
+/// its prompt: the account switch restarts it there on the new account. The
+/// whole job in front goes (the agent and the tools it started), as Ctrl-C
+/// would take it, and this returns once the agent has exited. Nothing is
+/// stopped when another program, or another session, is in front by now.
+#[tauri::command(async)]
+pub fn terminal_stop_agent(app: AppHandle, id: String, session_id: String) -> Result<(), String> {
+    let state = app.state::<TerminalState>();
+    let listed = state.0.lock().map_err(|_| "terminal state poisoned")?.call(&app, |host| host.list())?;
+    let t = listed.into_iter().find(|t| t.id == id).ok_or("no such terminal")?;
+    let (agent, pid) = crate::terminal_probe::agent_in(t.pid, t.foreground, &claude_accounts(&app))
+        .ok_or("no agent is running there now")?;
+    if agent.session_id != session_id {
+        return Err("another session is running there now".into());
+    }
+    stop_job(t.foreground.ok_or("no foreground job")?, pid)
+}
+
+#[cfg(unix)]
+fn stop_job(group: u32, pid: u32) -> Result<(), String> {
+    use std::time::{Duration, Instant};
+    let alive = || unsafe { libc::kill(pid as libc::pid_t, 0) } == 0;
+    let gone_within = |wait: Duration| {
+        let deadline = Instant::now() + wait;
+        while alive() {
+            if Instant::now() > deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        true
+    };
+    // SIGTERM lets the agent write what it has; one that hangs is killed.
+    unsafe { libc::killpg(group as libc::pid_t, libc::SIGTERM) };
+    if gone_within(Duration::from_secs(5)) {
+        return Ok(());
+    }
+    unsafe { libc::killpg(group as libc::pid_t, libc::SIGKILL) };
+    if gone_within(Duration::from_secs(2)) {
+        Ok(())
+    } else {
+        Err("the agent did not exit".into())
+    }
+}
+
+#[cfg(not(unix))]
+fn stop_job(_group: u32, _pid: u32) -> Result<(), String> {
+    Err("not supported on this platform".into())
 }
 
 /// Keystrokes, paste, anything the pane types.
@@ -522,6 +577,27 @@ impl osd_core::gateway::Terminals for GatewayTerminals {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn stopping_a_job_ends_it_and_what_it_started() {
+        use std::os::unix::process::CommandExt;
+        // A job in its own group, as a terminal's foreground job is: a shell
+        // standing in for the agent, and a tool it started.
+        let mut job = std::process::Command::new("sh")
+            .args(["-c", "sleep 30 & wait"])
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let pid = job.id();
+        // Reaped as it exits, as the terminal's shell reaps its job.
+        let reaper = std::thread::spawn(move || job.wait());
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        super::stop_job(pid, pid).unwrap();
+        reaper.join().unwrap().unwrap();
+        // The group is gone: nothing left to signal.
+        assert_eq!(unsafe { libc::killpg(pid as libc::pid_t, 0) }, -1);
+    }
+
     use super::*;
 
     #[test]

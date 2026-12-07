@@ -89,7 +89,9 @@ interface AccountsStore {
   defaults: Record<string, string>;
   load: (kind: AccountKind) => Promise<void>;
   remove: (kind: AccountKind, id: string) => Promise<void>;
-  setDefault: (baseAgentId: string, account: string | null) => void;
+  /** Resolves, for Claude Code, to the folder `claude` in a terminal now runs
+   *  in (null: its own sign-in); for any other agent to undefined. */
+  setDefault: (baseAgentId: string, account: string | null) => Promise<string | null | undefined>;
 }
 
 export const useAccountsStore = create<AccountsStore>((set, get) => ({
@@ -104,18 +106,38 @@ export const useAccountsStore = create<AccountsStore>((set, get) => ({
     await call("agent_account_remove", { kind, id });
     // A removed account cannot stay the default.
     for (const [base, account] of Object.entries(get().defaults)) {
-      if (account === id && accountKindOf(base) === kind) get().setDefault(base, null);
+      if (account === id && accountKindOf(base) === kind) await get().setDefault(base, null);
     }
     await get().load(kind);
   },
-  setDefault: (baseAgentId, account) => {
+  setDefault: async (baseAgentId, account) => {
     const defaults = { ...get().defaults };
     if (account) defaults[baseAgentId] = account;
     else delete defaults[baseAgentId];
     writeDefaults(defaults);
     set({ defaults });
+    return selectTerminalAccount(baseAgentId, account);
   },
 }));
+
+/** Claude Code in a terminal runs as the chosen account too: every terminal's
+ *  `claude` reads the choice at each start (shell-integration). Orca does the
+ *  same. Conversations started here keep the account they started on. */
+async function selectTerminalAccount(baseAgentId: string, account: string | null): Promise<string | null | undefined> {
+  if (!isTauri || accountKindOf(baseAgentId) !== "claude") return undefined;
+  return call<string | null>("agent_account_select", { kind: "claude", id: account });
+}
+
+/** Hand the terminals the choice kept from the last run, once at start: the
+ *  app that kept it may not have had terminals follow it yet. A choice whose
+ *  account is gone falls back to the agent's own sign-in. */
+export async function syncTerminalAccounts(): Promise<void> {
+  const { defaults, setDefault } = useAccountsStore.getState();
+  for (const base of Object.keys(KIND_OF).filter((b) => KIND_OF[b] === "claude")) {
+    const account = defaults[base] ?? null;
+    await selectTerminalAccount(base, account).catch(() => (account ? setDefault(base, null) : undefined));
+  }
+}
 
 /** The agent id a new conversation on `baseAgentId` starts with: its default
  *  account attached. */

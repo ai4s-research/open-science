@@ -12,6 +12,7 @@ export function ConfirmDialog({
   title,
   body,
   confirmLabel,
+  cancelLabel,
   tone = "danger",
   scope = "window",
   onConfirm,
@@ -20,6 +21,8 @@ export function ConfirmDialog({
   title: string;
   body: string;
   confirmLabel: string;
+  /** What declining does, when "Cancel" would not say it. */
+  cancelLabel?: string;
   /** `danger` for an action that destroys something, `default` for one that is
    *  merely worth pausing over. A red button on a reversible action teaches the
    *  reader to ignore red. */
@@ -86,7 +89,7 @@ export function ConfirmDialog({
             className="rounded-input border border-border px-3 py-1.5 text-sm text-text hover:bg-surface-2"
             onClick={onCancel}
           >
-            {t("actions.cancel")}
+            {cancelLabel ?? t("actions.cancel")}
           </button>
         </div>
       </div>

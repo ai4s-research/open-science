@@ -15,13 +15,17 @@ import {
   type AccountKind,
   type LoginResult,
 } from "@/lib/agentAccounts";
+import { claudeOffAccount, moveClaudeToAccount, type RunningClaude } from "@/lib/terminalAccountMove";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 /**
  * The accounts one agent runs as, under its row in Settings → Agents.
  *
  * A short list to choose from: the agent's own login first, then the accounts
  * added here. The one chosen is where a new conversation on this agent starts;
- * the composer can still pick another for each new conversation.
+ * the composer can still pick another for each new conversation. For Claude
+ * Code it is also the account `claude` runs as in a terminal; one already
+ * running there is offered a restart on it.
  */
 export function AgentAccounts({ agent }: { agent: CliAgent }) {
   const kind = accountKindOf(agent.id);
@@ -37,6 +41,24 @@ function AccountsList({ kind, agentId, agentName }: { kind: AccountKind; agentId
   const remove = useAccountsStore((s) => s.remove);
   const setDefault = useAccountsStore((s) => s.setDefault);
   const [adding, setAdding] = useState(false);
+  /** Claude Code still running as the account just switched from. */
+  const [move, setMove] = useState<{ home: string | null; label: string; running: RunningClaude[] } | null>(null);
+
+  const choose = (id: string | null, label: string) => {
+    setDefault(agentId, id)
+      .then((home) => {
+        if (home === undefined) return;
+        const running = claudeOffAccount(home);
+        if (running.length > 0) setMove({ home, label, running });
+      })
+      .catch((err) => toast.error(String(err)));
+  };
+  const restart = (m: NonNullable<typeof move>) => {
+    setMove(null);
+    void moveClaudeToAccount(m.running, m.home).then((failed) => {
+      for (const f of failed) toast.error(t("accounts.moveFailed", { detail: f.error }));
+    });
+  };
 
   useEffect(() => {
     void load(kind).catch(() => {});
@@ -62,7 +84,7 @@ function AccountsList({ kind, agentId, agentName }: { kind: AccountKind; agentId
                 type="button"
                 role="radio"
                 aria-checked={selected}
-                onClick={() => setDefault(agentId, row.id)}
+                onClick={() => choose(row.id, row.label)}
                 className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
               >
                 <span
@@ -112,6 +134,18 @@ function AccountsList({ kind, agentId, agentName }: { kind: AccountKind; agentId
           <Plus size={12} />
           {t("accounts.add")}
         </button>
+      )}
+      {move && (
+        <ConfirmDialog
+          // eslint-disable-next-line i18next/no-literal-string -- dialog tone, not UI copy
+          tone="default"
+          title={t("accounts.moveTitle", { account: move.label })}
+          body={t("accounts.moveBody", { count: move.running.length, account: move.label })}
+          confirmLabel={t("accounts.moveAction")}
+          cancelLabel={t("accounts.moveKeep")}
+          onConfirm={() => restart(move)}
+          onCancel={() => setMove(null)}
+        />
       )}
     </div>
   );
