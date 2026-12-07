@@ -1,5 +1,7 @@
 # Progress
 
+2026-12-07 10:00 · The Claude Code and Codex account chosen in Settings reaches terminals the way Orca does it: claude re-reads the choice on every launch and new shells start as the chosen account; switching Claude restarts idle sessions and holds busy ones (setting: ask, restart, keep); Codex asks per pane; an old terminal whose Claude is on another account shows a banner whose Restart terminal reopens a shell in the same folder and resumes claude, codex, pi or agy. Tested by the user from a package.
+
 2026-12-06 10:00 · A web link in a previewed HTML page opens in the default browser (the sandboxed frame blocked it; the preview server now adds a script that hands it to the app, honoured only while the page has focus); a Screen of files closes without asking (only sessions, terminals and unsent text ask); an example session hides on the click while deleting a session still asks. Tested by the user from a package.
 
 2026-12-03 20:00 · Typing in a new terminal running vim or Claude Code shows at once again: esbuild lowered xterm's `r ||= {}` in its mode-query handler to an assignment to an undeclared name, so every DECRQM a program sent threw and the pane drew nothing until the 5 s watchdog rebuilt it; the build now targets what the app runs in (safari16 and current browsers), and a take-over from typing waits until xterm's parse ends. Tested by the user from a package.
