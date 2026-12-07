@@ -92,6 +92,9 @@ interface AccountsStore {
   /** Resolves to the folder the agent typed in a terminal now runs in (null:
    *  its own sign-in); undefined for an agent without accounts. */
   setDefault: (baseAgentId: string, account: string | null) => Promise<string | null | undefined>;
+  /** The folder each agent in a terminal runs as now (null: its own sign-in),
+   *  once the app has handed the choice to the terminals. */
+  terminalHomes: Partial<Record<AccountKind, string | null>>;
   /** What a Claude Code switch does to the sessions running in terminals. */
   claudeRunningSessions: ClaudeRunningSessions;
   setClaudeRunningSessions: (value: ClaudeRunningSessions) => void;
@@ -116,6 +119,7 @@ function readClaudeRunningSessions(): ClaudeRunningSessions {
 export const useAccountsStore = create<AccountsStore>((set, get) => ({
   byKind: {},
   defaults: typeof window === "undefined" ? {} : readDefaults(),
+  terminalHomes: {},
   claudeRunningSessions: typeof window === "undefined" ? "ask" : readClaudeRunningSessions(),
   setClaudeRunningSessions: (value) => {
     try {
@@ -144,7 +148,10 @@ export const useAccountsStore = create<AccountsStore>((set, get) => ({
     else delete defaults[baseAgentId];
     writeDefaults(defaults);
     set({ defaults });
-    return selectTerminalAccount(baseAgentId, account);
+    const home = await selectTerminalAccount(baseAgentId, account);
+    const kind = accountKindOf(baseAgentId);
+    if (kind && home !== undefined) set({ terminalHomes: { ...get().terminalHomes, [kind]: home } });
+    return home;
   },
 }));
 
@@ -165,7 +172,16 @@ export async function syncTerminalAccounts(): Promise<void> {
   const { defaults, setDefault } = useAccountsStore.getState();
   for (const base of Object.keys(KIND_OF)) {
     const account = defaults[base] ?? null;
-    await selectTerminalAccount(base, account).catch(() => (account ? setDefault(base, null) : undefined));
+    // Who each account is, for naming the chosen one wherever it shows.
+    void useAccountsStore.getState().load(KIND_OF[base]).catch(() => {});
+    const kind = KIND_OF[base];
+    await selectTerminalAccount(base, account).then(
+      (home) => {
+        if (home !== undefined)
+          useAccountsStore.setState((s) => ({ terminalHomes: { ...s.terminalHomes, [kind]: home } }));
+      },
+      () => (account ? setDefault(base, null) : undefined),
+    );
   }
 }
 

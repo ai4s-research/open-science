@@ -628,12 +628,12 @@
       }
     },
     "oldShell": {
-      "body": "This terminal was opened before Open Science's Claude account update, so claude here uses the default login.",
+      "body": "Claude here runs on a different account than {{account}}, the one selected in Settings.",
       "learnMore": "Learn more",
       "dismiss": "Dismiss",
-      "whyTitle": "Why claude here doesn't use the selected account",
-      "whyDescription": "Open Science now keeps each Claude account in its own folder, and claude in a new terminal follows the account you select.",
-      "whyCause": "Terminals opened before this update don't, so claude here signs in with the default login. Restart the terminal to use the selected account: it reopens in the same folder and resumes the conversation.",
+      "whyTitle": "About accounts in older terminals",
+      "whyDescription": "Open Science keeps each Claude account in its own folder, and a new terminal starts Claude on the account selected in Settings.",
+      "whyCause": "This terminal opened before that update, so claude here starts with the login it already had. Restart the terminal to move it to the selected account: it reopens in the same folder and resumes the conversation.",
       "restart": "Restart terminal",
       "restartHint": "Close this terminal, open a new one in the same folder, and resume {{agent}}",
       "restartFailed": "Could not restart the terminal: {{detail}}"

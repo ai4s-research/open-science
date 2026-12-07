@@ -612,12 +612,12 @@
       }
     },
     "oldShell": {
-      "body": "이 터미널은 Open Science의 Claude 계정 업데이트 전에 열려서 여기의 claude는 기본 로그인을 씁니다.",
+      "body": "여기의 Claude는 설정에서 고른 {{account}}와 다른 계정으로 실행 중입니다.",
       "learnMore": "자세히",
       "dismiss": "닫기",
-      "whyTitle": "여기의 claude가 선택한 계정을 쓰지 않는 이유",
-      "whyDescription": "Open Science는 이제 Claude 계정마다 별도 폴더를 두며, 새 터미널의 claude는 선택한 계정을 따릅니다.",
-      "whyCause": "이 업데이트 전에 연 터미널은 따르지 않으므로 여기의 claude는 기본 로그인으로 로그인합니다. 선택한 계정을 쓰려면 터미널을 다시 시작하세요. 같은 폴더에서 다시 열리고 대화를 이어 갑니다.",
+      "whyTitle": "이전에 연 터미널의 계정에 대해",
+      "whyDescription": "Open Science는 Claude 계정마다 별도 폴더를 두며, 새 터미널의 Claude는 설정에서 고른 계정으로 시작합니다.",
+      "whyCause": "이 터미널은 그 업데이트 전에 열려서 여기의 claude는 원래 로그인으로 시작합니다. 선택한 계정으로 바꾸려면 터미널을 다시 시작하세요. 같은 폴더에서 다시 열리고 대화를 이어 갑니다.",
       "restart": "터미널 다시 시작",
       "restartHint": "이 터미널을 닫고 같은 폴더에서 새 터미널을 열어 {{agent}}을(를) 이어 갑니다",
       "restartFailed": "터미널을 다시 시작하지 못했습니다: {{detail}}"

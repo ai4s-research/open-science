@@ -30,7 +30,7 @@ import {
   useTerminalBuild,
   useTerminalFollowing,
 } from "@/lib/terminalSessions";
-import { useAccountsStore } from "@/lib/agentAccounts";
+import { accountLabel, useAccountsStore } from "@/lib/agentAccounts";
 import { keepCodex, restartCodex, restartHere, useCodexNotices } from "@/lib/terminalAccountMove";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
@@ -97,11 +97,18 @@ export function TerminalPane({
   const available = terminalsAvailable(useRuntimeStore((s) => s.webTerminal));
   const [searching, setSearching] = useState(false);
   const followingKind = useTerminalFollowing((s) => s[leafId]);
-  // Orca's old-terminal banner: a shell from before terminals followed the
-  // chosen Claude account, an account chosen, and Claude Code running here —
-  // which then runs as its own sign-in.
+  // Orca's old-terminal banner, shown only where it is true: a shell from
+  // before terminals followed the chosen Claude account, an added account
+  // chosen, and the Claude Code running here on another one.
   const predates = usePredatesAccounts((s) => !!s[leafId]);
-  const claudeAccountChosen = useAccountsStore((s) => !!s.defaults["cli-claude-code"]);
+  const chosenHome = useAccountsStore((s) => (s.defaults["cli-claude-code"] ? s.terminalHomes.claude : null));
+  const chosenLabel = useAccountsStore((s) => {
+    const id = s.defaults["cli-claude-code"];
+    return id ? accountLabel(s.byKind.claude?.accounts.find((a) => a.id === id), id) : "";
+  });
+  const claudeChosen = chosenHome ? { home: chosenHome, label: chosenLabel } : null;
+  const offChosen =
+    !!claudeChosen && agent?.kind === "claude" && agent.running && (agent.accountHome ?? null) !== claudeChosen.home;
   const [oldShellSeen, setOldShellSeen] = useState(false);
   const [oldShellWhy, setOldShellWhy] = useState(false);
   const codexNotice = useCodexNotices((s) => s[leafId]);
@@ -788,8 +795,9 @@ export function TerminalPane({
       <div className="relative flex h-full w-full flex-col">
         {/* In the layout, not over the terminal: the terminal fits below it,
             as Orca's pane-top banner reserves its height. */}
-        {predates && claudeAccountChosen && agent?.kind === "claude" && agent.running && !oldShellSeen && (
+        {predates && offChosen && !oldShellSeen && (
           <OldShellNote
+            account={claudeChosen.label}
             agentName={terminalAgentName(agent.kind)}
             onLearnMore={() => setOldShellWhy(true)}
             onRestart={restartHereNow}
@@ -843,11 +851,13 @@ export function TerminalPane({
  *  terminal in one click: a new shell in the same pane and folder, which has
  *  the update, resuming the agent. */
 function OldShellNote({
+  account,
   agentName,
   onLearnMore,
   onRestart,
   onDismiss,
 }: {
+  account: string;
   agentName: string;
   onLearnMore: () => void;
   onRestart: () => void;
@@ -857,28 +867,26 @@ function OldShellNote({
   return (
     <div
       role="status"
-      className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-warn/40 bg-[var(--dsw-alias-state-warn-tertiary)] px-3 py-2 text-xs"
+      className="flex shrink-0 items-start gap-2.5 border-b border-warn/40 bg-[var(--dsw-alias-state-warn-tertiary)] px-3 py-2 text-xs"
     >
-      <div className="flex min-w-[16rem] flex-1 items-start gap-2.5">
-        <TriangleAlert size={16} className="mt-0.5 shrink-0 text-warn" aria-hidden />
-        <div className="min-w-0 leading-5">
-          <p className="font-medium text-text">{t("terminal.oldShell.body")}</p>
+      <TriangleAlert size={16} className="mt-0.5 shrink-0 text-warn" aria-hidden />
+      <div className="min-w-0 flex-1 leading-5">
+        <p className="font-medium text-text">{t("terminal.oldShell.body", { account })}</p>
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
           <button className="text-text underline underline-offset-2 hover:text-text/80" onClick={onLearnMore}>
             {t("terminal.oldShell.learnMore")}
           </button>
+          <button
+            className="h-6 rounded-input border border-border bg-surface px-2 text-xs text-text hover:bg-surface-2"
+            title={t("terminal.oldShell.restartHint", { agent: agentName })}
+            onClick={onRestart}
+          >
+            {t("terminal.oldShell.restart")}
+          </button>
+          <button className="text-muted hover:text-text" onClick={onDismiss}>
+            {t("terminal.oldShell.dismiss")}
+          </button>
         </div>
-      </div>
-      <div className="flex shrink-0 items-center gap-1 pl-6">
-        <button
-          className="h-6 rounded-input border border-border bg-surface px-2 text-xs text-text hover:bg-surface-2"
-          title={t("terminal.oldShell.restartHint", { agent: agentName })}
-          onClick={onRestart}
-        >
-          {t("terminal.oldShell.restart")}
-        </button>
-        <button className="h-6 rounded-input px-2 text-xs text-muted hover:bg-surface-2 hover:text-text" onClick={onDismiss}>
-          {t("terminal.oldShell.dismiss")}
-        </button>
       </div>
     </div>
   );

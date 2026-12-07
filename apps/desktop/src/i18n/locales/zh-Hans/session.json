@@ -612,12 +612,12 @@
       }
     },
     "oldShell": {
-      "body": "这个终端开在 Open Science 的 Claude 账号更新之前，所以这里的 claude 用的是默认登录。",
+      "body": "这里的 Claude 用的账号和设置里选的 {{account}} 不同。",
       "learnMore": "了解详情",
       "dismiss": "关闭",
-      "whyTitle": "为什么这里的 claude 不用选中的账号",
-      "whyDescription": "Open Science 现在把每个 Claude 账号放在各自的文件夹里，新终端里的 claude 会跟随你选的账号。",
-      "whyCause": "这次更新之前打开的终端不会，所以这里的 claude 用默认登录。重启终端即可使用选中的账号：它会在同一目录重新打开，并接着原来的对话。",
+      "whyTitle": "关于较早打开的终端的账号",
+      "whyDescription": "Open Science 把每个 Claude 账号放在各自的文件夹里，新终端里的 Claude 用设置里选的账号启动。",
+      "whyCause": "这个终端开在那次更新之前，所以这里的 claude 沿用它原来的登录。重启终端即可换到选中的账号：它会在同一目录重新打开，并接着原来的对话。",
       "restart": "重启终端",
       "restartHint": "关闭这个终端，在同一目录开一个新终端，并接着 {{agent}} 的对话",
       "restartFailed": "没能重启终端：{{detail}}"
