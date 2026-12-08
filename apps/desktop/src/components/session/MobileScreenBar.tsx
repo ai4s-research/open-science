@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -38,9 +38,6 @@ import {
   usePaneNames,
 } from "./GroupTabs";
 
-/** How far a sideways swipe on the title must go to move to the next pane. */
-const SWIPE_PX = 40;
-
 export function paneIcon(leaf: PaneLeaf): LucideIcon {
   if (leaf.artifact) return Presentation;
   switch (leaf.content?.kind) {
@@ -57,11 +54,6 @@ export function paneIcon(leaf: PaneLeaf): LucideIcon {
   }
 }
 
-/** Every pane of the project's Screens in order, which is the order a swipe walks. */
-function flatPanes(groups: LayoutGroup[]): { group: LayoutGroup; leaf: PaneLeaf }[] {
-  return groups.flatMap((group) => (group.tree ? leaves(group.tree).map((leaf) => ({ group, leaf })) : []));
-}
-
 /**
  * The phone's one bar, in place of the Screen strip, the pane chips and each
  * pane's own header.
@@ -70,8 +62,9 @@ function flatPanes(groups: LayoutGroup[]): { group: LayoutGroup; leaf: PaneLeaf 
  * conversation, and a Screen of one pane still showed two of them. This bar
  * names what is on display (the pane, and under it the Screen it is in) and
  * leaves everything else one tap away: the title opens a sheet of every Screen
- * and its panes, a sideways swipe on it moves to the neighbouring pane, the
- * pane's tools sit at the right, and ⋯ opens the pane's own menu.
+ * and its panes, the pane's tools sit at the right, and ⋯ opens the pane's own
+ * menu. The title is words only, no icon and no position dots: the room goes
+ * to the name.
  */
 export function MobileScreenBar({
   onToolSlot,
@@ -113,8 +106,6 @@ export function MobileScreenBar({
   const group = groups.find((g) => g.id === activeGroupId);
   const panes = tree ? leaves(tree) : [];
   const leaf = panes.find((l) => l.id === focusedLeafId) ?? panes[0];
-  const flat = flatPanes(groups);
-  const at = leaf ? flat.findIndex((p) => p.leaf.id === leaf.id) : -1;
   // Only a conversation and a terminal have a menu of their own to open.
   const hasMenu = !!leaf && !leaf.artifact && (!leaf.content || leaf.content.kind === "terminal");
 
@@ -124,36 +115,6 @@ export function MobileScreenBar({
     st.focusLeaf(leafId);
   };
 
-  // A sideways swipe on the title walks the panes; a tap opens the sheet.
-  // Where the finger came down and where it was last seen: the swipe is
-  // measured to the last move, which is where the finger really lifted.
-  const swipe = useRef<{ x: number; y: number; lastX: number; lastY: number; moved: boolean } | null>(null);
-  // Set by a swipe, so the click that ends it does not also open the sheet.
-  const swiped = useRef(false);
-  const onDown = (e: ReactPointerEvent) => {
-    swipe.current = { x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false };
-    swiped.current = false;
-  };
-  const onMove = (e: ReactPointerEvent) => {
-    const s = swipe.current;
-    if (!s) return;
-    s.lastX = e.clientX;
-    s.lastY = e.clientY;
-    if (Math.abs(e.clientX - s.x) > 10) s.moved = true;
-  };
-  const onUp = () => {
-    const s = swipe.current;
-    swipe.current = null;
-    if (!s?.moved) return;
-    swiped.current = true;
-    const dx = s.lastX - s.x;
-    if (Math.abs(dx) < SWIPE_PX || Math.abs(dx) < Math.abs(s.lastY - s.y)) return;
-    const next = flat[at + (dx < 0 ? 1 : -1)];
-    if (next) show(next.group.id, next.leaf.id);
-  };
-  const onTitleClick = () => {
-    if (!swiped.current) setOpen(true);
-  };
 
   const openPaneMenu = (button: HTMLElement) => {
     const target = paneMenuTarget();
@@ -164,7 +125,6 @@ export function MobileScreenBar({
     );
   };
 
-  const Icon = leaf ? paneIcon(leaf) : MessageSquare;
   return (
     <>
       <div className="flex h-[52px] shrink-0 select-none items-center gap-0.5 border-b border-faint bg-bg px-1.5">
@@ -179,29 +139,17 @@ export function MobileScreenBar({
           aria-label={t("group.switcher")}
           aria-haspopup="dialog"
           aria-expanded={open}
-          onPointerDown={onDown}
-          onPointerMove={onMove}
-          onPointerUp={onUp}
-          onPointerCancel={() => (swipe.current = null)}
-          onClick={onTitleClick}
-          className="flex h-11 min-w-0 flex-1 touch-pan-y flex-col items-center justify-center rounded-input px-1 active:bg-surface-2"
+          onClick={() => setOpen(true)}
+          className="flex h-11 min-w-0 flex-1 flex-col items-center justify-center rounded-input px-1 active:bg-surface-2"
         >
           <span className="flex max-w-full items-center gap-1.5 text-[15px] font-semibold leading-tight text-text">
             {leaf && busy(leaf) && <span aria-hidden className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent" />}
-            <Icon size={14} strokeWidth={1.75} className="shrink-0 text-muted" />
             <span className="truncate">{leaf ? paneName(leaf) : group ? screenName(group) : ""}</span>
             <ChevronDown size={13} strokeWidth={2} className="shrink-0 text-muted" />
           </span>
           {group && leaf && (
             <span className="mt-0.5 flex max-w-full items-center gap-1.5 text-[11.5px] leading-tight text-muted">
               <span className="truncate">{screenName(group)}</span>
-              {panes.length > 1 && (
-                <span aria-hidden className="flex shrink-0 gap-[3px]">
-                  {panes.map((p) => (
-                    <i key={p.id} className={cn("block h-1 w-1 rounded-full", p.id === leaf.id ? "bg-text" : "bg-border")} />
-                  ))}
-                </span>
-              )}
             </span>
           )}
         </button>
