@@ -43,13 +43,12 @@ describe("terminal keyboard on a touch screen", () => {
 
   it("keeps it down while scrolling, and after the field loses focus", () => {
     const { container, textarea } = setup(true);
-    const now = vi.spyOn(Date, "now").mockReturnValue(0);
+    vi.spyOn(Date, "now").mockReturnValue(0);
     touch(container, "touchstart", 100, 300);
     touch(container, "touchmove", 100, 200);
     touch(container, "touchend");
     expect(textarea.inputMode).toBe("none");
 
-    now.mockReturnValue(2000);
     touch(container, "touchstart", 100, 100);
     touch(container, "touchend");
     expect(textarea.inputMode).toBe("text");
@@ -57,20 +56,35 @@ describe("terminal keyboard on a touch screen", () => {
     expect(textarea.inputMode).toBe("none");
   });
 
-  it("keeps it down for the touch that stops a coasting scroll", () => {
+  it("only stops a gliding scroll, then types on the next tap at once", () => {
     const { container, textarea } = setup(true);
     const now = vi.spyOn(Date, "now").mockReturnValue(0);
     touch(container, "touchstart", 100, 300);
     touch(container, "touchmove", 100, 150);
-    now.mockReturnValue(200);
     touch(container, "touchend");
 
-    now.mockReturnValue(600);
+    // Still gliding when the finger comes down: that touch stops it.
+    now.mockReturnValue(300);
+    container.dispatchEvent(new Event("-xterm-gesturechange"));
+    now.mockReturnValue(320);
     touch(container, "touchstart", 100, 100);
     touch(container, "touchend");
     expect(textarea.inputMode).toBe("none");
 
-    now.mockReturnValue(1500);
+    // At rest, even right after: the tap types.
+    now.mockReturnValue(500);
+    touch(container, "touchstart", 100, 100);
+    touch(container, "touchend");
+    expect(textarea.inputMode).toBe("text");
+  });
+
+  it("types on a tap right after a swipe that has already come to rest", () => {
+    const { container, textarea } = setup(true);
+    const now = vi.spyOn(Date, "now").mockReturnValue(0);
+    touch(container, "touchstart", 100, 300);
+    touch(container, "touchmove", 100, 150);
+    touch(container, "touchend");
+    now.mockReturnValue(150);
     touch(container, "touchstart", 100, 100);
     touch(container, "touchend");
     expect(textarea.inputMode).toBe("text");

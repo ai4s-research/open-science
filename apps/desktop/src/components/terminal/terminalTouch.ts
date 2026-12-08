@@ -2,9 +2,11 @@
 const TAP_SLOP_PX = 10;
 /** A press longer than this is a long-press (select, menu), not a tap. */
 const TAP_MAX_MS = 500;
-/** A swipe keeps the terminal coasting this long after the finger lifts; a
- *  touch in that time stops the scroll, it is not a tap to type. */
-const COAST_MS = 800;
+/** xterm's touch scrolling sends this event on every frame, also each frame of
+ *  the glide after the finger lifts. */
+const GESTURE_CHANGE = "-xterm-gesturechange";
+/** A glide event this recent means the terminal is still moving. */
+const GLIDING_MS = 100;
 /** The visible page this much shorter than the window means the keyboard is up. */
 const KEYBOARD_MIN_PX = 120;
 
@@ -28,8 +30,9 @@ function keyboardShown(): boolean {
  * alone was not enough: iOS can put the keyboard away and leave the field
  * focused, and then the next swipe (which the terminal turns into keys and a
  * take-over that refocuses it) brought the keyboard straight back.
- * A swipe leaves the terminal coasting, and the touch that stops it reads as a
- * tap too, so a tap within {@link COAST_MS} of a swipe's end raises nothing.
+ * A swipe leaves the terminal gliding, and the touch that stops it reads as a
+ * tap too, so a tap that lands while it is still gliding only stops it. Once it
+ * has come to rest, the next tap types at once.
  *
  * Returns the cleanup. A no-op without a coarse pointer, so a desktop with a
  * mouse is untouched.
@@ -40,16 +43,20 @@ export function installTapToType(container: HTMLElement, textarea: HTMLTextAreaE
     textarea.inputMode = "none";
   };
   quiet();
-  let start: { x: number; y: number; at: number } | null = null;
+  let start: { x: number; y: number; at: number; gliding: boolean } | null = null;
   let moved = false;
-  let swipeEnded = -Infinity;
+  let glided = -Infinity;
+  const onGlide = () => {
+    if (!start) glided = Date.now();
+  };
   const quietUnlessTyping = () => {
     if (!keyboardShown()) quiet();
   };
   const onStart = (e: TouchEvent) => {
     quietUnlessTyping();
     const t = e.touches.length === 1 ? e.touches[0] : undefined;
-    start = t ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
+    const now = Date.now();
+    start = t ? { x: t.clientX, y: t.clientY, at: now, gliding: now - glided < GLIDING_MS } : null;
     moved = false;
   };
   const onMove = (e: TouchEvent) => {
@@ -57,9 +64,7 @@ export function installTapToType(container: HTMLElement, textarea: HTMLTextAreaE
     if (start && t && Math.hypot(t.clientX - start.x, t.clientY - start.y) > TAP_SLOP_PX) moved = true;
   };
   const onEnd = () => {
-    const now = Date.now();
-    const tap = start && !moved && now - start.at <= TAP_MAX_MS && start.at - swipeEnded > COAST_MS;
-    if (start && moved) swipeEnded = now;
+    const tap = start && !moved && !start.gliding && Date.now() - start.at <= TAP_MAX_MS;
     start = null;
     if (!tap || (textarea.inputMode === "text" && document.activeElement === textarea && keyboardShown())) return;
     // Blur first: the blur handler quiets it, and a field that is already
@@ -72,6 +77,8 @@ export function installTapToType(container: HTMLElement, textarea: HTMLTextAreaE
   container.addEventListener("touchstart", onStart, opts);
   container.addEventListener("touchmove", onMove, opts);
   container.addEventListener("touchend", onEnd, opts);
+  // Captured: xterm's gesture events do not bubble.
+  container.addEventListener(GESTURE_CHANGE, onGlide, opts);
   textarea.addEventListener("blur", quiet);
   window.visualViewport?.addEventListener("resize", quietUnlessTyping);
   return () => {
@@ -79,6 +86,7 @@ export function installTapToType(container: HTMLElement, textarea: HTMLTextAreaE
     container.removeEventListener("touchstart", onStart, opts);
     container.removeEventListener("touchmove", onMove, opts);
     container.removeEventListener("touchend", onEnd, opts);
+    container.removeEventListener(GESTURE_CHANGE, onGlide, opts);
     textarea.removeEventListener("blur", quiet);
   };
 }
