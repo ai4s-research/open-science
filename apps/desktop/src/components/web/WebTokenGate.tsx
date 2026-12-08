@@ -71,100 +71,104 @@ export function WebTokenGate({ onConnect }: { onConnect: () => void }) {
   // No card: the page IS the form. Left-aligned, the app's own brand mark on
   // top, one column of type — the same quiet register as the workbench behind it.
   return (
-    <div className="flex min-h-screen w-full items-center justify-center bg-bg px-6 py-12 text-text">
-      <form
-        className="w-full max-w-[340px] pb-[8vh]"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void submit();
-        }}
-      >
-        <div className="flex items-center gap-2">
-          <img src={logo} alt="" className="h-6 w-6" />
-          {/* eslint-disable-next-line i18next/no-literal-string -- product brand name, not translated across locales (see AGENTS.md) */}
-          <span className="font-serif text-[17px] font-semibold">Open Science</span>
-        </div>
-
-        <h1 className="mt-12 text-[22px] font-semibold leading-tight">
-          {useToken ? t("remote.token") : t("remote.signIn")}
-        </h1>
-        <p className="mt-2 text-[13px] leading-relaxed text-muted">
-          {useToken ? t("remote.connectPrompt") : t("remote.signInPrompt")}
-        </p>
-
-        <div className="mt-8 space-y-4">
-          {useToken ? (
-            <div>
-              {/* The heading already names the field. */}
-              <input
-                aria-label={t("remote.token")}
-                type="password"
-                autoFocus
-                autoComplete="off"
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                onKeyDown={onEnter}
-                className={field}
-              />
-            </div>
-          ) : (
-            <>
-              <div>
-                <label htmlFor="gate-name" className={label}>
-                  {t("remote.accountName")}
-                </label>
-                <input
-                  id="gate-name"
-                  autoFocus
-                  autoComplete="username"
-                  autoCapitalize="none"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  onKeyDown={onEnter}
-                  className={field}
-                />
-              </div>
-              <div>
-                <label htmlFor="gate-password" className={label}>
-                  {t("remote.password")}
-                </label>
-                <input
-                  id="gate-password"
-                  type="password"
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  onKeyDown={onEnter}
-                  className={field}
-                />
-              </div>
-            </>
-          )}
-        </div>
-
-        {error && (
-          <p className="mt-3 text-[13px] text-error" role="alert">
-            {error}
-          </p>
-        )}
-        <button
-          type="submit"
-          disabled={busy || !ready}
-          className="mt-6 h-10 w-full rounded-input bg-text text-sm font-medium text-bg transition-opacity hover:opacity-90 disabled:opacity-30"
-        >
-          {useToken ? t("remote.connect") : t("remote.signIn")}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setUseToken((v) => !v);
-            setError("");
+    // Pinned to the visible part of the page (see lib/visibleViewport) and
+    // scrollable, so a phone keyboard pushes the fields up rather than covering them.
+    <div className="app-viewport overflow-y-auto bg-bg text-text">
+      <div className="flex min-h-full w-full items-center justify-center px-6 py-12">
+        <form
+          className="w-full max-w-[340px] pb-[8vh]"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
           }}
-          className="mt-5 text-[13px] text-muted underline-offset-4 hover:text-text hover:underline"
         >
-          {useToken ? t("remote.useAccount") : t("remote.useToken")}
-        </button>
-      </form>
+          <div className="flex items-center gap-2">
+            <img src={logo} alt="" className="h-6 w-6" />
+            {/* eslint-disable-next-line i18next/no-literal-string -- product brand name, not translated across locales (see AGENTS.md) */}
+            <span className="font-serif text-[17px] font-semibold">Open Science</span>
+          </div>
+
+          <h1 className="mt-12 text-[22px] font-semibold leading-tight">
+            {useToken ? t("remote.token") : t("remote.signIn")}
+          </h1>
+          <p className="mt-2 text-[13px] leading-relaxed text-muted">
+            {useToken ? t("remote.connectPrompt") : t("remote.signInPrompt")}
+          </p>
+
+          <div className="mt-8 space-y-4">
+            {useToken ? (
+              <div>
+                {/* The heading already names the field. */}
+                <input
+                  aria-label={t("remote.token")}
+                  type="password"
+                  autoFocus
+                  autoComplete="off"
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                  onKeyDown={onEnter}
+                  className={field}
+                />
+              </div>
+            ) : (
+              <>
+                <div>
+                  <label htmlFor="gate-name" className={label}>
+                    {t("remote.accountName")}
+                  </label>
+                  <input
+                    id="gate-name"
+                    autoFocus
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    onKeyDown={onEnter}
+                    className={field}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="gate-password" className={label}>
+                    {t("remote.password")}
+                  </label>
+                  <input
+                    id="gate-password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    onKeyDown={onEnter}
+                    className={field}
+                  />
+                </div>
+              </>
+            )}
+          </div>
+
+          {error && (
+            <p className="mt-3 text-[13px] text-error" role="alert">
+              {error}
+            </p>
+          )}
+          <button
+            type="submit"
+            disabled={busy || !ready}
+            className="mt-6 h-10 w-full rounded-input bg-text text-sm font-medium text-bg transition-opacity hover:opacity-90 disabled:opacity-30"
+          >
+            {useToken ? t("remote.connect") : t("remote.signIn")}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setUseToken((v) => !v);
+              setError("");
+            }}
+            className="mt-5 text-[13px] text-muted underline-offset-4 hover:text-text hover:underline"
+          >
+            {useToken ? t("remote.useAccount") : t("remote.useToken")}
+          </button>
+        </form>
+      </div>
     </div>
   );
 }

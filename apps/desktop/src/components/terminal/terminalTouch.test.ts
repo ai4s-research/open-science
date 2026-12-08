@@ -20,6 +20,7 @@ function setup(coarse: boolean) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   document.body.innerHTML = "";
 });
 
@@ -42,16 +43,37 @@ describe("terminal keyboard on a touch screen", () => {
 
   it("keeps it down while scrolling, and after the field loses focus", () => {
     const { container, textarea } = setup(true);
+    const now = vi.spyOn(Date, "now").mockReturnValue(0);
     touch(container, "touchstart", 100, 300);
     touch(container, "touchmove", 100, 200);
     touch(container, "touchend");
     expect(textarea.inputMode).toBe("none");
 
+    now.mockReturnValue(2000);
     touch(container, "touchstart", 100, 100);
     touch(container, "touchend");
     expect(textarea.inputMode).toBe("text");
     textarea.blur();
     expect(textarea.inputMode).toBe("none");
+  });
+
+  it("keeps it down for the touch that stops a coasting scroll", () => {
+    const { container, textarea } = setup(true);
+    const now = vi.spyOn(Date, "now").mockReturnValue(0);
+    touch(container, "touchstart", 100, 300);
+    touch(container, "touchmove", 100, 150);
+    now.mockReturnValue(200);
+    touch(container, "touchend");
+
+    now.mockReturnValue(600);
+    touch(container, "touchstart", 100, 100);
+    touch(container, "touchend");
+    expect(textarea.inputMode).toBe("none");
+
+    now.mockReturnValue(1500);
+    touch(container, "touchstart", 100, 100);
+    touch(container, "touchend");
+    expect(textarea.inputMode).toBe("text");
   });
 
   it("does not count a long press or a two-finger touch as a tap", () => {

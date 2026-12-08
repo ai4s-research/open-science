@@ -2,6 +2,9 @@
 const TAP_SLOP_PX = 10;
 /** A press longer than this is a long-press (select, menu), not a tap. */
 const TAP_MAX_MS = 500;
+/** A swipe keeps the terminal coasting this long after the finger lifts; a
+ *  touch in that time stops the scroll, it is not a tap to type. */
+const COAST_MS = 800;
 /** The visible page this much shorter than the window means the keyboard is up. */
 const KEYBOARD_MIN_PX = 120;
 
@@ -21,6 +24,8 @@ function keyboardShown(): boolean {
  * tap — one finger, under 10 px of drift, under half a second — switches it to
  * text and refocuses inside that gesture, which is what opens the keyboard.
  * Losing focus (the keyboard dismissed by tapping elsewhere) makes it quiet again.
+ * A swipe leaves the terminal coasting, and the touch that stops it reads as a
+ * tap too, so a tap within {@link COAST_MS} of a swipe's end raises nothing.
  *
  * Returns the cleanup. A no-op without a coarse pointer, so a desktop with a
  * mouse is untouched.
@@ -33,6 +38,7 @@ export function installTapToType(container: HTMLElement, textarea: HTMLTextAreaE
   quiet();
   let start: { x: number; y: number; at: number } | null = null;
   let moved = false;
+  let swipeEnded = -Infinity;
   const onStart = (e: TouchEvent) => {
     const t = e.touches.length === 1 ? e.touches[0] : undefined;
     start = t ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
@@ -43,7 +49,9 @@ export function installTapToType(container: HTMLElement, textarea: HTMLTextAreaE
     if (start && t && Math.hypot(t.clientX - start.x, t.clientY - start.y) > TAP_SLOP_PX) moved = true;
   };
   const onEnd = () => {
-    const tap = start && !moved && Date.now() - start.at <= TAP_MAX_MS;
+    const now = Date.now();
+    const tap = start && !moved && now - start.at <= TAP_MAX_MS && start.at - swipeEnded > COAST_MS;
+    if (start && moved) swipeEnded = now;
     start = null;
     if (!tap || (textarea.inputMode === "text" && document.activeElement === textarea && keyboardShown())) return;
     // Blur first: the blur handler quiets it, and a field that is already
