@@ -76,6 +76,36 @@ describe("terminal keyboard on a touch screen", () => {
     expect(textarea.inputMode).toBe("text");
   });
 
+  it("goes quiet when the keyboard is put away with the field still focused", () => {
+    const vv = Object.assign(new EventTarget(), { height: 400 });
+    vi.stubGlobal("visualViewport", vv);
+    vi.stubGlobal("innerHeight", 800);
+    const { container, textarea } = setup(true);
+    vi.spyOn(Date, "now").mockReturnValue(0);
+    touch(container, "touchstart", 100, 100);
+    touch(container, "touchend");
+    expect(textarea.inputMode).toBe("text");
+
+    // Keyboard up: a swipe to read leaves it be.
+    touch(container, "touchstart", 100, 300);
+    expect(textarea.inputMode).toBe("text");
+
+    // Put away, focus kept: no keyboard comes back for anything but a tap.
+    vv.height = 800;
+    vv.dispatchEvent(new Event("resize"));
+    expect(document.activeElement).toBe(textarea);
+    expect(textarea.inputMode).toBe("none");
+  });
+
+  it("goes quiet at the start of a swipe when the keyboard is not up", () => {
+    const { container, textarea } = setup(true);
+    textarea.focus();
+    textarea.inputMode = "text";
+    touch(container, "touchstart", 100, 300);
+    touch(container, "touchmove", 100, 200);
+    expect(textarea.inputMode).toBe("none");
+  });
+
   it("does not count a long press or a two-finger touch as a tap", () => {
     const { container, textarea } = setup(true);
     const now = vi.spyOn(Date, "now").mockReturnValue(0);

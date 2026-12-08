@@ -23,7 +23,11 @@ function keyboardShown(): boolean {
  * as usual but asks for no keyboard (`inputmode="none"`) until a deliberate
  * tap — one finger, under 10 px of drift, under half a second — switches it to
  * text and refocuses inside that gesture, which is what opens the keyboard.
- * Losing focus (the keyboard dismissed by tapping elsewhere) makes it quiet again.
+ * It goes quiet again whenever the keyboard is not on screen: on losing focus,
+ * when the keyboard is put away, and at the start of every touch. Losing focus
+ * alone was not enough: iOS can put the keyboard away and leave the field
+ * focused, and then the next swipe (which the terminal turns into keys and a
+ * take-over that refocuses it) brought the keyboard straight back.
  * A swipe leaves the terminal coasting, and the touch that stops it reads as a
  * tap too, so a tap within {@link COAST_MS} of a swipe's end raises nothing.
  *
@@ -39,7 +43,11 @@ export function installTapToType(container: HTMLElement, textarea: HTMLTextAreaE
   let start: { x: number; y: number; at: number } | null = null;
   let moved = false;
   let swipeEnded = -Infinity;
+  const quietUnlessTyping = () => {
+    if (!keyboardShown()) quiet();
+  };
   const onStart = (e: TouchEvent) => {
+    quietUnlessTyping();
     const t = e.touches.length === 1 ? e.touches[0] : undefined;
     start = t ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
     moved = false;
@@ -65,7 +73,9 @@ export function installTapToType(container: HTMLElement, textarea: HTMLTextAreaE
   container.addEventListener("touchmove", onMove, opts);
   container.addEventListener("touchend", onEnd, opts);
   textarea.addEventListener("blur", quiet);
+  window.visualViewport?.addEventListener("resize", quietUnlessTyping);
   return () => {
+    window.visualViewport?.removeEventListener("resize", quietUnlessTyping);
     container.removeEventListener("touchstart", onStart, opts);
     container.removeEventListener("touchmove", onMove, opts);
     container.removeEventListener("touchend", onEnd, opts);
