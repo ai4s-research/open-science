@@ -1,5 +1,7 @@
 # Progress
 
+2026-12-07 21:40 · On an iPhone the web client no longer zooms onto a focused field (inputs and the terminal's textarea are under 16 px; the viewport now sets maximum-scale=1 on iOS), the sign-in page and the focused field stay above the keyboard, and the terminal raises its keyboard only on a tap: it asks for none whenever none is on screen, and a touch that lands while a scroll is still gliding only stops it. Tested by the user from a package.
+
 2026-12-07 10:00 · The Claude Code and Codex account chosen in Settings reaches terminals the way Orca does it: claude re-reads the choice on every launch and new shells start as the chosen account; switching Claude restarts idle sessions and holds busy ones (setting: ask, restart, keep); Codex asks per pane; an old terminal whose Claude is on another account shows a banner whose Restart terminal reopens a shell in the same folder and resumes claude, codex, pi or agy. Tested by the user from a package.
 
 2026-12-06 10:00 · A web link in a previewed HTML page opens in the default browser (the sandboxed frame blocked it; the preview server now adds a script that hands it to the app, honoured only while the page has focus); a Screen of files closes without asking (only sessions, terminals and unsent text ask); an example session hides on the click while deleting a session still asks. Tested by the user from a package.
