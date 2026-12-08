@@ -36,7 +36,7 @@
     "splitDownShort": "아래로 분할",
     "defaultProject": "기본",
     "projectMenu": "프로젝트 전환",
-    "panes": "이 화면의 창"
+    "switcher": "화면 전환"
   },
   "composer": {
     "placeholder": {

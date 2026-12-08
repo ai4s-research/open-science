@@ -36,7 +36,7 @@
     "splitDownShort": "向下分屏",
     "defaultProject": "默认",
     "projectMenu": "切换项目",
-    "panes": "此屏幕中的面板"
+    "switcher": "切换屏幕"
   },
   "composer": {
     "placeholder": {

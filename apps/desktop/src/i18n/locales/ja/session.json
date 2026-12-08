@@ -36,7 +36,7 @@
     "splitDownShort": "下に分割",
     "defaultProject": "デフォルト",
     "projectMenu": "プロジェクトを切り替え",
-    "panes": "このスクリーンのペイン"
+    "switcher": "画面を切り替え"
   },
   "composer": {
     "placeholder": {

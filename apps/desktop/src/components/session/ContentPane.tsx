@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
+import { createPortal } from "react-dom";
+import { MobileToolSlot } from "./mobileChrome";
 import { useTranslation } from "react-i18next";
 import { MessagesSquare, Terminal as TerminalIcon, X } from "lucide-react";
 import { terminalName, useLayoutStore, type PaneContent, type TerminalAgent } from "@/lib/layout";
@@ -53,6 +55,8 @@ export function ContentPane({
   const aimDraft = useRuntimeStore((s) => s.aimDraft);
   const [renaming, setRenaming] = useState(false);
   const isMobile = useIsMobile();
+  // Phone: the one bar at the top takes the header's place (see MobileScreenBar).
+  const toolSlot = useContext(MobileToolSlot);
 
   /** Split into a CONVERSATION, aimed at the folder the pane works in — the
    *  same path the session header's split button takes, so a session opened
@@ -99,7 +103,8 @@ export function ContentPane({
               and no rule under it: the terminal's surface starts right below. */}
           <header
             className={cn(
-              "flex h-8 shrink-0 select-none items-center gap-1.5 px-2.5",
+              "h-8 shrink-0 select-none items-center gap-1.5 px-2.5",
+              toolSlot ? "hidden" : "flex",
               // A phone has no pointer to wait for.
               solo && !isMobile && HOVER_REVEAL,
             )}
@@ -149,7 +154,7 @@ export function ContentPane({
                 <MessagesSquare size={13} strokeWidth={1.5} />
               </button>
             )}
-            <TerminalSenders leafId={leafId} />
+            {toolSlot ? createPortal(<TerminalSenders leafId={leafId} />, toolSlot) : <TerminalSenders leafId={leafId} />}
             <button
               onClick={onClose}
               className="rounded-md p-1 text-muted transition-colors hover:bg-border hover:text-error"

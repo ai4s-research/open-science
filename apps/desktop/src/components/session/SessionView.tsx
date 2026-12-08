@@ -1,4 +1,6 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { MobileToolSlot, PANE_MENU_ATTR } from "./mobileChrome";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
@@ -322,6 +324,9 @@ export function SessionView({
   const pinEphemeral = useLayoutStore((s) => s.pinEphemeral);
   const navigate = useNavigate();
   const isMobile = useIsMobile();
+  // Phone: the one bar at the top takes this header's place (see MobileScreenBar).
+  const toolSlot = useContext(MobileToolSlot);
+  const toBar = (node: ReactNode) => (toolSlot ? createPortal(node, toolSlot) : node);
   // Split buttons/drag only make sense where tiling works (not on a phone).
   const canSplit = !isMobile;
 
@@ -785,7 +790,7 @@ export function SessionView({
 
   return (
     <ContextMenu items={paneMenu} label={t("live.header.paneMenu")}>
-    <div className="flex h-full min-w-0">
+    <div {...{ [PANE_MENU_ATTR]: "" }} className="flex h-full min-w-0">
       {/* `relative` anchors the floating composer (absolute, below). */}
       <div className="relative flex h-full min-w-0 flex-1 flex-col">
         <div
@@ -798,7 +803,7 @@ export function SessionView({
             // A panel filling a tiled pane covers this row too: its own header
             // takes the place, and its × brings the conversation back. Hidden,
             // not unmounted — the width observer stays on this element.
-            inspectorFillsPane ? "hidden" : "flex",
+            inspectorFillsPane || toolSlot ? "hidden" : "flex",
             // `group/header`: the controls on the right show on hover (below).
             "group/header shrink-0 select-none items-center",
             // Solo keeps the roomier horizontal rhythm; the HEIGHT is the same
@@ -868,7 +873,7 @@ export function SessionView({
           {/* The pane's tools stay out of sight until the header is hovered or
               focused — or while one of their menus is open, so it does not fade
               from under the pointer. Touch screens cannot hover: always shown. */}
-          <div
+          {toBar(<div
             className={cn(
               "flex shrink-0 items-center gap-[inherit] opacity-0 transition-opacity duration-150",
               "focus-within:opacity-100 group-hover/header:opacity-100",
@@ -1008,19 +1013,22 @@ export function SessionView({
             activePath={activeArtifact?.path ?? null}
             visible={visible}
           />
-          </div>
+          </div>)}
           {/* Trouble is never hidden: it shows whether or not the header is
               hovered. Ready and starting say nothing here (see `trouble`). */}
-          {trouble && <ConnBadge status={displayStatus} />}
-          {trouble && (
-            <button
-              onClick={connect}
-              className="flex items-center gap-1.5 rounded-input bg-accent px-2.5 py-0.5 text-xs font-medium text-accent-fg hover:opacity-90"
-            >
-              <PlugZap size={13} />
-              {t("live.connect")}
-            </button>
-          )}
+          {trouble &&
+            toBar(
+              <>
+                <ConnBadge status={displayStatus} />
+                <button
+                  onClick={connect}
+                  className="flex items-center gap-1.5 rounded-input bg-accent px-2.5 py-0.5 text-xs font-medium text-accent-fg hover:opacity-90"
+                >
+                  <PlugZap size={13} />
+                  {t("live.connect")}
+                </button>
+              </>,
+            )}
         </div>
 
         {inspectorFillsPane ? (

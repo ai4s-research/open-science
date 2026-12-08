@@ -36,7 +36,7 @@
     "splitDownShort": "Split down",
     "defaultProject": "Default",
     "projectMenu": "Switch project",
-    "panes": "Panes in this Screen"
+    "switcher": "Switch screen"
   },
   "composer": {
     "placeholder": {

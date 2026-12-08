@@ -48,6 +48,7 @@ import { createImeGate, createKeyTranslator, createPunctuationPassThrough } from
 import { REPAINT_START, readRepaint, spliceRepaint, type Repaint } from "./terminalResize";
 import { readCopiedFiles } from "./terminalPaste";
 import { installTapToType } from "./terminalTouch";
+import { PANE_MENU_ATTR } from "@/components/session/mobileChrome";
 
 /**
  * A real shell in a pane.
@@ -792,7 +793,7 @@ export function TerminalPane({
     <ContextMenu items={menuItems} label={t("terminal.menu.label")}>
       {/* `relative`: the search bar floats over the terminal rather than
           pushing it, so the line being read does not move as you type. */}
-      <div className="relative flex h-full w-full flex-col">
+      <div {...{ [PANE_MENU_ATTR]: "" }} className="relative flex h-full w-full flex-col">
         {/* In the layout, not over the terminal: the terminal fits below it,
             as Orca's pane-top banner reserves its height. */}
         {predates && offChosen && !oldShellSeen && (

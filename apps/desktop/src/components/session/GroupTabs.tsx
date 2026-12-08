@@ -202,9 +202,9 @@ export function useActiveProjectPath(): string | undefined {
  * only, so it has to say which project that is — and switching here is the
  * same as picking the project in the sidebar or with ⌘J.
  */
-function ProjectSwitcher() {
+export function ProjectSwitcher({ labeled = false }: { labeled?: boolean }) {
   const { t } = useTranslation("session");
-  const compact = useIsMobile();
+  const compact = useIsMobile() && !labeled;
   const projectId = useLayoutStore(selectActiveProjectId);
   const setActiveProject = useLayoutStore((s) => s.setActiveProject);
   const projects = useRuntimeStore((s) => s.projects);
@@ -262,9 +262,9 @@ function ProjectSwitcher() {
  * Absent everywhere else — the window has only its own, and an account only
  * ever has its own.
  */
-function LayoutSourceSwitcher() {
+export function LayoutSourceSwitcher({ labeled = false }: { labeled?: boolean }) {
   const { t } = useTranslation("session");
-  const compact = useIsMobile();
+  const compact = useIsMobile() && !labeled;
   const webUser = useRuntimeStore((s) => s.webUser);
   const [source, setSource] = useState<LayoutSource>(layoutSource);
   const [busy, setBusy] = useState(false);
@@ -340,7 +340,7 @@ function LayoutSourceSwitcher() {
  * The tentative preview a sidebar click just opened (`ephemeralGroupId`) is
  * untouched by definition (any real interaction pins it, #3).
  */
-function closeNeedsConfirm(group: LayoutGroup, ephemeralGroupId: string | null): boolean {
+export function closeNeedsConfirm(group: LayoutGroup, ephemeralGroupId: string | null): boolean {
   if (!group.tree || group.id === ephemeralGroupId) return false;
   return leaves(group.tree).some((leaf) =>
     leaf.content

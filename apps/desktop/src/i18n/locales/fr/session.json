@@ -36,7 +36,7 @@
     "splitDownShort": "Diviser en bas",
     "defaultProject": "Par défaut",
     "projectMenu": "Changer de projet",
-    "panes": "Volets de cet écran"
+    "switcher": "Changer d'écran"
   },
   "composer": {
     "placeholder": {
