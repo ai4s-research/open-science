@@ -1,1 +1,7 @@
-{}
+{
+  "crash": {
+    "title": "Etwas ist schiefgelaufen",
+    "body": "Das Fenster ist auf einen unerwarteten Fehler gestoßen. Ein Neuladen bringt es meist zurück; deine Unterhaltungen sind gespeichert.",
+    "reload": "Neu laden"
+  }
+}

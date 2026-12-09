@@ -1,1 +1,7 @@
-{}
+{
+  "crash": {
+    "title": "Algo salió mal",
+    "body": "La ventana encontró un error inesperado. Recargar suele resolverlo; tus conversaciones están guardadas.",
+    "reload": "Recargar"
+  }
+}

@@ -1,1 +1,7 @@
-{}
+{
+  "crash": {
+    "title": "Un problème est survenu",
+    "body": "La fenêtre a rencontré une erreur inattendue. Recharger suffit généralement ; vos conversations sont enregistrées.",
+    "reload": "Recharger"
+  }
+}
