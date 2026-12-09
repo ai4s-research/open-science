@@ -99,6 +99,23 @@ describe("connectorConfig", () => {
     expect(cfg).toEqual({ type: "remote", url: "https://elicit.com/api/mcp", enabled: true });
   });
 
+  it("registers Floo as a remote, OAuth-authenticated connector", () => {
+    const c = byId("floo");
+    if (c.type !== "remote") throw new Error("floo should be a remote connector");
+    expect(c.url).toBe("https://api.getfloo.com/mcp");
+    const cfg = connectorConfig(c);
+    expect(cfg).toEqual({ type: "remote", url: "https://api.getfloo.com/mcp", enabled: true });
+  });
+
+  it("keeps remote connectors at the end of the list (open source first)", () => {
+    const firstRemote = SCIENCE_CONNECTORS.findIndex((c) => c.type === "remote");
+    expect(firstRemote).toBeGreaterThan(-1);
+    for (const c of SCIENCE_CONNECTORS.slice(firstRemote)) {
+      expect(c.type).toBe("remote");
+    }
+    expect(SCIENCE_CONNECTORS[SCIENCE_CONNECTORS.length - 1].id).toBe("floo");
+  });
+
   it("ships at least two non-bio disciplines (P1-2 breadth)", () => {
     const disciplines = new Set(SCIENCE_CONNECTORS.map((c) => c.discipline));
     expect(disciplines.has("materials")).toBe(true);

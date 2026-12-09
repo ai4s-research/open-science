@@ -26,6 +26,10 @@ managed Python — your system is untouched) and registers it. Today:
   ([mcp-weather-server](https://github.com/isdaniel/mcp_weather_server); no key).
 - **USGS water data** (earth) — streamflow, flood stages, peak events, sites
   ([usgs-mcp](https://github.com/mansurjisan/ocean-mcp); no key).
+- **Floo** (computing, remote) — build and run production web apps with the
+  agent: hosting, Postgres, auth, scheduled jobs and storage, managed through
+  MCP ([getfloo.com](https://getfloo.com/docs/guides/mcp); nothing installed
+  locally — sign in with your Floo account, or use a Floo API key, `FLOO_KEY`).
 
 Literature and database results carry real identifiers (DOI / PMID / arXiv id),
 so the `traceability-review` skill can audit them afterward.

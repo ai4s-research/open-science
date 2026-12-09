@@ -155,6 +155,17 @@ export const SCIENCE_CONNECTORS: ScienceConnector[] = [
     auth: "oauth",
     source: "elicit.com (official, docs.elicit.com)",
   },
+  {
+    type: "remote",
+    id: "floo",
+    label: "Floo",
+    discipline: "computing",
+    description:
+      "Build and run production web apps with your agent: hosting, Postgres, auth, scheduled jobs and storage, managed through MCP — sign in with your Floo account (a Floo API key, FLOO_KEY, also works)",
+    url: "https://api.getfloo.com/mcp",
+    auth: "oauth",
+    source: "getfloo.com (official, getfloo.com/docs/guides/mcp)",
+  },
 ];
 
 /** Resolve a console script that sits next to the managed python interpreter
