@@ -213,6 +213,7 @@
     "namePlaceholder": "名称 — 例如 jupyter、playwright",
     "commandPlaceholder": "命令 — 例如 npx -y @playwright/mcp",
     "urlPlaceholder": "URL — 例如 https://example.com/mcp",
+    "invalidConfig": "无效",
     "addServer": "添加服务器"
   },
   "browser": {

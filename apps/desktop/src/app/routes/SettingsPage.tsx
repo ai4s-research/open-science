@@ -113,6 +113,16 @@ const THEME_CUBES: readonly { mode: Theme; Icon: typeof IconLightOutlineMedium }
   { mode: "system", Icon: IconFollowsystemOutlineMedium },
 ];
 
+/** The right-hand text of an MCP row: the command a local server runs, the URL
+ *  a remote one connects to, or — for an entry the app could not read (#188) —
+ *  what the config file actually holds, so it can be corrected there. */
+function mcpTarget(server: McpServer): string {
+  const config = server.config;
+  if (config?.type === "local") return config.command.join(" ");
+  if (config?.type === "remote") return config.url;
+  return server.invalid ?? "";
+}
+
 /**
  * Settings. ONE configuration surface: everything talks to the bundled
  * OpenCode's own config/auth API — no separate "model key" concept.
@@ -1702,14 +1712,10 @@ function SettingsPageContent() {
                   />
                   <span className="font-medium text-text">{s.name}</span>
                   <span className="text-xs text-muted">
-                    {s.config?.type ?? "?"} · {s.status}
+                    {s.config?.type ?? (s.invalid !== undefined ? t("mcp.invalidConfig") : "?")} · {s.status}
                   </span>
                   <span className="max-w-[260px] flex-1 truncate text-right font-mono text-[11px] text-muted/70">
-                    {s.config?.type === "local"
-                      ? s.config.command.join(" ")
-                      : s.config?.type === "remote"
-                        ? s.config.url
-                        : ""}
+                    {mcpTarget(s)}
                   </span>
                   <button
                     className="shrink-0 text-xs text-muted transition-colors hover:text-error"

@@ -61,6 +61,17 @@ describe("OpenCode connectors → ACP mcpServers", () => {
     expect(toAcpMcpServers(undefined)).toEqual([]);
   });
 
+  it("drops a local entry whose command is one string, instead of splitting its characters", () => {
+    // The config file is hand-editable, and other MCP clients write `command`
+    // as a string (#188). Destructuring it would hand the agent "n" as the
+    // executable and "p", "x", … as arguments.
+    expect(
+      toAcpMcpServers({
+        stringy: { type: "local", command: "npx -y @playwright/mcp" } as unknown as McpConfig,
+      }),
+    ).toEqual([]);
+  });
+
   it("maps a remote connector onto the HTTP transport with its headers", () => {
     expect(
       toAcpMcpServers({

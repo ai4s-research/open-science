@@ -213,6 +213,7 @@
     "namePlaceholder": "이름 — 예: jupyter, playwright",
     "commandPlaceholder": "명령 — 예: npx -y @playwright/mcp",
     "urlPlaceholder": "URL — 예: https://example.com/mcp",
+    "invalidConfig": "유효하지 않음",
     "addServer": "서버 추가"
   },
   "browser": {

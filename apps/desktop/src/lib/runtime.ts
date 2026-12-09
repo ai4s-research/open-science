@@ -1101,6 +1101,11 @@ async function shareMcpServers(runtime: AcpRuntime, baseUrl: string, password: s
       requestTimeoutMs: 4000,
     });
     const servers = await config.listMcpServers();
+    // A connector the config file holds in another client's shape has no
+    // `config` (#188): it reaches neither ACP nor OpenCode, and this line is the
+    // only trace the user can find once the settings row is out of sight.
+    const unreadable = servers.filter((s) => s.invalid !== undefined).map((s) => s.name);
+    if (unreadable.length > 0) void logDebug(`acp mcp skipped unreadable: ${unreadable.join(", ")}`);
     const acp = toAcpMcpServers(
       Object.fromEntries(
         servers.filter((s) => s.config).map((s) => [s.name, s.config!]),
