@@ -7,9 +7,9 @@ authors:
 repository-code: "https://github.com/ai4s-research/open-science"
 url: "https://openedscience.com"
 license: MIT
-version: 0.7.3
+version: 0.7.4
 doi: 10.5281/zenodo.24286110
-date-released: 2026-11-16
+date-released: 2026-12-09
 keywords:
   - AI for science
   - research workbench
