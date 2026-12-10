@@ -35,6 +35,7 @@ Formerly Open Science. Una alternativa desktop open source a Claude Science y wo
 
 ## Novedades
 
+- **2026-12-09** — 🖥️ **Terminales con tus cuentas y un cliente web cómodo en el móvil.** Claude Code en una terminal usa la cuenta elegida en Ajustes y un aviso reinicia las terminales antiguas con un clic; las terminales conservan su pantalla y ya no se congelan al pegar o con una consulta de modo; en el móvil la página mantiene el zoom, los campos quedan sobre el teclado y la terminal se desplaza con suavidad. *(v0.7.4)*
 - **2026-11-16** — 🛟 **Turnos más firmes en máquinas y redes lentas.** Un runtime ocupado conserva sus turnos en curso en vez de reiniciarse bajo ellos; un turno cuyo runtime cayó deja de girar; un envío con fotos tiene tiempo para llegar y sale una sola vez; un mensaje fallido se puede reintentar o editar; el plan de código de Kimi va directo; el control del navegador vuelve a funcionar. Además, arreglos para terminales, historial de archivos y Windows. *(v0.7.3)*
 - **2026-11-07** — 🧠 **OpenCode 2 y más visibilidad de cada agente.** El runtime incluido pasa a OpenCode 2, con una copia previa del historial de OpenCode 1; el razonamiento del modelo aparece en la conversación; los agentes ACP traen sus propios comandos de barra, uso de contexto y lista de tareas; DeepSeek Harness entra en el catálogo. Además, texto CJK nítido en los terminales y una ventana que conserva su tamaño. *(v0.7.2)*
 - **2026-10-29** — 🖥️ **Terminales que permanecen y agentes lado a lado.** Los terminales ahora se ejecutan fuera de la app y sobreviven a actualizaciones, reinicios y bloqueos; Claude Code, Codex y pi funcionan como conversaciones junto a OpenCode, y una sesión pasa entre terminal y conversación con un clic. Además, varias cuentas por agente, variantes de tema, modelos nuevos en redes lentas y puntuación china que entra a la primera. *(v0.7.1)*
@@ -389,7 +390,7 @@ Si usas Open Science Desktop en tu investigación, cítalo así:
   title   = {Open Science Desktop: a local-first, model-agnostic AI research workbench},
   year    = {2026},
   version = {0.7.4},
-  doi     = {10.5281/zenodo.24286110},
+  doi     = {10.5281/zenodo.25039375},
   url     = {https://github.com/ai4s-research/open-science},
   license = {MIT}
 }

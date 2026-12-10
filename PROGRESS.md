@@ -1,5 +1,7 @@
 # Progress
 
+2026-12-10 00:10 · v0.7.4 released: 17 assets, same set as 0.7.3, both DMGs notarized; the tag build's Windows job failed because Git Bash on the runner has no unzip and its GNU tar reads no zip, so fetch-opencode.sh and fetch-uv.sh now use Windows' own tar.exe (c799462) and the Windows installers came from a master build of the same version; Zenodo DOI 10.5281/zenodo.25039375 synced to CITATION.cff and seven READMEs with a News entry.
+
 2026-12-07 21:40 · On an iPhone the web client no longer zooms onto a focused field (inputs and the terminal's textarea are under 16 px; the viewport now sets maximum-scale=1 on iOS), the sign-in page and the focused field stay above the keyboard, and the terminal raises its keyboard only on a tap: it asks for none whenever none is on screen, and a touch that lands while a scroll is still gliding only stops it. Tested by the user from a package.
 
 2026-12-07 10:00 · The Claude Code and Codex account chosen in Settings reaches terminals the way Orca does it: claude re-reads the choice on every launch and new shells start as the chosen account; switching Claude restarts idle sessions and holds busy ones (setting: ask, restart, keep); Codex asks per pane; an old terminal whose Claude is on another account shows a banner whose Restart terminal reopens a shell in the same folder and resumes claude, codex, pi or agy. Tested by the user from a package.
