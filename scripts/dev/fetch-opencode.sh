@@ -34,6 +34,9 @@ case "$ASSET" in
   *)
     if command -v unzip >/dev/null 2>&1; then
       unzip -oq "$TMP/$ASSET" -d "$TMP"
+    elif command -v cygpath >/dev/null 2>&1; then
+      # Git Bash on Windows: its tar is GNU tar, which reads no zip. Windows' own tar is bsdtar.
+      "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$(cygpath -m "$TMP/$ASSET")" -C "$(cygpath -m "$TMP")"
     else
       tar -xf "$TMP/$ASSET" -C "$TMP"   # bsdtar (macOS/Windows) extracts zip
     fi

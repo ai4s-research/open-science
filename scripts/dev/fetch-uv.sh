@@ -24,7 +24,14 @@ echo "Downloading $URL"
 curl -fsSL "$URL" -o "$TMP/$ASSET"
 case "$ASSET" in
   *.tar.gz) tar -xzf "$TMP/$ASSET" -C "$TMP" ;;
-  *.zip) unzip -oq "$TMP/$ASSET" -d "$TMP" ;;
+  *.zip)
+    if command -v unzip >/dev/null 2>&1; then
+      unzip -oq "$TMP/$ASSET" -d "$TMP"
+    else
+      # Git Bash on Windows: its tar is GNU tar, which reads no zip. Windows' own tar is bsdtar.
+      "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$(cygpath -m "$TMP/$ASSET")" -C "$(cygpath -m "$TMP")"
+    fi
+    ;;
 esac
 
 if [ -f "$TMP/uv.exe" ] || find "$TMP" -name uv.exe | grep -q .; then
