@@ -10,11 +10,15 @@ import { ProjectsPage } from "./routes/ProjectsPage";
 import { HistoryPage } from "./routes/HistoryPage";
 import { SettingsPage } from "./routes/SettingsPage";
 import { NotFound } from "./routes/NotFound";
+import { RouteCrash } from "./ErrorBoundary";
 
 export const routes: RouteObject[] = [
   {
     path: "/",
     element: <AppShell />,
+    // A page that throws renders the app's crash screen, not React Router's
+    // default page with the exception's stack trace (#189).
+    errorElement: <RouteCrash />,
     children: [
       { index: true, element: <Navigate to="/live" replace /> },
       { path: "live", element: <LiveSessionPage /> },

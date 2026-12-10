@@ -1,1 +1,7 @@
-{}
+{
+  "crash": {
+    "title": "Something went wrong",
+    "body": "The window hit an unexpected error. Reloading usually brings it back; your conversations are saved.",
+    "reload": "Reload"
+  }
+}

@@ -7,6 +7,7 @@ import { LocaleProvider } from "./app/providers/LocaleProvider";
 import { ThemeProvider } from "./app/providers/ThemeProvider";
 import { ZoomProvider } from "./app/providers/ZoomProvider";
 import { router } from "./app/router";
+import { AppErrorBoundary } from "./app/ErrorBoundary";
 import { logDebug } from "./lib/tauri";
 import { consumeUrlToken, installGatewayAuthGuard, isGatewayWeb } from "./lib/webMode";
 import { installVisibleViewport } from "./lib/visibleViewport";
@@ -27,12 +28,14 @@ window.addEventListener("unhandledrejection", (e) => void logDebug(`unhandled re
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <LocaleProvider>
-      <ThemeProvider>
-        <ZoomProvider>
-          <RouterProvider router={router} />
-        </ZoomProvider>
-      </ThemeProvider>
-    </LocaleProvider>
+    <AppErrorBoundary>
+      <LocaleProvider>
+        <ThemeProvider>
+          <ZoomProvider>
+            <RouterProvider router={router} />
+          </ZoomProvider>
+        </ThemeProvider>
+      </LocaleProvider>
+    </AppErrorBoundary>
   </React.StrictMode>,
 );
