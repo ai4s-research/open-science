@@ -55,7 +55,12 @@ export function toAcpMcpServers(mcp: Record<string, McpConfig> | undefined): Acp
   for (const [name, config] of Object.entries(mcp ?? {})) {
     if (!config || config.enabled === false) continue;
     if (config.type === "local") {
-      const [command, ...args] = config.command ?? [];
+      // `command` is one string in the shape other MCP clients use, and the
+      // config file is hand-editable: destructuring a string would hand the
+      // agent its first CHARACTER as the executable and the rest as arguments.
+      // Such an entry is not runnable here — send nothing for it (#188).
+      if (!Array.isArray(config.command)) continue;
+      const [command, ...args] = config.command;
       if (!command) continue;
       // `env` is always sent, even empty — see the field's own comment.
       out.push({ name, command, args, env: pairs(config.environment) });

@@ -213,6 +213,7 @@
     "namePlaceholder": "名前 — 例: jupyter、playwright",
     "commandPlaceholder": "コマンド — 例: npx -y @playwright/mcp",
     "urlPlaceholder": "URL — 例: https://example.com/mcp",
+    "invalidConfig": "無効",
     "addServer": "サーバーを追加"
   },
   "browser": {

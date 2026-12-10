@@ -214,6 +214,7 @@
     "namePlaceholder": "Name — z. B. jupyter, playwright",
     "commandPlaceholder": "Befehl — z. B. npx -y @playwright/mcp",
     "urlPlaceholder": "URL — z. B. https://example.com/mcp",
+    "invalidConfig": "ungültig",
     "addServer": "Server hinzufügen"
   },
   "browser": {

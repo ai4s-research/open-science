@@ -574,7 +574,15 @@ export interface McpServer {
   name: string;
   /** e.g. "connected" | "failed" | "disabled" | "pending" */
   status: string;
+  /** The entry as the config file holds it. Present only when it really is an
+   *  `McpConfig` — see `invalid` for the other case. */
   config?: McpConfig;
+  /** Set instead of `config` when the entry cannot be read as a connector: the
+   *  text the settings row shows, so the file can be fixed where it is wrong.
+   *  The file is the user's and is edited by hand (a local server copied from
+   *  another MCP client is `command` as one string plus `args`), so an entry
+   *  that does not fit is reported rather than guessed at (#188). */
+  invalid?: string;
 }
 
 /** Result of starting an OAuth flow for a remote MCP server (`POST /mcp/{name}/auth`).

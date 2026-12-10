@@ -1524,7 +1524,9 @@ export class OpenCodeClient extends BaseAgentRuntime implements AgentRuntime {
     return Object.keys(await this.customProviderConfig());
   }
 
-  /** Configured MCP servers with live status, joined with their config. */
+  /** Configured MCP servers with live status, joined with their config. An
+   *  entry the app cannot read as a connector comes back as `invalid` (see
+   *  `readMcpEntry`) instead of being cast to `McpConfig` on faith. */
   async listMcpServers(): Promise<McpServer[]> {
     const [statusRes, cfg] = await Promise.all([this.get(this.url("/api/mcp", {}, true)), this.readConfig()]);
     const rows = await this.data<Array<{ name: string; status?: { status?: string } }>>(
@@ -1532,13 +1534,22 @@ export class OpenCodeClient extends BaseAgentRuntime implements AgentRuntime {
       "Failed to list MCP servers",
     );
     const status = new Map((rows ?? []).map((r) => [r.name, r.status?.status ?? "pending"]));
-    const configured = (cfg.mcp as Record<string, McpConfig> | undefined) ?? {};
+    // The config file is the user's, so `mcp` can be anything: an array, a
+    // string, OpenCode 2's `mcp.servers` wrapper. Only a map of entries is read.
+    const raw = cfg.mcp;
+    const configured: Record<string, unknown> =
+      raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
     const names = new Set([...status.keys(), ...Object.keys(configured)]);
-    return [...names].sort().map((name) => ({
-      name,
-      status: status.get(name) ?? "pending",
-      ...(configured[name] ? { config: configured[name] } : {}),
-    }));
+    return [...names].sort().map((name) => {
+      const entry: { config?: McpConfig; invalid?: string } =
+        configured[name] === undefined ? {} : readMcpEntry(configured[name]);
+      return {
+        name,
+        status: status.get(name) ?? "pending",
+        ...(entry.config ? { config: entry.config } : {}),
+        ...(entry.invalid !== undefined ? { invalid: entry.invalid } : {}),
+      };
+    });
   }
 
   /** Add (or update) an MCP server in the global config. Applies live. */
@@ -2235,6 +2246,37 @@ function sessionOf(ev: OpenCodeRawEvent): string | undefined {
   const form = d.form as { sessionID?: unknown } | undefined;
   if (typeof form?.sessionID === "string") return form.sessionID;
   return undefined;
+}
+
+/** A value read from the config file, as one line the settings row can show.
+ *  The file is the user's, so a value there can be anything. */
+function configText(value: unknown): string {
+  if (typeof value === "string") return value;
+  const json = JSON.stringify(value);
+  return json ?? String(value);
+}
+
+/** One entry under `mcp` in the config file, as a connector or as the text to
+ *  show when it is not one. The file is edited by hand — and copied from other
+ *  MCP clients, whose local servers are `command` as one string plus `args` —
+ *  so an entry is not a `McpConfig` just because `mcp` is a map: `command`
+ *  reaches `.join` in Settings and ACP's argv split, and both take an array
+ *  (#188). What cannot be read as a connector is reported, never guessed at. */
+function readMcpEntry(raw: unknown): { config?: McpConfig; invalid?: string } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { invalid: configText(raw) };
+  const entry = raw as Record<string, unknown>;
+  if (entry.type === "local") {
+    const command = entry.command;
+    if (command === undefined) return { invalid: configText(entry) };
+    const runnable = Array.isArray(command) && command.every((part) => typeof part === "string");
+    return runnable ? { config: raw as unknown as McpConfig } : { invalid: configText(command) };
+  }
+  if (entry.type === "remote") {
+    return typeof entry.url === "string"
+      ? { config: raw as unknown as McpConfig }
+      : { invalid: configText(entry.url ?? entry) };
+  }
+  return { invalid: configText(entry) };
 }
 
 function toSessionMeta(s: WireSession): SessionMeta {
