@@ -240,8 +240,12 @@ fn shell_command(app: &AppHandle, id: &str, cwd: Option<String>) -> CommandBuild
     // Which pane this is, so `osd screen add --here` run in it finds it.
     command.env("OSD_PANE", id);
     // The shell restores what the user exported by hand before it last ended
-    // (see terminal_env.rs).
-    crate::terminal_env::prepare(app, &shell, id, &mut command);
+    // (see terminal_env.rs). On macOS it is a login shell, as Terminal.app,
+    // iTerm2 and Orca start it: /etc/zprofile (path_helper), ~/.zprofile,
+    // ~/.bash_profile and ~/.profile are where Homebrew and most installers put
+    // PATH, and an app launched from Finder has only launchd's bare PATH to
+    // hand on. Elsewhere the desktop session already ran the login files.
+    crate::terminal_env::prepare(app, &shell, id, cfg!(target_os = "macos"), &mut command);
     command
 }
 

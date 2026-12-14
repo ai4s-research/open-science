@@ -1,7 +1,8 @@
 # Open Science terminal integration (see terminal_env.rs). zsh reads its
 # startup files from $ZDOTDIR, which points here so that .zshrc below runs
 # after the user's own. Everything else is the user's: their ZDOTDIR is put
-# back while their files run.
+# back while their files run (.zprofile here runs theirs in a login shell), and
+# for good in .zshrc, so zsh reads their .zlogin and .zlogout itself.
 __osd_wrapper=$ZDOTDIR
 if [[ -n ${OSD_USER_ZDOTDIR+x} ]]; then
   export ZDOTDIR=$OSD_USER_ZDOTDIR

@@ -878,41 +878,74 @@ fn join_unique(paths: &[&str]) -> String {
         .join(":")
 }
 
-/// The PATH a new terminal would have, read once from the user's shell.
+/// The user's shell PATH as last read, and when (see `login_shell_path`).
+#[cfg(unix)]
+static LOGIN_PATH: Mutex<Option<(std::time::Instant, Option<String>)>> = Mutex::new(None);
+
+/// The PATH a new terminal would have, read from the user's shell: once, and
+/// again when `reread_login_shell_path` asks.
 ///
 /// A GUI app launched from Finder inherits launchd's minimal PATH, so a node
 /// installed through nvm (or anything a profile adds) is invisible to it. The
 /// shell runs as login AND interactive: zsh reads `.zshrc`, where nvm, pyenv
 /// and most installers put themselves, only for an interactive shell; this is
-/// what VS Code and Zed do too. The value is read between markers because an
-/// interactive profile may print a banner, and the wait is bounded because a
-/// profile may also stall.
+/// what VS Code and Zed do too.
 #[cfg(unix)]
 pub fn login_shell_path() -> Option<String> {
-    static CACHE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    CACHE
-        .get_or_init(|| {
-            let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-            let mut child = quiet_command(&shell)
-                .args(["-l", "-i", "-c", r#"printf '\n__OSD_PATH__%s__OSD_END__\n' "$PATH""#])
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-                .ok()?;
-            let mut stdout = child.stdout.take()?;
-            let (tx, rx) = std::sync::mpsc::channel();
-            std::thread::spawn(move || {
-                let mut out = String::new();
-                let _ = std::io::Read::read_to_string(&mut stdout, &mut out);
-                let _ = tx.send(out);
-            });
-            let out = rx.recv_timeout(std::time::Duration::from_secs(5));
-            let _ = child.kill();
-            let _ = child.wait();
-            parse_marked_path(&out.ok()?)
-        })
-        .clone()
+    // Held while the shell answers: a caller meanwhile waits for that answer
+    // rather than starting a second shell.
+    let mut last = LOGIN_PATH.lock().unwrap_or_else(|e| e.into_inner());
+    if last.is_none() {
+        *last = Some((std::time::Instant::now(), read_login_shell_path()));
+    }
+    last.as_ref().and_then(|(_, path)| path.clone())
+}
+
+/// Read the shell's PATH again, unless it was read in the last few seconds.
+///
+/// An installer puts its folder on PATH in a profile, which a running app never
+/// sees: asking whether something is installed has to ask the shell again, or
+/// a tool installed after launch stays missing until a restart. A read that
+/// fails keeps the PATH read before it.
+#[cfg(unix)]
+pub fn reread_login_shell_path() {
+    let mut last = LOGIN_PATH.lock().unwrap_or_else(|e| e.into_inner());
+    if last.as_ref().is_some_and(|(at, _)| at.elapsed() < std::time::Duration::from_secs(10)) {
+        return;
+    }
+    let before = last.take().and_then(|(_, path)| path);
+    *last = Some((std::time::Instant::now(), read_login_shell_path().or(before)));
+}
+
+/// Ask the user's shell for its PATH. Read between markers because an
+/// interactive profile may print a banner; bounded because a profile may also
+/// stall, at the 10 s VS Code allows: conda, nvm and oh-my-zsh together on a
+/// busy machine take several.
+#[cfg(unix)]
+fn read_login_shell_path() -> Option<String> {
+    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
+    let mut child = quiet_command(&shell)
+        .args(["-l", "-i", "-c", r#"printf '\n__OSD_PATH__%s__OSD_END__\n' "$PATH""#])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut out = String::new();
+        let _ = std::io::Read::read_to_string(&mut stdout, &mut out);
+        let _ = tx.send(out);
+    });
+    let out = rx.recv_timeout(std::time::Duration::from_secs(10));
+    let _ = child.kill();
+    let _ = child.wait();
+    let path = out.ok().as_deref().and_then(parse_marked_path);
+    if path.is_none() {
+        eprintln!("{shell} gave no PATH within 10 s; using the app's own and the usual folders");
+    }
+    path
 }
 
 /// The PATH printed between the markers, if the shell got that far.

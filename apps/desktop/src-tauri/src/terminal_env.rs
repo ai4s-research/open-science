@@ -12,6 +12,10 @@
 // ZDOTDIR wrapper that runs their files first, bash through `--rcfile`. Other
 // shells (fish, PowerShell, cmd) open as before, unrecorded.
 //
+// On macOS the shell is a login shell (see terminal.rs): zsh gets `-l` and the
+// wrapper runs the user's .zprofile too; bash, which reads no `--rcfile` as a
+// login shell, runs its login files from the rcfile instead.
+//
 // The record may hold secrets, so: one file per pane, in an owner-only folder,
 // only the variables the user changed, deleted when the pane is closed.
 //
@@ -33,6 +37,7 @@ use portable_pty::CommandBuilder;
 use tauri::{AppHandle, Manager};
 
 const ZSHENV: &str = include_str!("../shell-integration/zsh/.zshenv");
+const ZPROFILE: &str = include_str!("../shell-integration/zsh/.zprofile");
 const ZSHRC: &str = include_str!("../shell-integration/zsh/.zshrc");
 const BASH_RCFILE: &str = include_str!("../shell-integration/bash-rcfile");
 const AGENT_ACCOUNTS: &str = include_str!("../shell-integration/agent-accounts.sh");
@@ -87,11 +92,29 @@ fn owner_only(_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Set `command` up to record and restore the pane's exports. Any failure
-/// leaves the command as it was: a terminal without the hook still has to open.
-pub fn prepare(app: &AppHandle, shell: &str, id: &str, command: &mut CommandBuilder) {
-    let Some(data) = data_dir(app) else { return };
-    let _ = prepare_in(&data, shell, id, crate::env_of(app).data_dir(), command);
+/// Set `command` up to record and restore the pane's exports, as a login
+/// shell when `login`. Any failure leaves the hook out: a terminal without it
+/// still has to open, and still as a login shell.
+pub fn prepare(app: &AppHandle, shell: &str, id: &str, login: bool, command: &mut CommandBuilder) {
+    start(data_dir(app).as_deref(), crate::env_of(app).data_dir(), shell, id, login, command);
+}
+
+fn start(data: Option<&Path>, account_data: &Path, shell: &str, id: &str, login: bool, command: &mut CommandBuilder) {
+    let hooked = data.is_some_and(|data| prepare_in(data, shell, id, login, account_data, command).is_ok());
+    // bash with `-l` would skip the rcfile; it reads the login files from there.
+    let from_rcfile = hooked && shell_kind(shell) == Shell::Bash;
+    if login && !from_rcfile && takes_login_flag(shell) {
+        command.arg("-l");
+    }
+}
+
+/// Shells known to take `-l` for a login shell. Any other starts as it did
+/// rather than meet a flag it may refuse.
+fn takes_login_flag(shell: &str) -> bool {
+    matches!(
+        Path::new(shell).file_name().and_then(|n| n.to_str()),
+        Some("zsh" | "bash" | "fish" | "sh" | "ksh" | "tcsh")
+    )
 }
 
 /// Set in a shell that follows the accounts: the folder naming them.
@@ -153,7 +176,14 @@ fn start_codex_as_chosen(command: &mut CommandBuilder, account_data: &Path) {
     }
 }
 
-fn prepare_in(data: &Path, shell: &str, id: &str, account_data: &Path, command: &mut CommandBuilder) -> Result<(), String> {
+fn prepare_in(
+    data: &Path,
+    shell: &str,
+    id: &str,
+    login: bool,
+    account_data: &Path,
+    command: &mut CommandBuilder,
+) -> Result<(), String> {
     let kind = shell_kind(shell);
     if kind == Shell::Other {
         return Ok(());
@@ -169,6 +199,7 @@ fn prepare_in(data: &Path, shell: &str, id: &str, account_data: &Path, command: 
         Shell::Zsh => {
             let dir = integration.join("zsh");
             install(&dir.join(".zshenv"), ZSHENV)?;
+            install(&dir.join(".zprofile"), ZPROFILE)?;
             install(&dir.join(".zshrc"), ZSHRC)?;
             // The wrapper hands the user's own ZDOTDIR back; unset stays unset.
             if let Some(user) = std::env::var_os("ZDOTDIR") {
@@ -181,6 +212,9 @@ fn prepare_in(data: &Path, shell: &str, id: &str, account_data: &Path, command: 
             install(&rcfile, BASH_RCFILE)?;
             command.arg("--rcfile");
             command.arg(&rcfile);
+            if login {
+                command.env("OSD_LOGIN_SHELL", "1");
+            }
         }
         Shell::Other => unreachable!(),
     }
@@ -247,7 +281,7 @@ mod tests {
         std::fs::create_dir_all(&home).unwrap();
         std::fs::write(agent_accounts::selection_file(&data, AgentKind::Claude), home.display().to_string()).unwrap();
         let mut command = CommandBuilder::new("/bin/zsh");
-        prepare_in(&data, "/bin/zsh", "p7", &data, &mut command).unwrap();
+        prepare_in(&data, "/bin/zsh", "p7", false, &data, &mut command).unwrap();
         let env = |k: &str| command.get_env(k).map(|v| v.to_string_lossy().into_owned());
         assert_eq!(env("CLAUDE_CONFIG_DIR"), Some(home.display().to_string()));
         assert_eq!(env("OSD_CLAUDE_INJECTED"), Some(home.display().to_string()));
@@ -256,6 +290,99 @@ mod tests {
         assert_eq!(env(ACCOUNTS_VAR), Some(data.join("agent-accounts").display().to_string()));
         assert!(data.join("shell-integration/agent-accounts.sh").is_file());
         let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// A throwaway HOME where `login_file` alone puts a tool on PATH, as an
+    /// installer that writes only ~/.zprofile or ~/.bash_profile leaves it,
+    /// with `rc_file` and `extra` marking that they ran.
+    #[cfg(unix)]
+    fn home_with_login_tool(tag: &str, login_file: &str, rc_file: &str, extra: &[(&str, &str)]) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let home = std::env::temp_dir().join(format!("osd-login-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let bin = home.join("tools/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let tool = bin.join("osd-login-tool");
+        std::fs::write(&tool, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(home.join(login_file), format!("export PATH=\"{}:$PATH\"\n", bin.display())).unwrap();
+        std::fs::write(home.join(rc_file), "export OSD_RC_RAN=1\n").unwrap();
+        for (file, body) in extra {
+            std::fs::write(home.join(file), body).unwrap();
+        }
+        home
+    }
+
+    /// What `script` prints in `shell` started as a pane's terminal, from an
+    /// app holding launchd's bare PATH. None when this machine has no `shell`.
+    #[cfg(unix)]
+    fn in_terminal(shell: &str, home: &Path, login: bool, script: &str) -> Option<String> {
+        let shell = ["/bin", "/usr/bin"].iter().map(|d| format!("{d}/{shell}")).find(|p| Path::new(p).exists())?;
+        let data = home.join("app-data");
+        let mut command = CommandBuilder::new(&shell);
+        command.env_clear();
+        command.env("HOME", home);
+        command.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
+        command.env("TERM", "dumb");
+        start(Some(&data), &data, &shell, "p1", login, &mut command);
+        let argv = command.get_argv();
+        let out = std::process::Command::new(&argv[0])
+            .args(&argv[1..])
+            .args(["-i", "-c", script])
+            .env_clear()
+            .envs(command.iter_full_env_as_str())
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        Some(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_login_zsh_finds_what_only_zprofile_puts_on_path() {
+        let home = home_with_login_tool("zsh", ".zprofile", ".zshrc", &[(".zlogin", "export OSD_ZLOGIN_RAN=1\n")]);
+        let script = "print -r -- \"$(command -v osd-login-tool)|$OSD_RC_RAN|$OSD_ZLOGIN_RAN|$+functions[__osd_env_save]\"";
+        let Some(login) = in_terminal("zsh", &home, true, script) else { return };
+        let tool = home.join("tools/bin/osd-login-tool").display().to_string();
+        // The tool, the user's .zshrc and .zlogin, and the app's hook after them.
+        assert_eq!(login.trim(), format!("{tool}|1|1|1"));
+        // Started as it was before, a non-login shell never read .zprofile.
+        let plain = in_terminal("zsh", &home, false, script).unwrap();
+        assert_eq!(plain.trim(), "|1||1");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_login_bash_reads_its_profile_through_the_rcfile() {
+        let home = home_with_login_tool("bash", ".bash_profile", ".bashrc", &[]);
+        let script = "echo \"$(command -v osd-login-tool)|$OSD_RC_RAN|$OSD_LOGIN_SHELL|$(type -t __osd_env_save)\"";
+        let Some(login) = in_terminal("bash", &home, true, script) else { return };
+        let tool = home.join("tools/bin/osd-login-tool").display().to_string();
+        // As `bash -l`: .bash_profile, not .bashrc (that is the profile's to
+        // source); the hook is still installed and the flag is not left behind.
+        assert_eq!(login.trim(), format!("{tool}|||function"));
+        let plain = in_terminal("bash", &home, false, script).unwrap();
+        assert_eq!(plain.trim(), "|1||function");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn only_shells_known_to_take_it_get_the_login_flag() {
+        let flags = |shell: &str| {
+            let mut command = CommandBuilder::new(shell);
+            start(None, Path::new("/nonexistent"), shell, "p1", true, &mut command);
+            command.get_argv()[1..].iter().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>()
+        };
+        // Without the app's folder the hook is out, and the shell still logs in.
+        assert_eq!(flags("/bin/zsh"), ["-l"]);
+        assert_eq!(flags("/bin/bash"), ["-l"]);
+        assert_eq!(flags("/opt/homebrew/bin/fish"), ["-l"]);
+        assert!(flags("/usr/local/bin/elvish").is_empty());
+        let mut command = CommandBuilder::new("/bin/zsh");
+        start(None, Path::new("/nonexistent"), "/bin/zsh", "p1", false, &mut command);
+        assert_eq!(command.get_argv().len(), 1, "not asked to log in, no flag");
     }
 
     #[test]

@@ -102,6 +102,9 @@ fn jupyter_host_probe() -> ToolStatus {
 /// common case costs no extra process.
 #[tauri::command(async)]
 pub fn detect_tools(app: AppHandle) -> Vec<ToolStatus> {
+    // As the shell's PATH is now: a tool installed since launch counts.
+    #[cfg(unix)]
+    osd_core::runtime::reread_login_shell_path();
     let python = {
         let p3 = probe("Python", "python3", "--version");
         if p3.found { p3 } else { probe("Python", "python", "--version") }

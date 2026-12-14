@@ -1,8 +1,23 @@
 # Open Science terminal integration (see terminal_env.rs), passed as
-# `bash --rcfile`: run the user's .bashrc, then restore what they exported by
-# hand before the app last closed, and keep recording it at every prompt.
-# Written for bash 3.2, the one macOS ships: no associative arrays.
-[[ -f ~/.bashrc ]] && builtin source ~/.bashrc
+# `bash --rcfile`: run the user's startup files, then restore what they
+# exported by hand before the app last closed, and keep recording it at every
+# prompt. Written for bash 3.2, the one macOS ships: no associative arrays.
+#
+# A macOS terminal is a login shell (see terminal.rs), but bash reads no
+# --rcfile as one, so the login files run here instead, as `bash -l` runs them.
+if [[ -n $OSD_LOGIN_SHELL ]]; then
+  unset OSD_LOGIN_SHELL
+  [[ -f /etc/profile ]] && builtin source /etc/profile
+  if [[ -f ~/.bash_profile ]]; then
+    builtin source ~/.bash_profile
+  elif [[ -f ~/.bash_login ]]; then
+    builtin source ~/.bash_login
+  elif [[ -f ~/.profile ]]; then
+    builtin source ~/.profile
+  fi
+else
+  [[ -f ~/.bashrc ]] && builtin source ~/.bashrc
+fi
 
 # `claude` and `codex` as the account chosen in Settings (see the script).
 [[ -r ${BASH_SOURCE[0]%/*}/agent-accounts.sh ]] && builtin source "${BASH_SOURCE[0]%/*}/agent-accounts.sh"

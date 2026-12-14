@@ -98,6 +98,9 @@ pub fn detect_commands(commands: &[String], path_var: Option<&str>) -> Vec<Strin
 /// Installed means runnable by what the app starts: looked up on the same PATH
 /// its child processes get, so a command found here is one that will start.
 pub fn detect_installed(commands: &[String]) -> Vec<String> {
+    // As the shell's PATH is now: an agent installed since launch counts.
+    #[cfg(unix)]
+    crate::runtime::reread_login_shell_path();
     detect_commands(commands, Some(&crate::runtime::enriched_path()))
 }
 
