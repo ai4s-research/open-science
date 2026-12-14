@@ -31,4 +31,4 @@ alacritty_terminal = { version = "0.26", default-features = false }
 # System proxy on Windows is read through WinHTTP (manual proxy, bypass list
 # and PAC evaluation) rather than by parsing the registry — see system_proxy.rs.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Networking_WinHttp"] }
+windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Networking_WinHttp", "Win32_System_Environment", "Win32_System_Registry"] }

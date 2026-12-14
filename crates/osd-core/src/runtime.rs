@@ -957,13 +957,14 @@ fn parse_marked_path(out: &str) -> Option<String> {
     (!path.is_empty()).then(|| path.to_string())
 }
 
-/// Windows twin of the unix version above: GUI apps inherit a PATH without the
+/// Windows twin of the unix version above, on the PATH a terminal opened now
+/// would have (`windows_current_path`): GUI apps inherit a PATH without the
 /// user's Python/conda, and Anaconda famously does NOT add itself to PATH.
 /// Prepend the conda install roots that exist — including `Library\bin`, which
 /// conda pythons need on PATH for their DLLs (numpy fails to import otherwise).
 #[cfg(windows)]
 pub fn enriched_path() -> String {
-    let base = std::env::var("PATH").unwrap_or_default();
+    let base = windows_current_path();
     let mut roots: Vec<String> = Vec::new();
     if let Ok(profile) = std::env::var("USERPROFILE") {
         roots.push(format!("{profile}\\anaconda3"));
@@ -987,6 +988,117 @@ pub fn enriched_path() -> String {
         parts.push(base);
     }
     parts.join(";")
+}
+
+/// The PATH a terminal opened now would have on Windows: the one stored in the
+/// registry, machine then user, which installers write, behind what this
+/// process carries that the registry does not.
+///
+/// A process keeps the PATH it started with, so a CLI installed while the app
+/// runs (an installer, winget, scoop) stayed missing in new terminals and to
+/// agent detection until a restart. Windows Terminal and Orca read the
+/// registry for each new tab for this reason. When it cannot be read, the
+/// process PATH stays as it is.
+#[cfg(windows)]
+pub fn windows_current_path() -> String {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    let process = std::env::var("PATH").unwrap_or_default();
+    let machine = registry_string(
+        HKEY_LOCAL_MACHINE,
+        r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+        "Path",
+    );
+    let user = registry_string(HKEY_CURRENT_USER, "Environment", "Path");
+    match (machine, user) {
+        (Some(machine), Some(user)) => {
+            merge_stored_path(&process, &expand_environment(&format!("{machine};{user}")))
+        }
+        _ => process,
+    }
+}
+
+/// `stored` in its own order, after the entries of `process` it lacks (what
+/// the app's launcher added). Windows compares paths without case, and with or
+/// without a trailing separator.
+#[cfg(any(windows, test))]
+fn merge_stored_path(process: &str, stored: &str) -> String {
+    let key = |p: &str| {
+        let bare = p.trim_end_matches(['\\', '/']);
+        // `C:` alone means the current folder on drive C, not its root.
+        let bare = if bare.ends_with(':') { p } else { bare };
+        bare.to_lowercase()
+    };
+    let entries = |s: &str| s.split(';').map(str::trim).filter(|p| !p.is_empty()).map(String::from).collect::<Vec<_>>();
+    let stored = entries(stored);
+    let stored_keys: std::collections::HashSet<String> = stored.iter().map(|p| key(p)).collect();
+    let mut seen = std::collections::HashSet::new();
+    entries(process)
+        .into_iter()
+        .filter(|p| !stored_keys.contains(&key(p)))
+        .chain(stored)
+        .filter(|p| seen.insert(key(p)))
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
+/// A string value from the registry, unexpanded. A value or key that is not
+/// there reads as empty (a user without a PATH of their own); None is a read
+/// that failed.
+#[cfg(windows)]
+fn registry_string(root: windows_sys::Win32::System::Registry::HKEY, key: &str, name: &str) -> Option<String> {
+    use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_SUCCESS};
+    use windows_sys::Win32::System::Registry::{RegGetValueW, RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ};
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (key, name) = (wide(key), wide(name));
+    let mut buf = vec![0u16; 4096];
+    // A value growing between the size check and the read asks again, a few times.
+    for _ in 0..4 {
+        let mut bytes = (buf.len() * 2) as u32;
+        // SAFETY: the strings are NUL-terminated and `bytes` is `buf`'s size in bytes.
+        let rc = unsafe {
+            RegGetValueW(
+                root,
+                key.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND,
+                std::ptr::null_mut(),
+                buf.as_mut_ptr().cast(),
+                &mut bytes,
+            )
+        };
+        match rc {
+            ERROR_SUCCESS => {
+                let read = &buf[..(bytes as usize / 2).min(buf.len())];
+                let end = read.iter().position(|&c| c == 0).unwrap_or(read.len());
+                return Some(String::from_utf16_lossy(&read[..end]));
+            }
+            ERROR_FILE_NOT_FOUND => return Some(String::new()),
+            ERROR_MORE_DATA => buf.resize(bytes as usize / 2 + 1, 0),
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// `%SystemRoot%` and the like, as this process's environment has them.
+#[cfg(windows)]
+fn expand_environment(value: &str) -> String {
+    use windows_sys::Win32::System::Environment::ExpandEnvironmentStringsW;
+    let source: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut buf = vec![0u16; source.len() + 1024];
+    for _ in 0..4 {
+        // SAFETY: `source` is NUL-terminated and `buf.len()` is `buf`'s size.
+        let n = unsafe { ExpandEnvironmentStringsW(source.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        if n == 0 {
+            break;
+        }
+        // `n` counts the terminating NUL; more than the buffer is the size needed.
+        if n <= buf.len() {
+            return String::from_utf16_lossy(&buf[..n - 1]);
+        }
+        buf.resize(n, 0);
+    }
+    value.to_string()
 }
 
 /// On-disk path of a bundled sidecar (`externalBin`), if it is there. Tauri
@@ -2208,6 +2320,44 @@ mod shell_path_tests {
     #[test]
     fn joins_paths_keeping_the_first_copy() {
         assert_eq!(join_unique(&["/n/bin:/usr/bin", "/usr/bin:/bin:"]), "/n/bin:/usr/bin:/bin");
+    }
+}
+
+#[cfg(test)]
+mod windows_path_tests {
+    use super::merge_stored_path;
+
+    #[test]
+    fn a_folder_installed_since_launch_joins_the_path_in_the_stored_order() {
+        // Launched with system + user; since then an installer put agy's
+        // folder in the user PATH.
+        let process = r"C:\Windows\system32;C:\Windows;C:\Users\a\AppData\Local\Programs\Python";
+        let stored = r"C:\Windows\system32;C:\Windows;C:\Users\a\.local\bin;C:\Users\a\AppData\Local\Programs\Python";
+        assert_eq!(merge_stored_path(process, stored), stored);
+    }
+
+    #[test]
+    fn what_only_the_launcher_added_stays_in_front() {
+        let process = r"C:\tools\venv\Scripts;C:\Windows\system32";
+        let stored = r"C:\Windows\system32;C:\new\bin";
+        assert_eq!(merge_stored_path(process, stored), r"C:\tools\venv\Scripts;C:\Windows\system32;C:\new\bin");
+    }
+
+    #[test]
+    fn the_same_folder_in_another_case_or_with_a_trailing_slash_is_one_entry() {
+        let process = r"c:\WINDOWS\System32\;C:\";
+        let stored = r"C:\Windows\system32;;C:\;C:\Windows\System32";
+        assert_eq!(merge_stored_path(process, stored), r"C:\Windows\system32;C:\");
+        // A drive letter alone is that drive's current folder, not its root.
+        assert_eq!(merge_stored_path("C:", r"C:\"), r"C:;C:\");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn reads_the_stored_path_with_its_variables_expanded() {
+        let path = super::windows_current_path().to_lowercase();
+        assert!(path.contains(r"\system32"), "{path}");
+        assert!(!path.contains("%systemroot%"), "{path}");
     }
 }
 
