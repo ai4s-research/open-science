@@ -74,6 +74,22 @@ hdiutil info | awk -v t="$root/target/" '
 ' | sort -u | while read -r dev; do hdiutil detach "$dev" -force || true; done
 rm -f "$root"/target/"$target"/release/bundle/macos/rw.*.dmg
 
+# Sign like a release when this Mac holds a Developer ID. macOS keys privacy
+# grants (Downloads, Desktop, Screen Recording) to the signing identity, and an
+# ad-hoc build is a new app to it every time: each test package started over,
+# and a terminal kept whatever the build that started its host had been given.
+if [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
+  APPLE_SIGNING_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null |
+    sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)"
+fi
+if [ -n "$APPLE_SIGNING_IDENTITY" ]; then
+  export APPLE_SIGNING_IDENTITY
+  echo "== Signing with the keychain's Developer ID, so privacy grants carry over"
+else
+  unset APPLE_SIGNING_IDENTITY
+  echo "== Ad-hoc signing: macOS sees a new app, privacy grants start over"
+fi
+
 echo "== Building the DMG"
 (cd apps/desktop && pnpm tauri build --target "$target" --bundles dmg)
 
@@ -91,6 +107,11 @@ for pair in "opencode $opencode_pin" "uv $uv_pin" "agent-browser $browser_pin"; 
     exit 1
   fi
 done
+
+if [ -n "${APPLE_SIGNING_IDENTITY:-}" ] && ! codesign -dv "$mnt/Open Science.app" 2>&1 | grep -q '^TeamIdentifier=[A-Z0-9]'; then
+  echo "The app is not signed with $APPLE_SIGNING_IDENTITY." >&2
+  exit 1
+fi
 
 echo "== OK: opencode $opencode_pin, uv $uv_pin, agent-browser $browser_pin inside the app"
 echo "$dmg"
