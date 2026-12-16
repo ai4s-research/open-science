@@ -53,6 +53,27 @@ describe("workbookSheets", () => {
     });
     expect((await workbookSheets(bytes))[0].html).not.toContain("<img");
   });
+
+  it("keeps a hostile font name or color inside the cell's style", async () => {
+    const bytes = await toBytes((wb) => {
+      const ws = wb.addWorksheet("S");
+      ws.getCell("A1").value = "font";
+      ws.getCell("A1").font = { name: `x"><img src=x onerror=alert(1)>` };
+      ws.getCell("A2").value = "color";
+      ws.getCell("A2").font = { color: { argb: `FF000000"><img src=x onerror=alert(1)>` } };
+      ws.getCell("A3").value = "plain";
+      ws.getCell("A3").font = { name: "微软雅黑" };
+    });
+    const page = document.createElement("div");
+    page.innerHTML = (await workbookSheets(bytes))[0].html;
+    expect(page.querySelector("img")).toBeNull();
+    const cells = [...page.querySelectorAll("td")];
+    expect(cells).toHaveLength(3);
+    for (const td of cells) expect(td.getAttributeNames().filter((n) => n !== "style")).toEqual([]);
+    expect(cells[0].getAttribute("style")).toContain("font-family:'ximg srcx onerroralert1',sans-serif");
+    expect(cells[1].getAttribute("style") ?? "").not.toContain("color:");
+    expect(cells[2].getAttribute("style")).toContain("font-family:'微软雅黑',sans-serif");
+  });
 });
 
 // Valid workbooks from other generators that ExcelJS reads by literal names.

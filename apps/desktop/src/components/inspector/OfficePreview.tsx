@@ -1,6 +1,6 @@
 // Inline previews for Office formats, rendered locally (no conversion service):
-// docx via docx-preview (HTML), xlsx via SheetJS sheet_to_html (merged cells
-// kept), pptx via pptx-preview (inline-styled slide list). Each renderer is
+// docx via docx-preview (HTML), xlsx via ExcelJS into our own table (merged
+// cells kept), pptx via pptx-preview (inline-styled slide list). Each renderer is
 // dynamic-imported so the heavy libraries stay out of the main bundle.
 //
 // Everything renders inside a Shadow DOM: document content expects plain
@@ -12,6 +12,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/cn";
+import { holdLinks } from "@/lib/docx";
 import { useScrollMemory } from "@/lib/scrollMemory";
 import type { SheetHtml } from "@/lib/xlsx";
 
@@ -67,9 +68,12 @@ function RenderState({ error, loading }: { error: string | null; loading: boolea
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** Links keep their hand cursor after holdLinks takes the href off. */
+const DOCX_CSS = "a[data-href] { cursor: pointer; }";
+
 export function DocxView({ bytes, scrollKey }: { bytes: ArrayBuffer; scrollKey: string }) {
   const { t } = useTranslation(["inspector", "common"]);
-  const { hostRef, page } = useShadowPage();
+  const { hostRef, page } = useShadowPage(DOCX_CSS);
   const wrapRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -80,6 +84,7 @@ export function DocxView({ bytes, scrollKey }: { bytes: ArrayBuffer; scrollKey: 
     if (!page) return;
     let cancelled = false;
     let observer: ResizeObserver | undefined;
+    let releaseLinks: (() => void) | undefined;
 
     // A docx page has a fixed physical width (e.g. Letter = 816px); a portrait
     // or landscape page is usually wider than the inspector pane, so it would
@@ -103,6 +108,7 @@ export function DocxView({ bytes, scrollKey }: { bytes: ArrayBuffer; scrollKey: 
         // chrome (white sheet on gray) applies untouched by app CSS.
         await renderAsync(bytes, page, page, { inWrapper: true });
         if (cancelled) return;
+        releaseLinks = holdLinks(page);
         fit();
         if (wrapRef.current) {
           observer = new ResizeObserver(fit);
@@ -117,6 +123,7 @@ export function DocxView({ bytes, scrollKey }: { bytes: ArrayBuffer; scrollKey: 
     return () => {
       cancelled = true;
       observer?.disconnect();
+      releaseLinks?.();
       page.replaceChildren();
     };
     // `t` intentionally excluded: this effect renders the document, not a UI
@@ -178,7 +185,7 @@ export function XlsxView({ bytes, scrollKey }: { bytes: ArrayBuffer; scrollKey: 
   // Layout effect (in this hook order): the sheet HTML must be in the DOM
   // before the scroll restore below runs, or the offset would clamp to 0.
   useLayoutEffect(() => {
-    if (page && sheet) page.innerHTML = sheet.html; // cell text is escaped by SheetJS
+    if (page && sheet) page.innerHTML = sheet.html; // escaped in workbookSheets
   }, [page, sheet]);
   const onScroll = useScrollMemory(wrapRef, scrollKey, !!(page && sheet));
 

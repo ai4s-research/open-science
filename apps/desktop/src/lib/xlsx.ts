@@ -9,7 +9,7 @@ import JSZip from "jszip";
 
 export interface SheetHtml {
   name: string;
-  /** A `<table>` fragment; all cell text is HTML-escaped. */
+  /** A `<table>` fragment; everything taken from the file is HTML-escaped. */
   html: string;
   truncated: boolean;
 }
@@ -28,7 +28,7 @@ const escapeHtml = (s: string): string =>
  *  (no `argb`) are skipped rather than guessed. */
 function argbToCss(color: unknown): string | undefined {
   const argb = (color as { argb?: string } | undefined)?.argb;
-  if (typeof argb !== "string" || argb.length < 6) return undefined;
+  if (typeof argb !== "string" || !/^[0-9A-Fa-f]{6,8}$/.test(argb)) return undefined;
   return `#${argb.slice(-6)}`;
 }
 
@@ -46,7 +46,9 @@ function cellStyle(cell: ExcelJS.Cell): string {
   const color = argbToCss(font.color);
   if (color) s.push(`color:${color}`);
   if (font.size) s.push(`font-size:${(font.size * 4) / 3}px`); // pt → px
-  if (font.name) s.push(`font-family:'${font.name.replace(/'/g, "")}',sans-serif`);
+  // Only what a font name holds, so the name cannot end the CSS string.
+  const family = font.name?.replace(/[^\p{L}\p{N} ._-]/gu, "");
+  if (family) s.push(`font-family:'${family}',sans-serif`);
   if (font.bold) s.push("font-weight:600");
   if (font.italic) s.push("font-style:italic");
   if (font.underline) s.push("text-decoration:underline");
@@ -223,7 +225,7 @@ export async function workbookSheets(bytes: ArrayBuffer): Promise<SheetHtml[]> {
         const span = spans.get(`${r},${c}`);
         const attrs = span ? ` rowspan="${span.rs}" colspan="${span.cs}"` : "";
         const style = cellStyle(cell);
-        body += `<td${attrs}${style ? ` style="${style}"` : ""}>${escapeHtml(cell.text ?? "")}</td>`;
+        body += `<td${attrs}${style ? ` style="${escapeHtml(style)}"` : ""}>${escapeHtml(cell.text ?? "")}</td>`;
       }
       body += "</tr>";
     }
