@@ -1775,9 +1775,10 @@ export function explainRuntimeError(message: string, action?: RetryAction): stri
   if (/insufficient[ _]balance|insufficient_quota|exceeded your current quota|credit balance is too low|余额不足|欠费/i.test(message)) {
     return `${message} ${i18n.t("session:runtimeError.outOfCredit")}`;
   }
-  // OpenCode 2.2.5 stores a tool result carrying a `file:` URI as is, then its
+  // OpenCode 2 stores a tool result carrying a `file:` URI as is, then its
   // request builder refuses every later turn that replays it (upstream #62870).
-  // The session is dead; only a new one gets past it.
+  // Our computer tool returned screenshots that way until 0.7.5; sessions
+  // stored before then stay dead, and only a new one gets past it.
   if (/local file references must be read with media\.file/i.test(message)) {
     return `${message} ${i18n.t("session:runtimeError.localFileReference")}`;
   }

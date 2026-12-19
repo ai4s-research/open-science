@@ -10,6 +10,7 @@
 //
 // OpenCode supplies `@opencode/plugin` to the plugins it loads; nothing here is
 // installed from npm.
+import { readFileSync } from "node:fs";
 import { Plugin } from "@opencode/plugin";
 import { ARTIFACT_PRESENTATION_SYSTEM, presentArtifact, presentArtifactTool, type PresentInput } from "./artifact";
 import { applyBrowserLease } from "./browser";
@@ -71,7 +72,15 @@ export default Plugin.define({
           });
           const { output, screenshotPath } = await runComputer(input);
           return screenshotPath
-            ? { content: [{ type: "text", text: output }, { type: "file", uri: `file://${screenshotPath}`, mime: "image/png" }] }
+            ? {
+                content: [
+                  { type: "text", text: output },
+                  // The image travels in the result as a data URL. OpenCode 2
+                  // stores a file: URI as is and refuses every later turn that
+                  // replays it, which leaves the conversation stuck for good.
+                  { type: "file", uri: `data:image/png;base64,${readFileSync(screenshotPath).toString("base64")}`, mime: "image/png" },
+                ],
+              }
             : { content: output };
         },
       });
