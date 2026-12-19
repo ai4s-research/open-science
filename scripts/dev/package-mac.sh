@@ -108,7 +108,10 @@ for pair in "opencode $opencode_pin" "uv $uv_pin" "agent-browser $browser_pin"; 
   fi
 done
 
-if [ -n "${APPLE_SIGNING_IDENTITY:-}" ] && ! codesign -dv "$mnt/Open Science.app" 2>&1 | grep -q '^TeamIdentifier=[A-Z0-9]'; then
+# Read the whole answer first: grep -q stopping early would kill codesign with
+# SIGPIPE, and pipefail would report a signed app as unsigned.
+signature="$(codesign -dv "$mnt/Open Science.app" 2>&1 || true)"
+if [ -n "${APPLE_SIGNING_IDENTITY:-}" ] && ! grep -q '^TeamIdentifier=[A-Z0-9]' <<<"$signature"; then
   echo "The app is not signed with $APPLE_SIGNING_IDENTITY." >&2
   exit 1
 fi
