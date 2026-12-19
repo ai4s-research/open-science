@@ -23,9 +23,10 @@
 // Two rules on top of Orca's:
 //   - Every request and every CLI goes through the app's proxy when one is set,
 //     never direct instead.
-//   - A 403 from anyone stops all checks of that account until the app restarts:
-//     no retry, no refresh, no CLI. A refusal is the provider saying no, and
-//     asking again is how an account gets flagged.
+//   - A 403 from anyone stops all checks of that account while its login stays
+//     the same: no retry, no refresh, no CLI. A refusal is the provider saying
+//     no, and asking again is how an account gets flagged. Signing out, signing
+//     in as someone else or moving to an API key is another login, asked once.
 //
 // Not ported, as nothing in this app uses them: WSL accounts; the retry with
 // the legacy keychain item (the default account already reads it, and an added
@@ -143,6 +144,8 @@ enum Failure {
 struct Memory {
     /// Accounts that answered 403, with the message to keep showing.
     refused: HashMap<String, String>,
+    /// The stored login each refusal was given to (`login_print`).
+    refused_login: HashMap<String, Option<u64>>,
     /// The last good reading per account and when it was taken.
     last_good: HashMap<String, (Reading, i64)>,
     /// What was shown last, served while a check is held back.
@@ -247,6 +250,11 @@ fn memory() -> std::sync::MutexGuard<'static, Memory> {
 /// One account's answer, after the refusal rule, the pacing rules and the
 /// stale rule. `home` None is the agent's own default folder.
 fn reading(ctx: &Ctx, kind: AgentKind, home: Option<&Path>, key: &str) -> Answer {
+    if memory().refused.contains_key(key) {
+        if let Some(login) = login_print(kind, home) {
+            forgive_new_login(&mut memory(), key, login);
+        }
+    }
     if let Some(held) = held_back(&memory(), key, now_ms()) {
         return held;
     }
@@ -254,7 +262,48 @@ fn reading(ctx: &Ctx, kind: AgentKind, home: Option<&Path>, key: &str) -> Answer
         AgentKind::Claude => claude_plan(ctx, home, key),
         AgentKind::Codex => codex_plan(ctx, home, key),
     };
-    settle(&mut memory(), key, fresh, now_ms())
+    let refused_now = matches!(fresh, Err(Failure::Refused(_)));
+    let answer = settle(&mut memory(), key, fresh, now_ms());
+    if refused_now {
+        // Read after the attempt, so a token the CLI renewed during it counts
+        // as the login that was refused.
+        let login = login_print(kind, home).flatten();
+        memory().refused_login.insert(key.to_string(), login);
+    }
+    answer
+}
+
+/// A fingerprint of the login stored for an account: Some(None) when none is
+/// stored, None when the store could not be read (a refusal then stands).
+fn login_print(kind: AgentKind, home: Option<&Path>) -> Option<Option<u64>> {
+    use std::hash::{Hash, Hasher};
+    let raw = match kind {
+        AgentKind::Claude => match read_claude_credentials(home) {
+            Credentials::Found(raw, _) => Some(raw),
+            Credentials::Absent => None,
+            Credentials::KeychainUnavailable => return None,
+        },
+        AgentKind::Codex => {
+            let folder = match home {
+                Some(home) => home.to_path_buf(),
+                None => AgentKind::Codex.default_home().ok()?,
+            };
+            std::fs::read_to_string(folder.join("auth.json")).ok()
+        }
+    };
+    Some(raw.map(|raw| {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        raw.hash(&mut hasher);
+        hasher.finish()
+    }))
+}
+
+/// Lift a refusal once the account's stored login is no longer the one refused.
+fn forgive_new_login(memory: &mut Memory, key: &str, login: Option<u64>) {
+    if memory.refused_login.get(key).is_some_and(|refused| *refused != login) {
+        memory.refused.remove(key);
+        memory.refused_login.remove(key);
+    }
 }
 
 /// The answer to give without asking anyone, when one is due: a refused
@@ -403,7 +452,7 @@ fn parse_retry_after(value: &str, now: i64) -> Option<i64> {
 
 fn refused(provider: &str) -> Failure {
     Failure::Refused(format!(
-        "{provider} refused this account (403). Usage checks for it are stopped until the app restarts."
+        "{provider} refused this account (403). Usage checks for it are stopped until you sign in again or restart the app."
     ))
 }
 
@@ -1053,6 +1102,19 @@ mod tests {
         assert!(answer.error.unwrap().contains("403"));
         assert!(held_back(&memory, "claude:a", 10 * STALE_MS).unwrap().error.unwrap().contains("403"));
         assert!(!memory.last_good.contains_key("claude:a"));
+    }
+
+    #[test]
+    fn a_refusal_lasts_only_as_long_as_the_login_it_was_given_to() {
+        let mut memory = Memory::default();
+        settle(&mut memory, "claude", Err(refused("Anthropic")), 0);
+        memory.refused_login.insert("claude".into(), Some(1));
+        forgive_new_login(&mut memory, "claude", Some(1));
+        assert!(held_back(&memory, "claude", 1).is_some(), "same login: still refused");
+        // Signed out (or moved to an API key): no login stored any more.
+        forgive_new_login(&mut memory, "claude", None);
+        assert!(held_back(&memory, "claude", 1).is_none());
+        assert!(!memory.refused_login.contains_key("claude"));
     }
 
     #[test]
