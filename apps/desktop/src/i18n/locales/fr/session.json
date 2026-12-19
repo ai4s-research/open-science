@@ -719,5 +719,9 @@
   "reference": {
     "copy": "Copier une référence pour un agent",
     "copied": "Référence copiée — collez-la à un agent"
+  },
+  "runtimeError": {
+    "outOfCredit": "Le compte chez le fournisseur de ce modèle n'a plus de crédit. Rechargez-le sur le site du fournisseur, puis renvoyez : cette conversation reste intacte. Une recharge peut mettre une minute à arriver. Pour continuer tout de suite, choisissez un modèle d'un autre fournisseur dans Paramètres → Agents.",
+    "localFileReference": "Un résultat d'outil de cette session contient une référence à un fichier local sur laquelle le moteur s'arrête, et chaque message suivant la renvoie. Continuez dans une nouvelle session et envoyez-y votre demande."
   }
 }

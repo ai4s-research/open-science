@@ -988,6 +988,30 @@ describe("runtime error explanations", () => {
     ).toContain("Settings → Agents");
   });
 
+  it("says what to do when a provider account is out of credit", () => {
+    // Reported from a DeepSeek session: the bare "Insufficient Balance" left the
+    // user unsure whether topping up and sending again would work.
+    const deepseek = "Insufficient Balance (request_id: 0fb8a70c-5fe5-40b9-8f66-46d9c5db552f)";
+    const out = explainRuntimeError(deepseek);
+    expect(out).toContain(deepseek);
+    expect(out).toMatch(/top it up/i);
+    expect(out).toContain("Settings → Agents");
+    for (const m of [
+      "You exceeded your current quota, please check your plan and billing details.",
+      "Your credit balance is too low to access the Anthropic API.",
+      "账户余额不足",
+    ]) {
+      expect(explainRuntimeError(m)).toMatch(/top it up/i);
+    }
+  });
+
+  it("sends a session poisoned by a local file reference to a new session", () => {
+    const m = "Local file references must be read with Media.file(path) before sending";
+    const out = explainRuntimeError(m);
+    expect(out).toContain(m);
+    expect(out).toMatch(/new session/i);
+  });
+
   it("separates a request that never reached the provider from a provider error", () => {
     const out = explainRuntimeError(
       "Cannot connect to API: The socket connection was closed unexpectedly",

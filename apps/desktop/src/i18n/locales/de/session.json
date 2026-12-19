@@ -719,5 +719,9 @@
   "reference": {
     "copy": "Verweis für einen Agenten kopieren",
     "copied": "Verweis kopiert – einem Agenten einfügen"
+  },
+  "runtimeError": {
+    "outOfCredit": "Das Konto beim Anbieter dieses Modells hat kein Guthaben mehr. Lade es auf der Website des Anbieters auf und sende erneut: Diese Unterhaltung bleibt erhalten. Eine Aufladung kann eine Minute brauchen. Um sofort weiterzuarbeiten, wähle unter Einstellungen → Agenten ein Modell eines anderen Anbieters.",
+    "localFileReference": "Ein Werkzeugergebnis in dieser Sitzung enthält einen Verweis auf eine lokale Datei, an dem die Laufzeit anhält, und jede weitere Nachricht sendet ihn erneut. Fahre in einer neuen Sitzung fort und sende deine Anfrage dort."
   }
 }

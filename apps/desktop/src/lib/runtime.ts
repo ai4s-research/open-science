@@ -1768,6 +1768,19 @@ export function explainRuntimeError(message: string, action?: RetryAction): stri
   if (/usage limit reached/i.test(message)) {
     return explainRuntimeError(message, { reason: "account_rate_limit" });
   }
+  // A prepaid provider account at zero. Each provider words it its own way:
+  // DeepSeek and Moonshot "Insufficient Balance", OpenAI "insufficient_quota",
+  // Anthropic "credit balance is too low", Chinese gateways 余额不足 or 欠费.
+  // The history is fine, so sending again after a top-up works.
+  if (/insufficient[ _]balance|insufficient_quota|exceeded your current quota|credit balance is too low|余额不足|欠费/i.test(message)) {
+    return `${message} ${i18n.t("session:runtimeError.outOfCredit")}`;
+  }
+  // OpenCode 2.2.5 stores a tool result carrying a `file:` URI as is, then its
+  // request builder refuses every later turn that replays it (upstream #62870).
+  // The session is dead; only a new one gets past it.
+  if (/local file references must be read with media\.file/i.test(message)) {
+    return `${message} ${i18n.t("session:runtimeError.localFileReference")}`;
+  }
   // The request never reached the provider: a DNS failure, a dropped TLS
   // connection, a VPN or proxy closing the socket. Distinct from a provider
   // error, and the user is the only one who can act on it.

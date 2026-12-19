@@ -719,5 +719,9 @@
   "reference": {
     "copy": "Copy reference for an agent",
     "copied": "Reference copied — paste it to an agent"
+  },
+  "runtimeError": {
+    "outOfCredit": "The account at this model's provider is out of credit. Top it up on the provider's website, then send again: this conversation stays as it is. A top-up can take a minute to arrive. To keep working now, pick a model from another provider in Settings → Agents.",
+    "localFileReference": "A tool result in this session holds a local file reference that the runtime stops at, and every later message resends it. Continue in a new session and send your request there."
   }
 }

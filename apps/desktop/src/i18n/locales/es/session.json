@@ -719,5 +719,9 @@
   "reference": {
     "copy": "Copiar referencia para un agente",
     "copied": "Referencia copiada: pégala a un agente"
+  },
+  "runtimeError": {
+    "outOfCredit": "La cuenta del proveedor de este modelo se ha quedado sin saldo. Recárgala en el sitio web del proveedor y vuelve a enviar: esta conversación se conserva tal cual. La recarga puede tardar un minuto en aplicarse. Para seguir ahora, elige un modelo de otro proveedor en Configuración → Agentes.",
+    "localFileReference": "Un resultado de herramienta de esta sesión contiene una referencia a un archivo local en la que el entorno de ejecución se detiene, y cada mensaje posterior la reenvía. Continúa en una sesión nueva y envía allí tu petición."
   }
 }
