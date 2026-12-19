@@ -1,5 +1,6 @@
 # Progress
 
+2026-12-19 07:40 · v0.7.5 released: 17 assets, both DMGs notarized and stapled; fixes the xlsx/docx preview XSS (GHSA-jrrg-pcv4-9xvm, published), Computer Use screenshots sent as file: URIs that left OpenCode 2 sessions stuck, macOS login-shell and Windows registry PATH, out-of-credit error text, and a usage 403 that outlived a new login; News trimmed to seven milestones in all seven READMEs; Zenodo DOI 10.5281/zenodo.25421154.
 2026-12-10 00:10 · v0.7.4 released: 17 assets, same set as 0.7.3, both DMGs notarized; the tag build's Windows job failed because Git Bash on the runner has no unzip and its GNU tar reads no zip, so fetch-opencode.sh and fetch-uv.sh now use Windows' own tar.exe (c799462) and the Windows installers came from a master build of the same version; Zenodo DOI 10.5281/zenodo.25039375 synced to CITATION.cff and seven READMEs with a News entry.
 
 2026-12-07 21:40 · On an iPhone the web client no longer zooms onto a focused field (inputs and the terminal's textarea are under 16 px; the viewport now sets maximum-scale=1 on iOS), the sign-in page and the focused field stay above the keyboard, and the terminal raises its keyboard only on a tap: it asks for none whenever none is on screen, and a touch that lands while a scroll is still gliding only stops it. Tested by the user from a package.
