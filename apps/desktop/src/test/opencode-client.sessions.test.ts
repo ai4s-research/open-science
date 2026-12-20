@@ -7,6 +7,7 @@ const BASE = "http://127.0.0.1:9999";
 interface ServerSession {
   id: string;
   title: string;
+  parentID?: string;
   metadata?: Record<string, unknown>;
   time: { created: number; updated: number };
   location: { directory: string };
@@ -25,7 +26,8 @@ function history(count: number): ServerSession[] {
  *
  *  It deliberately does NOT filter on our archive marker: the server knows
  *  nothing about `metadata.ai4s`, so that filter is the client's job and these
- *  tests must exercise it. */
+ *  tests must exercise it. `parentID=null` keeps root sessions only, and as in
+ *  OpenCode the cursor carries that filter to later pages. */
 function server(all: ServerSession[], calls: string[] = []) {
   const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input));
@@ -34,10 +36,12 @@ function server(all: ServerSession[], calls: string[] = []) {
     const limit = Number(url.searchParams.get("limit") ?? 100);
     const cursor = url.searchParams.get("cursor");
     const search = (url.searchParams.get("search") ?? "").toLowerCase();
-    const pool = search ? all.filter((s) => s.title.toLowerCase().includes(search)) : all;
-    const start = cursor ? Number(atob(cursor)) : 0;
+    const [at, rootsOnly] = cursor ? atob(cursor).split("|") : ["0", String(url.searchParams.get("parentID") === "null")];
+    const roots = rootsOnly === "true";
+    const pool = all.filter((s) => (!search || s.title.toLowerCase().includes(search)) && (!roots || !s.parentID));
+    const start = Number(at);
     const rows = pool.slice(start, start + limit);
-    const next = start + limit < pool.length ? btoa(String(start + limit)) : null;
+    const next = start + limit < pool.length ? btoa(`${start + limit}|${roots}`) : null;
     return new Response(JSON.stringify({ data: rows, cursor: { next } }), {
       status: 200,
       headers: { "content-type": "application/json" },
@@ -115,6 +119,35 @@ describe("OpenCodeClient.listSessions (the sidebar's window)", () => {
     expect(recent).toHaveLength(200);
     expect(recent.every((s) => s.archived == null)).toBe(true);
     expect(recent[0]!.id).toBe("ses_250");
+  });
+
+  it("keeps the user's conversations when subagents fill the newest rows (#193)", async () => {
+    // The reported workspace: 96 open conversations behind hundreds of newer
+    // subagent sessions, of which the sidebar used to show 13.
+    const rows = history(400);
+    for (let i = 0; i < 300; i++) rows[i]!.parentID = `ses_${300 + (i % 100)}`;
+    const { fetchImpl, calls } = server(rows);
+    const client = new OpenCodeClient({ baseUrl: BASE, fetchImpl });
+    const recent = await client.listSessions();
+    expect(recent.filter((s) => !s.parentId)).toHaveLength(100);
+    // Recent subagent sessions still come along for their parent links.
+    expect(recent.some((s) => s.parentId)).toBe(true);
+    expect(calls).toContain("/api/session?limit=200&order=desc&parentID=null");
+    // Newest first, whichever request a row came from.
+    const updated = recent.map((s) => s.updated ?? 0);
+    expect(updated).toEqual([...updated].sort((a, b) => b - a));
+  });
+
+  it("pages root sessions with the filter the cursor carries", async () => {
+    const rows = history(30);
+    for (let i = 0; i < 30; i += 2) rows[i]!.parentID = "ses_1";
+    const { fetchImpl } = server(rows);
+    const client = new OpenCodeClient({ baseUrl: BASE, fetchImpl });
+    const first = await client.querySessions({ limit: 10, roots: true });
+    const second = await client.querySessions({ limit: 10, roots: true, cursor: first.nextCursor });
+    const ids = [...first.sessions, ...second.sessions].map((s) => s.id);
+    expect(ids).toHaveLength(15);
+    expect(ids.every((id) => Number(id.slice(4)) % 2 === 1)).toBe(true);
   });
 });
 

@@ -338,13 +338,8 @@ fn show(args: &Args) -> Result<(), String> {
 
 /// The folder a session works in, for the requests that are about it.
 fn session_dir(client: &Client, session: &str) -> Result<String, String> {
-    let all = client.get("/v1/sessions")?;
-    all.as_array()
-        .into_iter()
-        .flatten()
-        .find(|s| s["id"] == session)
-        .and_then(|s| s["directory"].as_str().map(str::to_string))
-        .ok_or_else(|| format!("no session {session}"))
+    let found = client.get(&format!("/v1/sessions/{}", urlencode(session))).map_err(|_| format!("no session {session}"))?;
+    found["directory"].as_str().map(str::to_string).ok_or_else(|| format!("no session {session}"))
 }
 
 fn session_status(args: &Args) -> Result<(), String> {

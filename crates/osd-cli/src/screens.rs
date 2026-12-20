@@ -39,6 +39,24 @@ fn leaves<'a>(node: &'a Value, out: &mut Vec<&'a Value>) {
     }
 }
 
+/// The sessions to name a layout's panes from: the listed conversations, plus
+/// any session a pane shows that the list leaves out (a subagent's), read by id.
+pub fn pane_sessions(client: &Client, layout: &Value) -> Result<Value, String> {
+    let mut all = client.get("/v1/sessions")?.as_array().cloned().unwrap_or_default();
+    let mut ls = Vec::new();
+    for g in layout["groups"].as_array().into_iter().flatten() {
+        leaves(&g["tree"], &mut ls);
+    }
+    for id in ls.iter().filter_map(|l| l["sessionId"].as_str()) {
+        if !all.iter().any(|s| s["id"].as_str() == Some(id)) {
+            if let Ok(s) = client.get(&format!("/v1/sessions/{}", urlencode(id))) {
+                all.push(s);
+            }
+        }
+    }
+    Ok(Value::Array(all))
+}
+
 fn agent_name(kind: &str) -> String {
     match kind {
         "claude" => "Claude Code".into(),
@@ -124,7 +142,7 @@ fn layout_for(client: &Client) -> Result<(Value, bool), String> {
 pub fn screen_ls(args: &Args) -> Result<(), String> {
     let client = Client::connect(args)?;
     let (layout, desktop) = layout_for(&client)?;
-    let sessions = client.get("/v1/sessions")?;
+    let sessions = pane_sessions(&client, &layout)?;
     let screens = screens_of(&layout, &sessions, desktop);
     if args.has("json") {
         let v: Vec<Value> = screens
@@ -190,8 +208,8 @@ pub fn screen_new(args: &Args) -> Result<(), String> {
     let mut panes: Vec<Value> = args.positional.iter().map(|id| json!({ "session": id })).collect();
     // Existing conversations file the Screen under their project.
     if dir.is_none() && !args.positional.is_empty() {
-        let all = client.get("/v1/sessions")?;
-        dir = all.as_array().into_iter().flatten().find(|s| s["id"] == args.positional[0].as_str()).and_then(|s| s["directory"].as_str().map(str::to_string));
+        let first = client.get(&format!("/v1/sessions/{}", urlencode(&args.positional[0])))?;
+        dir = first["directory"].as_str().map(str::to_string);
     }
     for _ in 0..count(args, "sessions", 0)? {
         let s = new_session_in(&client, &dir)?;
@@ -253,7 +271,7 @@ pub fn screen_add(args: &Args) -> Result<(), String> {
     let here = args.has("here");
     let (screen, beside, my_dir, first) = if here {
         let (layout, desktop) = layout_for(&client)?;
-        let screens = screens_of(&layout, &client.get("/v1/sessions")?, desktop);
+        let screens = screens_of(&layout, &pane_sessions(&client, &layout)?, desktop);
         let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
         let (screen, pane, dir) = find_me(&screens, env("OSD_ORIGIN_SESSION").as_deref(), env("OSD_PANE").as_deref())
             .ok_or("--here: you are not on any Screen (no pane shows your conversation or terminal)")?;

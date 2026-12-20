@@ -1192,16 +1192,13 @@ fn v1(stream: &mut TcpStream, req: &Request, ctx: &Ctx, rest: &str, who: &Princi
             });
             respond_json(stream, 200, &payload.to_string());
         }
-        ("GET", ["sessions"]) => {
-            match upstream_json(upstream_get(ctx, "/api/session", &[("limit", "200"), ("order", "desc")])) {
-                Ok(list) => {
-                    let sessions: Vec<serde_json::Value> =
-                        list.as_array().into_iter().flatten().map(v2::session).collect();
-                    respond_json(stream, 200, &serde_json::Value::Array(sessions).to_string());
-                }
-                Err((status, e)) => respond_json(stream, status, &err_json(&e)),
+        ("GET", ["sessions"]) => match root_sessions(ctx) {
+            Ok(list) => {
+                let sessions: Vec<serde_json::Value> = list.iter().map(v2::session).collect();
+                respond_json(stream, 200, &serde_json::Value::Array(sessions).to_string());
             }
-        }
+            Err((status, e)) => respond_json(stream, status, &err_json(&e)),
+        },
         // `directory` names the folder the session belongs to — a project's
         // workspace, typically. Without it a client could only ever create in
         // whatever folder the host happens to be on, which is no basis for
@@ -1229,6 +1226,14 @@ fn v1(stream: &mut TcpStream, req: &Request, ctx: &Ctx, rest: &str, who: &Princi
         ("DELETE", ["sessions", id]) => {
             if forward(stream, upstream_delete(ctx, &format!("/api/session/{}", enc(id)))) {
                 ctx.sessions_changed();
+            }
+        }
+        // One session by id, a subagent's too: a lookup must not depend on
+        // the session being among the listed ones.
+        ("GET", ["sessions", id]) if *id != "find" => {
+            match upstream_json(upstream_get(ctx, &format!("/api/session/{}", enc(id)), &[])) {
+                Ok(s) => respond_json(stream, 200, &v2::session(&s).to_string()),
+                Err((status, e)) => respond_json(stream, status, &err_json(&e)),
             }
         }
         ("GET", ["sessions", id, "messages"]) => match history(ctx, id) {
@@ -2798,6 +2803,35 @@ fn upstream_json(resp: UpstreamResult) -> Result<serde_json::Value, (u16, String
         return Err((status, reason.to_string()));
     }
     Ok(v2::data(body))
+}
+
+/// Every conversation the user started, newest first, every page of it.
+/// Subagent sessions are left out on the server (`parentID=null`, before the
+/// limit): listed with the rest, hundreds of them once pushed the user's own
+/// conversations past a 200-row window (#193).
+fn root_sessions(ctx: &Ctx) -> Result<Vec<serde_json::Value>, (u16, String)> {
+    let mut out: Vec<serde_json::Value> = Vec::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let query: Vec<(&str, &str)> = match &cursor {
+            Some(c) => vec![("limit", "200"), ("cursor", c.as_str())],
+            None => vec![("limit", "200"), ("order", "desc"), ("parentID", "null")],
+        };
+        let resp = upstream_get(ctx, "/api/session", &query).map_err(|e| (502, format!("upstream: {e}")))?;
+        let status = resp.status().as_u16();
+        let body: serde_json::Value = resp.bytes().ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        if !(200..300).contains(&status) {
+            let reason = body["message"].as_str().or(body["error"].as_str()).unwrap_or("the runtime refused");
+            return Err((status, reason.to_string()));
+        }
+        let rows = body["data"].as_array().cloned().unwrap_or_default();
+        let count = rows.len();
+        out.extend(rows);
+        cursor = body.pointer("/cursor/next").and_then(|c| c.as_str()).map(str::to_string);
+        if count < 200 || cursor.is_none() {
+            return Ok(out);
+        }
+    }
 }
 
 /// A session's whole history, oldest first, in `/v1`'s shape.

@@ -1085,10 +1085,17 @@ export class OpenCodeClient extends BaseAgentRuntime implements AgentRuntime {
   }
 
   /** The recent conversations the sidebar shows: newest first, across every
-   *  workspace folder, archived ones excluded. Bounded by RECENT_WINDOW. */
+   *  workspace folder, archived ones excluded. The user's own conversations
+   *  get the whole RECENT_WINDOW: counted together with subagent sessions,
+   *  hundreds of those once pushed them out of it (#193). The recent subagent
+   *  sessions come along separately, as before, for their parent links. */
   async listSessions(): Promise<SessionMeta[]> {
-    const page = await this.querySessions({ limit: RECENT_WINDOW });
-    return page.sessions.slice(0, RECENT_WINDOW);
+    const [roots, recent] = await Promise.all([
+      this.querySessions({ limit: RECENT_WINDOW, roots: true }),
+      this.querySessions({ limit: RECENT_WINDOW }),
+    ]);
+    const children = recent.sessions.filter((s) => s.parentId);
+    return [...roots.sessions.slice(0, RECENT_WINDOW), ...children].sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0));
   }
 
   /** One page of conversation history, newest first, across every workspace
@@ -1108,6 +1115,7 @@ export class OpenCodeClient extends BaseAgentRuntime implements AgentRuntime {
         delete params.order; // a cursor carries its own order
       }
       if (query.search) params.search = query.search;
+      if (query.roots && cursor == null) params.parentID = "null"; // a cursor carries its filter
       const res = await this.get(this.url("/api/session", params));
       if (!res.ok) throw await this.apiError(res, "Failed to list sessions");
       const body = (await res.json()) as { data?: WireSession[]; cursor?: { next?: string | null } };

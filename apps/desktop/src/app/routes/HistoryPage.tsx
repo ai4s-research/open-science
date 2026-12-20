@@ -89,6 +89,7 @@ export function HistoryPage() {
           cursor: reset ? null : cursor,
           ...(query ? { search: query } : {}),
           ...(showArchived ? { archived: true } : {}),
+          roots: true,
         });
         // Subagent sessions are internals of their parent conversation, and the
         // cursor deliberately overlaps (it re-reads a shared millisecond), so
@@ -173,6 +174,7 @@ export function HistoryPage() {
           cursor: next,
           ...(query ? { search: query } : {}),
           ...(showArchived ? { archived: true } : {}),
+          roots: true,
         });
         for (const s of page.sessions) {
           if (s.parentId) continue;

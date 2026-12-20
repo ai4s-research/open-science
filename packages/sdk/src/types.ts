@@ -297,6 +297,9 @@ export interface SessionQuery {
   search?: string;
   /** Include archived conversations (they are excluded by default). */
   archived?: boolean;
+  /** Only conversations the user started, no subagent sessions. Filtered on
+   *  the server before the limit, so a page is never mostly subagents. */
+  roots?: boolean;
 }
 
 export interface SessionPage {
