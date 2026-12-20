@@ -23,6 +23,7 @@ import type {
   PermissionAskedEvent,
   RetryAction,
   SessionMeta,
+  SessionCursor,
   SessionPage,
   SessionQuery,
   SkillInfo,
@@ -1085,10 +1086,32 @@ export class OpenCodeClient extends BaseAgentRuntime implements AgentRuntime {
   }
 
   /** The recent conversations the sidebar shows: newest first, across every
-   *  workspace folder, archived ones excluded. Bounded by RECENT_WINDOW. */
+   *  workspace folder, archived ones excluded. Subagent sessions are listed by
+   *  the server beside their parents but get no row of their own, so paging
+   *  continues until the window holds RECENT_WINDOW ROOT conversations —
+   *  otherwise children filling the newest page would push older roots out of
+   *  the sidebar and read as data loss (#193). Child rows stay in the result:
+   *  the runtime rebuilds parent links from them after a reload. */
   async listSessions(): Promise<SessionMeta[]> {
-    const page = await this.querySessions({ limit: RECENT_WINDOW });
-    return page.sessions.slice(0, RECENT_WINDOW);
+    const out: SessionMeta[] = [];
+    const seen = new Set<string>();
+    let roots = 0;
+    let cursor: SessionCursor | null = null;
+    for (let attempt = 0; attempt < RECENT_MAX_PAGES; attempt++) {
+      const page = await this.querySessions({ limit: SESSION_PAGE, cursor });
+      for (const s of page.sessions) {
+        if (seen.has(s.id)) continue;
+        seen.add(s.id);
+        out.push(s);
+        if (!s.parentId) roots++;
+        // Stop at the window itself: children met on the way in are kept (for
+        // parent links) but never beyond the roots they explain.
+        if (roots >= RECENT_WINDOW) break;
+      }
+      cursor = page.nextCursor;
+      if (cursor == null || roots >= RECENT_WINDOW) break;
+    }
+    return out;
   }
 
   /** One page of conversation history, newest first, across every workspace
