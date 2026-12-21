@@ -49,8 +49,11 @@ export interface RemoteScienceConnector extends ScienceConnectorBase {
   type: "remote";
   /** The vendor's own hosted MCP endpoint — nothing installed locally. */
   url: string;
-  /** How OpenCode authenticates to `url`. Only "oauth" exists today. */
-  auth: "oauth";
+  /** How OpenCode authenticates to `url`: "oauth" for a vendor account the
+   *  user signs in to (browser flow, see `startMcpOAuth`), "none" for a
+   *  public endpoint that answers anonymous requests — enabling one must not
+   *  open a sign-in the server will never complete. */
+  auth: "oauth" | "none";
 }
 
 export type ScienceConnector = LocalScienceConnector | RemoteScienceConnector;
@@ -169,7 +172,8 @@ function scriptBeside(python: string, bin: string): string {
 /** MCP config for a connector. `python` (the managed interpreter path) and
  *  `apiKey` (passed via env, never written to provenance/logs) only apply to
  *  a local connector; a remote one just points at the vendor's own URL and
- *  authenticates separately via `OpenCodeClient.startMcpOAuth`. */
+ *  authenticates separately via `OpenCodeClient.startMcpOAuth` — or not at
+ *  all, when its `auth` is "none". */
 export function connectorConfig(
   c: ScienceConnector,
   python?: string,

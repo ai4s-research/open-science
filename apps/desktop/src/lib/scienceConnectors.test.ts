@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { SCIENCE_CONNECTORS, connectorConfig } from "./scienceConnectors";
+import {
+  SCIENCE_CONNECTORS,
+  connectorConfig,
+  type RemoteScienceConnector,
+} from "./scienceConnectors";
 
 const byId = (id: string) => {
   const c = SCIENCE_CONNECTORS.find((x) => x.id === id);
@@ -87,8 +91,29 @@ describe("connectorConfig", () => {
       if (c.type !== "remote") continue;
       expect(c.id && c.discipline && c.source).toBeTruthy();
       expect(c.url.startsWith("https://")).toBe(true);
-      expect(c.auth).toBe("oauth");
+      expect(["none", "oauth"]).toContain(c.auth);
     }
+  });
+
+  // A public, anonymous endpoint: nothing to install, no account, no browser
+  // sign-in. `auth` is what tells setup.ts not to open one, so the value must
+  // survive the type and never leak into the OpenCode config itself.
+  it("models a remote connector that needs no authentication at all", () => {
+    const c: RemoteScienceConnector = {
+      type: "remote",
+      id: "public-health",
+      label: "Public health data",
+      discipline: "public health",
+      description: "read-only endpoint that accepts anonymous requests",
+      source: "example.org",
+      url: "https://health.example.org/mcp",
+      auth: "none",
+    };
+    expect(connectorConfig(c)).toEqual({
+      type: "remote",
+      url: "https://health.example.org/mcp",
+      enabled: true,
+    });
   });
 
   it("registers Elicit as a remote, OAuth-authenticated connector", () => {

@@ -70,6 +70,13 @@ vi.mock("./scienceConnectors", () => ({
       url: "https://elicit.com/api/mcp",
       auth: "oauth",
     },
+    {
+      id: "public-health",
+      label: "Public health data",
+      type: "remote",
+      url: "https://health.example.org/mcp",
+      auth: "none",
+    },
   ],
   connectorConfig: (c: { type?: string; url?: string }) =>
     c.type === "remote"
@@ -165,6 +172,42 @@ describe("setup store", () => {
     // BEFORE the sign-in, so an abandoned login would otherwise leave behind a
     // connector that can never connect, retried on every sidecar start.
     expect(mocks.removeConfigEntry).toHaveBeenCalledWith("mcp", "elicit");
+  });
+
+  // A `none` remote has nothing to sign in to. Driving it through the OAuth
+  // path would throw "does not use OAuth" (the server has no integration) and
+  // then roll back the very entry that was working, so the branch has to skip
+  // the flow entirely — no browser, no "waiting for sign-in" line.
+  it("enables a no-auth remote connector without a sign-in flow", async () => {
+    mocks.listMcpServers.mockResolvedValue([{ name: "public-health", status: "connected" }]);
+
+    await useSetupStore.getState().enableConnector("public-health");
+
+    expect(mocks.addMcpServer).toHaveBeenCalledWith("public-health", {
+      type: "remote",
+      url: "https://health.example.org/mcp",
+      enabled: true,
+    });
+    expect(mocks.startMcpOAuth).not.toHaveBeenCalled();
+    expect(mocks.openExternal).not.toHaveBeenCalled();
+    expect(mocks.removeConfigEntry).not.toHaveBeenCalled();
+    expect(mocks.setupScienceMcp).not.toHaveBeenCalled();
+    const s = useSetupStore.getState();
+    expect(s.connectorId).toBeNull();
+    expect(s.line).toBeNull();
+  });
+
+  // The rollback rule is about a dead entry, not about OAuth: a no-auth server
+  // that never reports connected must not be left in the config either, or it
+  // is retried on every sidecar start and shows as failed with no way back.
+  it("rolls back a no-auth remote connector that never reports connected", async () => {
+    mocks.listMcpServers.mockResolvedValue([{ name: "public-health", status: "failed" }]);
+
+    await useSetupStore.getState().enableConnector("public-health");
+
+    expect(mocks.removeConfigEntry).toHaveBeenCalledWith("mcp", "public-health");
+    expect(mocks.startMcpOAuth).not.toHaveBeenCalled();
+    expect(useSetupStore.getState().connectorId).toBeNull();
   });
 
   // The config PATCH deep-merges the nested `environment`, so a re-add can only

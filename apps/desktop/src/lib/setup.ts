@@ -113,16 +113,24 @@ export const useSetupStore = create<SetupState>((set, get) => ({
     set({ connectorId: id, line: null });
     try {
       if (c.type === "remote") {
-        // Nothing to install — register the vendor's URL, then send the user
-        // to their browser to sign in. `startMcpOAuth` returns immediately
-        // (see its own doc comment for why we don't hold the request open).
+        // Nothing to install — register the vendor's URL, then either send the
+        // user to their browser to sign in, or (auth: "none") just let the
+        // sidecar connect to a public endpoint. `startMcpOAuth` returns
+        // immediately (see its own doc comment for why we don't hold the
+        // request open).
         await getClient()!.addMcpServer(c.id, connectorConfig(c));
         try {
-          const { authorizationUrl } = await getClient()!.startMcpOAuth(c.id);
-          set({ line: "Waiting for browser sign-in…" });
-          await openExternal(authorizationUrl);
+          if (c.auth === "oauth") {
+            const { authorizationUrl } = await getClient()!.startMcpOAuth(c.id);
+            set({ line: "Waiting for browser sign-in…" });
+            await openExternal(authorizationUrl);
+          }
           if (!(await waitForMcpConnected(c.id))) {
-            throw new Error("Sign-in did not complete in time");
+            throw new Error(
+              c.auth === "oauth"
+                ? "Sign-in did not complete in time"
+                : "The server did not accept the connection",
+            );
           }
         } catch (e) {
           // Registration happens BEFORE the sign-in, because OAuth needs a
