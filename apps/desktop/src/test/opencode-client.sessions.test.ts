@@ -138,6 +138,25 @@ describe("OpenCodeClient.listSessions (the sidebar's window)", () => {
     expect(updated).toEqual([...updated].sort((a, b) => b - a));
   });
 
+  // From #194: every child sits ahead of every root in server order, the shape
+  // in which the old window showed no root at all.
+  it("keeps root conversations when subagent sessions fill the newest page", async () => {
+    const children = history(200).map((s, i) => ({ ...s, id: `ses_child_${i}`, title: `child ${i}`, parentID: "ses_root_0" }));
+    const roots = history(300).map((s, i) => ({ ...s, id: `ses_root_${i}`, title: `root ${i}` }));
+    const { fetchImpl } = server([...children, ...roots]);
+    const client = new OpenCodeClient({ baseUrl: BASE, fetchImpl });
+
+    const recent = await client.listSessions();
+    const visible = recent.filter((s) => !s.parentId);
+
+    expect(visible.length).toBeGreaterThanOrEqual(200);
+    expect(visible[0]!.id).toBe("ses_root_0");
+    expect(visible.some((s) => s.id === "ses_root_199")).toBe(true);
+    // The child rows are still handed over: the runtime rebuilds parent links
+    // from them after a reload.
+    expect(recent.some((s) => s.parentId === "ses_root_0")).toBe(true);
+  });
+
   it("pages root sessions with the filter the cursor carries", async () => {
     const rows = history(30);
     for (let i = 0; i < 30; i += 2) rows[i]!.parentID = "ses_1";
