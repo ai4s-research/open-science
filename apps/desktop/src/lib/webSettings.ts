@@ -122,6 +122,20 @@ export async function putAgentModel(agent: string, body: { model?: string; varia
   if (!res.ok) throw await refuse(res);
 }
 
+/** Choose the account agents of `kind` run as when a start names none (null:
+ *  the agent's own sign-in) — Settings' own select, through the gateway. */
+export async function postAccountSelect(kind: string, id: string | null): Promise<void> {
+  const res = await gateway("POST", "/v1/acp/accounts/select", { kind, ...(id ? { id } : {}) });
+  if (!res.ok) throw await refuse(res);
+}
+
+/** Remove an account on the host — folder and keychain login. The gateway
+ *  answers 409 with the reason while anything still runs as it. */
+export async function deleteAccount(kind: string, id: string): Promise<void> {
+  const res = await gateway("DELETE", `/v1/acp/accounts/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`);
+  if (!res.ok) throw await refuse(res);
+}
+
 /** How long a write waits for the window to apply an owner change. The window
  *  answers in well under a second; this only bounds a wedged one. */
 const APPLY_TIMEOUT_MS = 10_000;

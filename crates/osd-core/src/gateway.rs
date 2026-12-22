@@ -409,6 +409,20 @@ pub trait Acp: Send + Sync {
     /// Is this sign-in still running (or its outcome still waiting to be
     /// read)? Same job as `running`: dead entries come off the cap.
     fn login_running(&self, id: &str) -> bool;
+
+    // ---- agent-account management ----
+    //
+    // Settings' own select and remove, relayed. Both change whose credentials
+    // future children run as, so the routes gate them on the owner elevation;
+    // they are implemented by the host because removal must also clear the
+    // login the OS keychain holds, which only the host knows how to do.
+
+    /// Choose the account agents of `kind` run as when the start names none
+    /// (`None`: the agent's own sign-in). The id is verified host-side.
+    fn account_select(&self, kind: &str, id: Option<&str>) -> Result<(), String>;
+    /// Delete an account: its folder AND the login the OS keeps for it.
+    /// Refused with a reason while anything still runs or signs in as it.
+    fn account_remove(&self, kind: &str, id: &str) -> Result<(), String>;
 }
 
 /// A build with no web client bundled. Serving still works — `/v1` is a
@@ -945,6 +959,14 @@ fn audit_call(req: &Request) -> Option<AuditCall> {
                 Some(field("account").map_or_else(|| "new account".into(), |a| format!("sign in again as {a}"))),
             ),
             ("DELETE", ["acp", "login", _]) => call("acp.login_stop", id(2), None),
+            ("POST", ["acp", "accounts", "select"]) => call(
+                "acp.account_select",
+                field("kind"),
+                Some(field("id").map_or_else(|| "the agent's own sign-in".into(), |a| format!("account {a}"))),
+            ),
+            ("DELETE", ["acp", "accounts", _, _]) => {
+                call("acp.account_remove", id(3), id(2).map(|k| format!("kind {k}")))
+            }
             ("DELETE", ["acp", _]) => call("acp.stop", id(1), None),
             // A prompt is a prompt wherever it goes. Anything else a client
             // sends is protocol (responses, cancels); of those, only the reply
@@ -1801,6 +1823,35 @@ fn v1(stream: &mut TcpStream, req: &Request, ctx: &Ctx, rest: &str, who: &Princi
         ("POST", ["acp"]) => acp_start(stream, req, ctx, who),
         ("POST", ["acp", "login"]) => acp_login_start(stream, req, ctx, who),
         (_, ["acp", "login", id, ..]) => acp_login_route(stream, req, ctx, id, &segs[3..], who),
+        // Account select and remove — Settings' own actions, relayed. Behind
+        // the same Allow-agents switch, the owner only, and (as every
+        // settings write) the owner elevation. These arms must sit before the
+        // `["acp", id, ..]` catch-all, like `agents` and `login` above.
+        (_, ["acp", "accounts", ..]) if matches!(who, Principal::User { .. }) => {
+            respond_json(stream, 403, "{\"error\":\"agent accounts are the desktop owner's\"}")
+        }
+        ("POST", ["acp", "accounts", "select"]) | ("DELETE", ["acp", "accounts", _, _]) if ctx.acp().is_none() => {
+            respond_json(stream, 403, "{\"error\":\"agents are off on the desktop\"}")
+        }
+        ("POST", ["acp", "accounts", "select"]) | ("DELETE", ["acp", "accounts", _, _]) if !elevated(req, ctx) => {
+            respond_json(stream, 403, NEEDS_ELEVATION)
+        }
+        ("POST", ["acp", "accounts", "select"]) => {
+            let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
+            let kind = body["kind"].as_str().unwrap_or_default();
+            let id = body["id"].as_str().filter(|s| !s.is_empty());
+            match ctx.acp().expect("gated above").account_select(kind, id) {
+                Ok(()) => respond_json(stream, 200, "{\"ok\":true}"),
+                Err(e) => respond_json(stream, 400, &err_json(&e)),
+            }
+        }
+        ("DELETE", ["acp", "accounts", kind, id]) => {
+            // In-use refusals read as conflicts: stop what runs, then remove.
+            match ctx.acp().expect("gated above").account_remove(kind, id) {
+                Ok(()) => respond_json(stream, 200, "{\"ok\":true}"),
+                Err(e) => respond_json(stream, 409, &err_json(&e)),
+            }
+        }
         (_, ["acp", id, ..]) => acp_route(stream, req, ctx, id, &segs[2..], who),
         ("GET", ["mux"]) => mux_open(stream, ctx, who),
         ("POST", ["mux", id]) => mux_change(stream, req, ctx, id, who),
@@ -5237,6 +5288,8 @@ mod tests {
         logins: Mutex<HashMap<String, (String, Option<String>)>>,
         typed: Mutex<HashMap<String, Vec<String>>>,
         cancelled: Mutex<Vec<String>>,
+        selected: Mutex<Vec<(String, Option<String>)>>,
+        removed: Mutex<Vec<(String, String)>>,
     }
 
     enum FakeFeed {
@@ -5328,6 +5381,20 @@ mod tests {
         fn login_running(&self, id: &str) -> bool {
             self.logins.lock().unwrap().contains_key(id)
         }
+
+        // Account management: record what was asked; "busy" refuses a remove,
+        // standing in for the host's running-children check.
+        fn account_select(&self, kind: &str, id: Option<&str>) -> Result<(), String> {
+            self.selected.lock().unwrap().push((kind.to_string(), id.map(str::to_string)));
+            Ok(())
+        }
+        fn account_remove(&self, kind: &str, id: &str) -> Result<(), String> {
+            if id == "busy" {
+                return Err("an agent is still running as this account — stop it first".into());
+            }
+            self.removed.lock().unwrap().push((kind.to_string(), id.to_string()));
+            Ok(())
+        }
     }
 
     /// A gateway with ACP on, a published agent, a signed-in account and a
@@ -5351,6 +5418,51 @@ mod tests {
         let (_, login) = call_as(port, "POST", "/v1/login", None, r#"{"name":"erin","password":"a long password"}"#);
         let session = serde_json::from_str::<serde_json::Value>(&login).unwrap()["token"].as_str().unwrap().to_string();
         (env, dir, fake, state, port, format!("Bearer {session}"))
+    }
+
+    #[test]
+    fn web_account_select_and_remove_are_owner_elevated_and_host_checked() {
+        let (env, dir, fake, state, port, account) = acp_gateway("acctmgmt");
+        let select = r#"{"kind":"claude","id":"acct-1"}"#;
+
+        // Behind the Allow-agents switch, like the rest of the relay.
+        assert_eq!(call(port, "POST", "/v1/acp/accounts/select", select).0, 403);
+        set_gateway_config(&env, &state, true, false, "full".into(), None, false, true).unwrap();
+
+        // The owner only, and only elevated: both change whose credentials
+        // future children run as.
+        assert_eq!(call_as(port, "POST", "/v1/acp/accounts/select", Some(&account), select).0, 403);
+        let (status, body) = call(port, "POST", "/v1/acp/accounts/select", select);
+        assert_eq!(status, 403);
+        assert!(body.contains("\"elevate\":true"), "{body}");
+        crate::web_accounts::owner_set(&env, "open sesame now").unwrap();
+        let (_, body) = call(port, "POST", "/v1/owner/elevate", r#"{"passphrase":"open sesame now"}"#);
+        let lift = serde_json::from_str::<serde_json::Value>(&body).unwrap()["token"].as_str().unwrap().to_string();
+        let lifted = format!("x-osd-elevation: {lift}\r\n");
+        assert_eq!(call_as(port, "POST", "/v1/acp/accounts/select", Some(&account), select).0, 403, "an account never manages accounts");
+
+        assert_eq!(call_with(port, "POST", "/v1/acp/accounts/select", &lifted, select).0, 200);
+        assert_eq!(call_with(port, "POST", "/v1/acp/accounts/select", &lifted, r#"{"kind":"claude"}"#).0, 200);
+        assert_eq!(
+            *fake.selected.lock().unwrap(),
+            vec![("claude".to_string(), Some("acct-1".to_string())), ("claude".to_string(), None)],
+        );
+
+        // A remove the host refuses (something still runs as it) is a conflict.
+        let (status, body) = call_with(port, "DELETE", "/v1/acp/accounts/claude/busy", &lifted, "");
+        assert_eq!(status, 409);
+        assert!(body.contains("stop it first"), "{body}");
+        assert_eq!(call_with(port, "DELETE", "/v1/acp/accounts/claude/acct-1", &lifted, "").0, 200);
+        assert_eq!(*fake.removed.lock().unwrap(), vec![("claude".to_string(), "acct-1".to_string())]);
+
+        let audit = crate::audit::query(&env, &crate::audit::Filter::default()).unwrap();
+        let actions: Vec<_> = audit.iter().map(|e| e.action.as_str()).collect();
+        assert!(
+            actions.contains(&"acp.account_select") && actions.contains(&"acp.account_remove"),
+            "{actions:?}"
+        );
+        stop(&env, &state);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

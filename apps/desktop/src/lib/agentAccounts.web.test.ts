@@ -8,6 +8,7 @@ vi.mock("./webMode", () => ({
   gatewayToken: () => "tok",
 }));
 vi.mock("./gatewayMux", () => ({ follow: vi.fn() }));
+vi.mock("./webSettings", () => ({ postAccountSelect: vi.fn(), deleteAccount: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: () => {
     throw new Error("the web client must not use Tauri IPC");
@@ -18,12 +19,17 @@ const { useAccountsStore, startLogin } = await import("./agentAccounts");
 const { gatewayGet } = await import("./webMode");
 const { follow } = await import("./gatewayMux");
 const { setWebAcpAgents } = await import("./acpAgents");
+const { postAccountSelect, deleteAccount } = await import("./webSettings");
 const get = vi.mocked(gatewayGet);
 const muxFollow = vi.mocked(follow);
+const select = vi.mocked(postAccountSelect);
+const del = vi.mocked(deleteAccount);
 
 beforeEach(() => {
   get.mockReset();
   muxFollow.mockReset();
+  select.mockReset().mockResolvedValue(undefined);
+  del.mockReset().mockResolvedValue(undefined);
   useAccountsStore.setState({ byKind: {}, defaults: {} });
   setWebAcpAgents([{ id: "cli-claude-code", name: "Claude Code" }]);
 });
@@ -84,6 +90,49 @@ describe("accounts in the web client", () => {
     get.mockRejectedValue(new Error("HTTP 403"));
     await expect(useAccountsStore.getState().load("claude")).resolves.toBeUndefined();
     expect(useAccountsStore.getState().byKind).toEqual({});
+  });
+});
+
+describe("choosing and removing accounts in the web client", () => {
+  it("posts the choice to the desktop, which its terminals follow", async () => {
+    await useAccountsStore.getState().setDefault("cli-claude-code", "acct-1");
+    expect(select).toHaveBeenCalledWith("claude", "acct-1");
+    expect(useAccountsStore.getState().defaults["cli-claude-code"]).toBe("acct-1");
+
+    // Back to the agent's own sign-in.
+    await useAccountsStore.getState().setDefault("cli-claude-code", null);
+    expect(select).toHaveBeenLastCalledWith("claude", null);
+    expect(useAccountsStore.getState().defaults["cli-claude-code"]).toBeUndefined();
+  });
+
+  it("drops the local pick when the desktop refuses the switch", async () => {
+    useAccountsStore.setState({ defaults: { "cli-claude-code": "acct-1" } });
+    select.mockRejectedValue(new Error("owner passphrase needed"));
+    await expect(useAccountsStore.getState().setDefault("cli-claude-code", "acct-2")).rejects.toThrow(
+      "owner passphrase needed",
+    );
+    // Not acct-2: conversations here must not run on an account the desktop
+    // never switched to.
+    expect(useAccountsStore.getState().defaults["cli-claude-code"]).toBe("acct-1");
+  });
+
+  it("removes through the gateway and clears a default pointing at the account", async () => {
+    get.mockResolvedValue({ accounts: { claude: [] } });
+    useAccountsStore.setState({ defaults: { "cli-claude-code": "acct-1" } });
+    await useAccountsStore.getState().remove("claude", "acct-1");
+    expect(del).toHaveBeenCalledWith("claude", "acct-1");
+    expect(select).toHaveBeenCalledWith("claude", null);
+    expect(useAccountsStore.getState().defaults["cli-claude-code"]).toBeUndefined();
+    // The list is read again, so the row disappears.
+    expect(get).toHaveBeenCalledWith("/v1/acp/agents");
+  });
+
+  it("keeps the row and the default when the desktop refuses the removal", async () => {
+    useAccountsStore.setState({ defaults: { "cli-claude-code": "acct-1" } });
+    del.mockRejectedValue(new Error("an agent is still running as this account — stop it first"));
+    await expect(useAccountsStore.getState().remove("claude", "acct-1")).rejects.toThrow("stop it first");
+    expect(select).not.toHaveBeenCalled();
+    expect(useAccountsStore.getState().defaults["cli-claude-code"]).toBe("acct-1");
   });
 });
 

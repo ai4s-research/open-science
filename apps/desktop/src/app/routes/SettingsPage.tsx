@@ -1101,6 +1101,10 @@ function SettingsPageContent() {
 
         {/* ---- Agents: which ones run conversations, their accounts ---- */}
         {section === "agents" && <AgentsCard />}
+        {/* The unlock sits above everything in this section that writes to the
+            desktop: account select/remove here, and the registry keys and
+            per-agent models below. */}
+        {section === "agents" && isGatewayWeb && !webUser && <OwnerUnlock />}
         {section === "agents" && isGatewayWeb && <WebAgentAccounts />}
 
         {/* ---- OpenCode: default model ---- */}
@@ -1534,12 +1538,10 @@ function SettingsPageContent() {
              After Providers on purpose: those supply the models these rows pick
              from, so a reader meets the supply before the assignment. */}
         {section === "agents" && isGatewayWeb && !webUser && (
-          <>
-            <OwnerUnlock />
-            {/* approval.mode, from the same registry `osd settings` reads. */}
-            {/* eslint-disable-next-line i18next/no-literal-string -- a SettingsSection key, not UI copy */}
-            <WebRegistrySection section="agents" />
-          </>
+          // approval.mode, from the same registry `osd settings` reads. The
+          // unlock bar is at the top of the section.
+          // eslint-disable-next-line i18next/no-literal-string -- a SettingsSection key, not UI copy
+          <WebRegistrySection section="agents" />
         )}
         {section === "agents" && (isTauri || (isGatewayWeb && !webUser)) && <AgentModelsCard providers={providers} />}
 

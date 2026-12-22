@@ -60,6 +60,9 @@ struct Agent {
     /// The `sessions/<pid>.json` record this start left in its account's
     /// folder, removed when the child goes (see `start_blocking`).
     session_marker: Option<std::path::PathBuf>,
+    /// The account this child runs as, so a remove can refuse while it lives
+    /// (`agent_accounts::remove_checked`).
+    account: Option<AccountRef>,
 }
 
 /// A gateway-started child's line feed (#14, web client). The desktop window's
@@ -449,6 +452,7 @@ fn start_blocking(
             stdin,
             logged_stdin: false,
             session_marker,
+            account,
         },
     );
     crate::debug_log::append(&app, &format!("[acp] child started pid={pid}"));
@@ -544,6 +548,17 @@ pub fn acp_running(app: AppHandle) -> Vec<String> {
         }
     }
     live
+}
+
+/// Does any live supervised child run as this account? `remove_checked` asks
+/// before deleting the account's folder and keychain login out from under it.
+pub(crate) fn child_running_as(app: &AppHandle, kind: &str, id: &str) -> bool {
+    let state = app.state::<AcpState>();
+    let mut agents = state.agents.lock().unwrap();
+    agents.values_mut().any(|a| {
+        a.account.as_ref().is_some_and(|acc| acc.kind == kind && acc.id == id)
+            && matches!(a.child.try_wait(), Ok(None))
+    })
 }
 
 /// The gateway's door to this supervisor (#14, web client direction): web
@@ -649,6 +664,19 @@ impl osd_core::gateway::Acp for GatewayAcp {
     fn login_running(&self, id: &str) -> bool {
         crate::agent_accounts::login_running(&self.0, id) || relay_live(&self.0.state::<AcpState>().login_relays, id)
     }
+
+    // Settings' own select and remove (`agent_accounts.rs`), with the check a
+    // remote caller cannot make by looking at the screen: a remove is refused
+    // while anything still runs or signs in as the account.
+    fn account_select(&self, kind: &str, id: Option<&str>) -> Result<(), String> {
+        let kind = osd_core::agent_accounts::AgentKind::parse(kind)?;
+        crate::agent_accounts::select(&self.0, kind, id).map(|_| ())
+    }
+
+    fn account_remove(&self, kind: &str, id: &str) -> Result<(), String> {
+        let kind = osd_core::agent_accounts::AgentKind::parse(kind)?;
+        crate::agent_accounts::remove_checked(&self.0, kind, id)
+    }
 }
 
 /// The gateway relay's sink for a sign-in's output (see `login_start`).
@@ -733,6 +761,7 @@ mod tests {
                 stdin,
                 logged_stdin: false,
                 session_marker: None,
+                account: None,
             },
         );
 

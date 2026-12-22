@@ -541,12 +541,17 @@ pub fn launch_env(app: &AppHandle, kind: AgentKind, id: &str) -> Result<agent_ac
 /// already open. Returns the account's folder.
 #[tauri::command(async)]
 pub fn agent_account_select(app: AppHandle, kind: String, id: Option<String>) -> Result<Option<String>, String> {
-    let kind = AgentKind::parse(&kind)?;
-    let data = data_dir(&app);
+    select(&app, AgentKind::parse(&kind)?, id.as_deref())
+}
+
+/// The selection itself, shared with the gateway relay: verify the id, make
+/// sure the folder stands, persist the choice.
+pub(crate) fn select(app: &AppHandle, kind: AgentKind, id: Option<&str>) -> Result<Option<String>, String> {
+    let data = data_dir(app);
     let home = match id {
         Some(id) => {
-            agent_accounts::find(&data, kind, &id)?;
-            let home = agent_accounts::home_dir(&data, kind, &id)?;
+            agent_accounts::find(&data, kind, id)?;
+            let home = agent_accounts::home_dir(&data, kind, id)?;
             agent_accounts::prepare(kind, &home)?;
             Some(home.display().to_string())
         }
@@ -554,6 +559,40 @@ pub fn agent_account_select(app: AppHandle, kind: String, id: Option<String>) ->
     };
     osd_core::runtime::write_atomic(&agent_accounts::selection_file(&data, kind), home.as_deref().unwrap_or(""))?;
     Ok(home)
+}
+
+/// Is a sign-in (the desktop's or a relayed one — both live in this map)
+/// still running for this account?
+fn login_in_flight(app: &AppHandle, kind: AgentKind, id: &str) -> bool {
+    let state = app.state::<AccountsState>();
+    let logins = state.logins.lock().unwrap();
+    logins.values().any(|l| l.kind == kind && l.account_id == id)
+}
+
+/// A remove for a caller who cannot see this screen (the gateway): refused
+/// with the reason while anything still runs or signs in as the account —
+/// deleting the folder and keychain login out from under a live child would
+/// strand it, and a finishing sign-in would recreate an unlisted ghost folder.
+pub(crate) fn remove_checked(app: &AppHandle, kind: AgentKind, id: &str) -> Result<(), String> {
+    let data = data_dir(app);
+    agent_accounts::find(&data, kind, id)?;
+    if login_in_flight(app, kind, id) {
+        return Err("a sign-in for this account is still running — finish or cancel it first".into());
+    }
+    let kind_word = match kind {
+        AgentKind::Claude => "claude",
+        AgentKind::Codex => "codex",
+    };
+    if crate::acp::child_running_as(app, kind_word, id) {
+        return Err("an agent is still running as this account — stop it first".into());
+    }
+    if let Ok(home) = agent_accounts::home_dir(&data, kind, id) {
+        if crate::plan_usage::claude_running_in(&home) {
+            return Err("a CLI is still running as this account — close it first".into());
+        }
+    }
+    discard(app, kind, id);
+    Ok(())
 }
 
 /// The folder an account runs in, for a terminal resuming its conversation.

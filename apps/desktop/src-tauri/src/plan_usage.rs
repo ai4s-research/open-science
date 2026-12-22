@@ -614,7 +614,7 @@ fn merge(mut primary: Vec<RateLimitWindow>, extra: Option<&Vec<RateLimitWindow>>
 
 /// Whether a Claude is running as this config folder. Claude Code keeps
 /// `sessions/<pid>.json` in the folder for each running instance.
-fn claude_running_in(home: &Path) -> bool {
+pub(crate) fn claude_running_in(home: &Path) -> bool {
     let Ok(entries) = std::fs::read_dir(home.join("sessions")) else {
         return false;
     };

@@ -10,6 +10,7 @@ import { create } from "zustand";
 import { loadAcpAgents } from "./acpAgents";
 import { isTauri } from "./tauri";
 import { gatewayGet, gatewayOrigin, gatewayToken, isGatewayWeb } from "./webMode";
+import { deleteAccount, postAccountSelect } from "./webSettings";
 
 export type AccountKind = "claude" | "codex";
 
@@ -150,7 +151,8 @@ export const useAccountsStore = create<AccountsStore>((set, get) => ({
     set({ byKind: { ...get().byKind, [kind]: view } });
   },
   remove: async (kind, id) => {
-    await call("agent_account_remove", { kind, id });
+    if (isGatewayWeb) await deleteAccount(kind, id);
+    else await call("agent_account_remove", { kind, id });
     // A removed account cannot stay the default.
     for (const [base, account] of Object.entries(get().defaults)) {
       if (account === id && accountKindOf(base) === kind) await get().setDefault(base, null);
@@ -158,12 +160,24 @@ export const useAccountsStore = create<AccountsStore>((set, get) => ({
     await get().load(kind);
   },
   setDefault: async (baseAgentId, account) => {
-    const defaults = { ...get().defaults };
+    const previous = get().defaults;
+    const defaults = { ...previous };
     if (account) defaults[baseAgentId] = account;
     else delete defaults[baseAgentId];
     writeDefaults(defaults);
     set({ defaults });
-    const home = await selectTerminalAccount(baseAgentId, account);
+    let home;
+    try {
+      home = await selectTerminalAccount(baseAgentId, account);
+    } catch (err) {
+      // The desktop refused the switch (over the gateway: no live elevation,
+      // or the account is busy). The local pick must not outlive it, or this
+      // client would quietly start conversations on an account the desktop
+      // never switched to.
+      writeDefaults(previous);
+      set({ defaults: previous });
+      throw err;
+    }
     const kind = accountKindOf(baseAgentId);
     if (kind && home !== undefined) set({ terminalHomes: { ...get().terminalHomes, [kind]: home } });
     return home;
@@ -227,7 +241,14 @@ async function webAccountsView(kind: AccountKind): Promise<{ view: AccountsView;
  *  started on. */
 async function selectTerminalAccount(baseAgentId: string, account: string | null): Promise<string | null | undefined> {
   const kind = accountKindOf(baseAgentId);
-  if (!isTauri || !kind) return undefined;
+  if (!kind) return undefined;
+  if (isGatewayWeb) {
+    // The same choice, through the gateway (owner + elevation): the desktop
+    // and its terminals follow it, exactly as if made in desktop Settings.
+    await postAccountSelect(kind, account);
+    return undefined;
+  }
+  if (!isTauri) return undefined;
   return call<string | null>("agent_account_select", { kind, id: account });
 }
 
