@@ -197,12 +197,19 @@ Decisions worth recording:
   cross the wire; the OAuth exchange, like the resulting login, stays on the
   host. The outcome rides the relay's `exit` frame as a JSON object the host
   builds, so the command's own output (which arrives only as `d` lines) can
-  never counterfeit it. Token principal only: a named web account may run
-  agents, but accounts are the owner's credentials. This also added "sign in
-  again" INTO an existing account's folder — desktop and web alike — which the
-  add-only flow refused as a duplicate; on a mismatch (someone else answered
-  the link) the account is kept and every start keeps failing loudly, exactly
-  as the existing identity check already ensured.
+  never counterfeit it. That outcome names the account signed in (the CLI's
+  own confirmation) — deliberate, and fine, because only the token principal
+  ever receives it. Two narrow caveats are accepted: the outcome is audited
+  (`acp.login_done`) only while a follower is attached — an unwatched sign-in
+  times out and leaves only its always-audited `acp.login` start — and the
+  typed code is never audited at all. Token principal only: a named web
+  account may run agents, but accounts are the owner's credentials. This also
+  added "sign in again" INTO an existing account's folder — desktop and web
+  alike — which the add-only flow refused as a duplicate; on a mismatch
+  (someone else answered the link) the just-written login is wiped and the
+  account is kept signed out, so ACP starts, terminals, and the usage poller —
+  only the first of which re-checks identity — all fail loudly rather than
+  ever running as someone else.
 - **The host leaves the session record the SDK does not.** The usage poller
   renews an added Claude account's login only while no Claude runs as it,
   reading the `sessions/<pid>.json` records the interactive CLI keeps. The ACP

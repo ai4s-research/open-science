@@ -273,7 +273,10 @@ fn start_blocking(
             match existing.child.try_wait() {
                 Ok(None) => return Ok(()),
                 _ => {
-                    agents.remove(&agent_id);
+                    let removed = agents.remove(&agent_id);
+                    if let Some(marker) = removed.and_then(|a| a.session_marker) {
+                        let _ = std::fs::remove_file(marker);
+                    }
                 }
             }
         }
@@ -618,7 +621,10 @@ impl osd_core::gateway::Acp for GatewayAcp {
             relays.insert(id.to_string(), Relay::Buffering(Vec::new(), 0, None));
         }
         let notify = std::sync::Arc::new(RelayNotify { app: self.0.clone(), id: id.to_string() });
-        let started = crate::agent_accounts::begin_login(&self.0, kind, id.to_string(), account.map(str::to_string), notify);
+        // relayed: the user is at a browser somewhere else, so Codex must
+        // sign in by device code, not its localhost callback.
+        let started =
+            crate::agent_accounts::begin_login(&self.0, kind, id.to_string(), account.map(str::to_string), true, notify);
         if started.is_err() {
             state.login_relays.lock().unwrap().remove(id);
         }
@@ -726,6 +732,7 @@ mod tests {
                 child,
                 stdin,
                 logged_stdin: false,
+                session_marker: None,
             },
         );
 
@@ -746,13 +753,13 @@ mod tests {
 
         let state = AcpState::default();
         // A desktop child (no relay): lines pass by untouched.
-        assert!(relay_line(&state, "desktop", "{}"));
+        assert!(relay_line(&state.relays, "desktop", "{}"));
 
         state.relays.lock().unwrap().insert("wa1".into(), Relay::Buffering(Vec::new(), 0, None));
-        assert!(relay_line(&state, "wa1", "{\"first\":1}"));
-        assert!(relay_line(&state, "wa1", "{\"second\":2}"));
+        assert!(relay_line(&state.relays, "wa1", "{\"first\":1}"));
+        assert!(relay_line(&state.relays, "wa1", "{\"second\":2}"));
         // The child ends before anyone attached: the feed keeps the exit too.
-        relay_exit(&state, "wa1", "agent exited (code 1)".into());
+        relay_exit(&state.relays, "wa1", "agent exited (code 1)".into());
 
         let mut relays = state.relays.lock().unwrap();
         let Some(Relay::Buffering(held, _, _)) = relays.get_mut("wa1") else {
@@ -771,8 +778,8 @@ mod tests {
         let state = AcpState::default();
         let (tx, rx) = std::sync::mpsc::channel();
         state.relays.lock().unwrap().insert("wa2".into(), Relay::Attached(tx));
-        assert!(relay_line(&state, "wa2", "{\"live\":1}"));
-        relay_exit(&state, "wa2", "agent exited (code 0)".into());
+        assert!(relay_line(&state.relays, "wa2", "{\"live\":1}"));
+        relay_exit(&state.relays, "wa2", "agent exited (code 0)".into());
         assert!(matches!(rx.recv().unwrap(), AcpFeed::Line(l) if l.contains("live")));
         assert!(matches!(rx.recv().unwrap(), AcpFeed::Exit(_)));
         // The exit ends the relay: a later line meets no entry and passes by.
@@ -789,7 +796,7 @@ mod tests {
         let chunk = "x".repeat(8 * 1024);
         let mut overflowed = false;
         for _ in 0..=(RELAY_BUFFER_MAX / chunk.len()) {
-            if !relay_line(&state, "wa3", &chunk) {
+            if !relay_line(&state.relays, "wa3", &chunk) {
                 overflowed = true;
                 break;
             }

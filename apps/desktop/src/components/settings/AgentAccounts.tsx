@@ -11,6 +11,7 @@ import {
   accountHome,
   accountLabel,
   linkIn,
+  plainLine,
   startLogin,
   useAccountsStore,
   type AccountKind,
@@ -206,6 +207,9 @@ export function SignIn({
   const { t } = useTranslation(["settings", "common"]);
   const [phase, setPhase] = useState<Phase>({ name: "starting" });
   const [link, setLink] = useState<string | null>(null);
+  /** What the sign-in printed after its link: Codex's device flow puts the
+   *  one-time code to type into the page there, so it must be shown. */
+  const [said, setSaid] = useState<string[]>([]);
   const [code, setCode] = useState("");
   const [copied, setCopied] = useState(false);
   const [codeError, setCodeError] = useState<string | null>(null);
@@ -220,13 +224,15 @@ export function SignIn({
     let ended = false;
     setPhase({ name: "starting" });
     setLink(null);
+    setSaid([]);
     setCode("");
     setCodeError(null);
     void startLogin(
       kind,
       {
-        onLine: (line) => {
+        onLine: (raw) => {
           if (!live) return;
+          const line = plainLine(raw);
           const found = linkIn(line);
           if (found) {
             setLink((prev) => prev ?? found);
@@ -239,7 +245,12 @@ export function SignIn({
             setPhase({ name: "ready" });
             return;
           }
-          if (!line.endsWith(">")) lastSaid.current = line;
+          if (!line.endsWith(">")) {
+            lastSaid.current = line;
+            // Keep the tail of what it said after the link appeared — the
+            // device flow's one-time code arrives there.
+            setSaid((prev) => (line ? [...prev, line].slice(-4) : prev));
+          }
         },
         onDone: (result) => {
           ended = true;
@@ -282,7 +293,11 @@ export function SignIn({
     if (!value || !session.current || phase.name !== "ready") return;
     setCodeError(null);
     setPhase({ name: "verifying" });
-    void session.current.input(value).catch(() => setPhase({ name: "ready" }));
+    void session.current.input(value).catch((err) => {
+      // The refusal has a reason (too long, the sign-in ended): show it.
+      setCodeError(err instanceof Error ? err.message : String(err));
+      setPhase({ name: "ready" });
+    });
   };
 
   const failed = phase.name === "failed" ? phase.result : null;
@@ -378,10 +393,19 @@ export function SignIn({
           ) : (
             <Step n={2} title={t("accounts.step2Browser")} dim={!link}>
               {link && (
-                <p className="flex items-center gap-2 text-xs text-muted">
-                  <Loader2 size={12} className="animate-spin" />
-                  {t("accounts.waiting")}
-                </p>
+                <>
+                  {/* The device flow prints a one-time code to type into the
+                      page; relay what the sign-in said so it is visible. */}
+                  {said.length > 0 && (
+                    <pre className="whitespace-pre-wrap break-words rounded-input border border-border bg-surface px-2.5 py-2 font-mono text-xs text-text">
+                      {said.join("\n")}
+                    </pre>
+                  )}
+                  <p className="flex items-center gap-2 text-xs text-muted">
+                    <Loader2 size={12} className="animate-spin" />
+                    {t("accounts.waiting")}
+                  </p>
+                </>
               )}
             </Step>
           )}

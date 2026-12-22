@@ -153,6 +153,18 @@ describe("a sign-in in the web client", () => {
     expect(h.onDone).toHaveBeenCalledTimes(1);
   });
 
+  it("ends the host's sign-in when its own stream drops", async () => {
+    const calls = wireFetch([{ status: 200, body: { id: "wl0011223344556677" } }, { status: 200 }]);
+    const h = handler();
+    await startLogin("claude", h);
+    const { h: mux } = muxEnd();
+    mux.onEnd("drop");
+    expect(h.onDone).toHaveBeenCalledWith({ error: "failed", detail: "the connection to the desktop dropped" });
+    // The dropped tab cannot re-attach the feed, so it frees the host's slot.
+    expect(calls[1].url).toBe("http://gw.test/v1/acp/login/wl0011223344556677");
+    expect(calls[1].init?.method).toBe("DELETE");
+  });
+
   it("refuses to start when the gateway does", async () => {
     wireFetch([{ status: 403, body: { error: "agents are off on the desktop" } }]);
     await expect(startLogin("claude", handler())).rejects.toThrow("agents are off on the desktop");

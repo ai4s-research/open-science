@@ -5,6 +5,7 @@ import { Section } from "./Section";
 import { SignIn } from "./AgentAccounts";
 import { loadAcpAgents } from "@/lib/acpAgents";
 import { accountKindOf, accountLabel, useAccountsStore, type AccountKind } from "@/lib/agentAccounts";
+import { signedInAccount } from "@/lib/webMode";
 import { toast } from "@/lib/toast";
 
 /**
@@ -15,8 +16,9 @@ import { toast } from "@/lib/toast";
  * expired login is fixed without going to the desktop. Credentials never
  * leave it.
  *
- * Only the owner's token gets the account list and the sign-in routes; a
- * named web account sees this section empty and is told why.
+ * Only the owner's token gets the account list and the sign-in routes, so
+ * for a named web account the section does not render at all — its calls
+ * could only be refused.
  */
 export function WebAgentAccounts() {
   const { t } = useTranslation("settings");
@@ -26,6 +28,9 @@ export function WebAgentAccounts() {
    *  account in again — which one. */
   const [signin, setSignin] = useState<{ kind: AccountKind; again?: { id: string; label: string } } | null>(null);
 
+  // Sign-ins are the desktop owner's: a named web account gets no panel.
+  const owner = !signedInAccount();
+
   // The kinds the desktop published an agent for, with the agent's name.
   const kinds = loadAcpAgents().flatMap((a) => {
     const kind = accountKindOf(a.id);
@@ -33,12 +38,13 @@ export function WebAgentAccounts() {
   });
 
   useEffect(() => {
+    if (!owner) return;
     for (const { kind } of kinds) void load(kind).catch(() => {});
     // The published list is read once per render pass; its kinds are stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [load]);
+  }, [load, owner]);
 
-  if (kinds.length === 0) return null;
+  if (!owner || kinds.length === 0) return null;
 
   return (
     <Section title={t("accounts.webTitle")} hint={t("accounts.webHint")}>

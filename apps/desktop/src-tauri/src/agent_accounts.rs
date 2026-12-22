@@ -195,7 +195,7 @@ pub fn agent_account_login(app: AppHandle, kind: String) -> Result<String, Strin
     let kind = AgentKind::parse(&kind)?;
     let login_id = format!("login-{}", osd_core::runtime::random_hex(5));
     let notify = Arc::new(EmitNotify { app: app.clone(), login_id: login_id.clone() });
-    begin_login(&app, kind, login_id.clone(), None, notify)?;
+    begin_login(&app, kind, login_id.clone(), None, false, notify)?;
     Ok(login_id)
 }
 
@@ -208,17 +208,21 @@ pub fn agent_account_relogin(app: AppHandle, kind: String, id: String) -> Result
     let kind = AgentKind::parse(&kind)?;
     let login_id = format!("login-{}", osd_core::runtime::random_hex(5));
     let notify = Arc::new(EmitNotify { app: app.clone(), login_id: login_id.clone() });
-    begin_login(&app, kind, login_id.clone(), Some(id), notify)?;
+    begin_login(&app, kind, login_id.clone(), Some(id), false, notify)?;
     Ok(login_id)
 }
 
 /// The engine both commands and the gateway relay share: run the agent's own
 /// sign-in command, stream what it prints, and judge the outcome when it ends.
+/// `relayed` says the user is NOT at this machine: Codex then signs in by
+/// device code (link + one-time code, finished on any device) instead of its
+/// localhost callback, which only a browser on this host can reach.
 pub(crate) fn begin_login(
     app: &AppHandle,
     kind: AgentKind,
     login_id: String,
     existing: Option<String>,
+    relayed: bool,
     notify: Arc<dyn LoginNotify>,
 ) -> Result<(), String> {
     let data = data_dir(app);
@@ -244,6 +248,7 @@ pub(crate) fn begin_login(
             cmd.env("BROWSER", "true");
             cmd.args(["auth", "login", "--claudeai"])
         }
+        AgentKind::Codex if relayed => cmd.args(["login", "--device-auth"]),
         AgentKind::Codex => cmd.args(["login"]),
     };
     let mut child = match cmd
@@ -335,9 +340,10 @@ fn finish_login(
             break None; // cancelled: the canceller cleans up
         };
         match login.child.try_wait() {
-            Ok(Some(_)) => {
+            Ok(Some(status)) => {
+                let completed = status.success();
                 let login = logins.remove(&login_id);
-                break login;
+                break login.map(|l| (l, completed));
             }
             Ok(None) if started.elapsed() < LOGIN_TIMEOUT => {}
             _ => {
@@ -345,7 +351,8 @@ fn finish_login(
                 if let Some(mut login) = login {
                     let _ = login.child.kill();
                     let _ = login.child.wait();
-                    break Some(login);
+                    // Timed out or unreadable: NOT a completed sign-in.
+                    break Some((login, false));
                 }
                 break None;
             }
@@ -353,13 +360,21 @@ fn finish_login(
         drop(logins);
         std::thread::sleep(Duration::from_millis(200));
     };
-    let Some(login) = ended else {
+    let Some((login, completed)) = ended else {
         return;
     };
     let (account_id, fresh) = (login.account_id, login.fresh);
     let data = data_dir(&app);
     let outcome: Result<Account, (&'static str, Option<String>)> = match identity(&app, kind, Some(&home)) {
         None => {
+            let said = last_said.lock().unwrap().clone();
+            Err(("not-signed-in", (!said.is_empty()).then_some(said)))
+        }
+        // An existing account's folder already holds a login — expired, but
+        // one its agent still names as signed in. Only a sign-in whose
+        // command SUCCEEDED may read as done; a failed or timed-out one
+        // would otherwise report the old login as a fresh success.
+        Some(_) if !fresh && !completed => {
             let said = last_said.lock().unwrap().clone();
             Err(("not-signed-in", (!said.is_empty()).then_some(said)))
         }
@@ -383,11 +398,14 @@ fn finish_login(
                 let account = Account { id: account_id.clone(), kind, identity: who, added_at_ms: was.added_at_ms };
                 agent_accounts::save(&data, &account).map(|()| account).map_err(|e| ("failed", Some(e)))
             }
-            // Someone ELSE answered the link. The folder now holds their
-            // login; it is not discarded — it is still the user's account
-            // entry — and `launch_env`'s identity check keeps anything from
-            // running as the wrong person until a correct sign-in.
-            Ok(_) => Err(("wrong-account", who.email.clone())),
+            // Someone ELSE answered the link. Their login must not stay: a
+            // terminal, or the usage poller, would quietly run as them (only
+            // ACP starts re-check identity). The account entry stays — its
+            // own login was expired anyway, so wiping loses nothing.
+            Ok(_) => {
+                wipe_login(kind, &home);
+                Err(("wrong-account", who.email.clone()))
+            }
         },
     };
     let done = match outcome {
@@ -406,15 +424,25 @@ fn finish_login(
 #[tauri::command]
 pub fn agent_account_login_input(app: AppHandle, login_id: String, text: String) -> Result<(), String> {
     let state = app.state::<AccountsState>();
-    let mut logins = state.logins.lock().unwrap();
-    let stdin = logins
-        .get_mut(&login_id)
-        .and_then(|l| l.stdin.as_mut())
-        .ok_or("this sign-in has ended")?;
-    stdin
+    // The write happens OUTSIDE the lock: a command that never reads its stdin
+    // (Codex) can block a write once the pipe fills, and the sign-ins lock
+    // sits under locks every gateway request may take.
+    let mut stdin = {
+        let mut logins = state.logins.lock().unwrap();
+        logins
+            .get_mut(&login_id)
+            .and_then(|l| l.stdin.take())
+            .ok_or("this sign-in has ended")?
+    };
+    let written = stdin
         .write_all(format!("{}\n", text.trim()).as_bytes())
         .and_then(|()| stdin.flush())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string());
+    // Put it back for the next code, if the sign-in is still running.
+    if let Some(login) = state.logins.lock().unwrap().get_mut(&login_id) {
+        login.stdin = Some(stdin);
+    }
+    written
 }
 
 #[tauri::command]
@@ -435,6 +463,29 @@ pub fn agent_account_remove(app: AppHandle, kind: String, id: String) -> Result<
     let kind = AgentKind::parse(&kind)?;
     discard(&app, kind, &id);
     Ok(())
+}
+
+/// Remove only the LOGIN a folder holds — the keychain entry (Claude, macOS),
+/// `.credentials.json` (Claude elsewhere) or `auth.json` (Codex) — keeping the
+/// folder and the account entry. What a sign-in answered by the wrong person
+/// must leave behind: signed out, still the user's account.
+fn wipe_login(kind: AgentKind, home: &Path) {
+    match kind {
+        AgentKind::Claude => {
+            #[cfg(target_os = "macos")]
+            {
+                let _ = crate::runtime::quiet_command("security")
+                    .args(["delete-generic-password", "-s", &agent_accounts::claude_keychain_service(home)])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            }
+            let _ = std::fs::remove_file(home.join(".credentials.json"));
+        }
+        AgentKind::Codex => {
+            let _ = std::fs::remove_file(home.join("auth.json"));
+        }
+    }
 }
 
 /// Delete an account's folder and, on macOS, Claude Code's keychain entry for

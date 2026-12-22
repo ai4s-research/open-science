@@ -343,6 +343,15 @@ async function startWebLogin(kind: AccountKind, handlers: LoginHandlers, again?:
             /* an unreadable outcome falls through to the generic failure */
           }
         }
+        if (why === "drop" && !over) {
+          // This tab's stream died (phones background it readily). The
+          // sign-in on the desktop would otherwise wait out its ten-minute
+          // timeout holding a slot — and its feed, attached once, cannot be
+          // picked up again — so end it; "Start again" mints a fresh one.
+          void fetch(`${gatewayOrigin()}/v1/acp/login/${encodeURIComponent(id)}`, { method: "DELETE", headers: auth }).catch(
+            () => {},
+          );
+        }
         done({
           error: "failed",
           detail:
@@ -357,7 +366,13 @@ async function startWebLogin(kind: AccountKind, handlers: LoginHandlers, again?:
     loginId: id,
     input: async (text) => {
       const sent = await post(`/v1/acp/login/${encodeURIComponent(id)}/input`, { text });
-      if (!sent.ok) throw new Error(`HTTP ${sent.status}`);
+      if (!sent.ok) {
+        const why = await sent
+          .json()
+          .then((j: { error?: string }) => j.error)
+          .catch(() => null);
+        throw new Error(why ?? `HTTP ${sent.status}`);
+      }
     },
     cancel: async () => {
       if (over) return;
@@ -370,9 +385,16 @@ async function startWebLogin(kind: AccountKind, handlers: LoginHandlers, again?:
   };
 }
 
+/** A sign-in command's line without its terminal colors: Codex colors its
+ *  links and codes, and an ANSI reset glued to a URL breaks it. */
+export function plainLine(line: string): string {
+  // eslint-disable-next-line no-control-regex
+  return line.replace(/\u001b\[[0-9;]*m/g, "").trim();
+}
+
 /** The first web link in a line the sign-in printed. */
 export function linkIn(line: string): string | null {
-  return line.match(/https:\/\/\S+/)?.[0] ?? null;
+  return plainLine(line).match(/https:\/\/\S+/)?.[0] ?? null;
 }
 
 /** The folder an account runs in, for a terminal that resumes its session. */
