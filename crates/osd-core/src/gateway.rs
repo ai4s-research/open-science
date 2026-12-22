@@ -2539,6 +2539,11 @@ fn acp_agents_list(stream: &mut TcpStream, ctx: &Ctx, who: &Principal) {
     let mut payload = serde_json::json!({ "agents": agents });
     if matches!(who, Principal::Token) {
         let mut accounts = serde_json::Map::new();
+        // The account chosen in Settings for each kind, so a conversation a
+        // web client starts without naming one runs as the desktop would run
+        // it — not as the agent's own sign-in, which lives on the host and
+        // means nothing to a browser.
+        let mut defaults = serde_json::Map::new();
         for kind in [crate::agent_accounts::AgentKind::Claude, crate::agent_accounts::AgentKind::Codex] {
             let list: Vec<serde_json::Value> = crate::agent_accounts::list(ctx.env.data_dir(), kind)
                 .iter()
@@ -2554,10 +2559,14 @@ fn acp_agents_list(stream: &mut TcpStream, ctx: &Ctx, who: &Principal) {
                 .collect();
             let key = serde_json::to_value(kind).ok().and_then(|v| v.as_str().map(str::to_string));
             if let Some(key) = key {
-                accounts.insert(key, serde_json::Value::Array(list));
+                accounts.insert(key.clone(), serde_json::Value::Array(list));
+                if let Some(id) = crate::agent_accounts::selected_id(ctx.env.data_dir(), kind) {
+                    defaults.insert(key, serde_json::Value::String(id));
+                }
             }
         }
         payload["accounts"] = serde_json::Value::Object(accounts);
+        payload["defaults"] = serde_json::Value::Object(defaults);
     }
     respond_json(stream, 200, &payload.to_string());
 }
@@ -5017,6 +5026,28 @@ mod tests {
         // An account gets the agents but no account list.
         let (_, for_account) = call_as(port, "GET", "/v1/acp/agents", Some(&account), "");
         assert!(!for_account.contains("\"accounts\""), "{for_account}");
+
+        // The account chosen in Settings is the list's default for its kind,
+        // for the owner only: a conversation a web client starts without
+        // naming an account must run as the desktop would run it.
+        let data = env.data_dir().to_path_buf();
+        let kind = crate::agent_accounts::AgentKind::Claude;
+        let home = crate::agent_accounts::home_dir(&data, kind, "acct-def01").unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(
+            home.parent().unwrap().join("account.json"),
+            r#"{"id":"acct-def01","kind":"claude","email":"d@u.edu","addedAtMs":1}"#,
+        )
+        .unwrap();
+        crate::runtime::write_atomic(
+            &crate::agent_accounts::selection_file(&data, kind),
+            &home.display().to_string(),
+        )
+        .unwrap();
+        let (_, body) = call(port, "GET", "/v1/acp/agents", "");
+        assert!(body.contains(r#""defaults":{"claude":"acct-def01"}"#), "{body}");
+        let (_, for_account) = call_as(port, "GET", "/v1/acp/agents", Some(&account), "");
+        assert!(!for_account.contains("\"defaults\""), "{for_account}");
 
         // Only published ids start, only the owner names an account, and the
         // child runs the published command — never one the client sent.

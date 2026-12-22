@@ -139,8 +139,24 @@ export const useAccountsStore = create<AccountsStore>((set, get) => ({
       // means nothing to ask: the route itself answers 403 while agents are
       // off.
       if (loadAcpAgents().length === 0) return;
-      const view = await webAccountsView(kind).catch(() => null);
-      if (view) set({ byKind: { ...get().byKind, [kind]: view } });
+      const listed = await webAccountsView(kind).catch(() => null);
+      if (!listed) return;
+      set({ byKind: { ...get().byKind, [kind]: listed.view } });
+      // A conversation started here without an account pick runs as the
+      // desktop would run it: the account chosen in Settings, which the
+      // desktop keeps. Seeded in memory only, so a pick made IN this browser
+      // (persisted) keeps winning, and a desktop change reaches the next load.
+      if (listed.chosen) {
+        const defaults = { ...get().defaults };
+        let seeded = false;
+        for (const a of loadAcpAgents()) {
+          if (accountKindOf(a.id) === kind && !(a.id in defaults)) {
+            defaults[a.id] = listed.chosen;
+            seeded = true;
+          }
+        }
+        if (seeded) set({ defaults });
+      }
       return;
     }
     if (!isTauri) return;
@@ -171,22 +187,27 @@ export const useAccountsStore = create<AccountsStore>((set, get) => ({
 /** What the gateway lists for the owner's token (`GET /v1/acp/agents`),
  *  shaped into the store's view. The label stands in for the identity: emails
  *  and org ids stay on the desktop. */
-async function webAccountsView(kind: AccountKind): Promise<AccountsView | null> {
-  const payload = await gatewayGet<{ accounts?: Partial<Record<AccountKind, Array<{ id?: unknown; label?: unknown }>>> }>(
-    "/v1/acp/agents",
-  );
+async function webAccountsView(kind: AccountKind): Promise<{ view: AccountsView; chosen: string | null } | null> {
+  const payload = await gatewayGet<{
+    accounts?: Partial<Record<AccountKind, Array<{ id?: unknown; label?: unknown }>>>;
+    defaults?: Partial<Record<AccountKind, unknown>>;
+  }>("/v1/acp/agents");
   const listed = payload?.accounts?.[kind];
   if (!listed) return null;
+  const chosen = payload?.defaults?.[kind];
   return {
-    default: null,
-    accounts: listed
-      .filter((a): a is { id: string; label?: unknown } => typeof a.id === "string" && !!a.id)
-      .map((a) => ({
-        id: a.id,
-        kind,
-        addedAtMs: 0,
-        ...(typeof a.label === "string" && a.label ? { orgName: a.label } : {}),
-      })),
+    view: {
+      default: null,
+      accounts: listed
+        .filter((a): a is { id: string; label?: unknown } => typeof a.id === "string" && !!a.id)
+        .map((a) => ({
+          id: a.id,
+          kind,
+          addedAtMs: 0,
+          ...(typeof a.label === "string" && a.label ? { orgName: a.label } : {}),
+        })),
+    },
+    chosen: typeof chosen === "string" && chosen ? chosen : null,
   };
 }
 

@@ -24,7 +24,7 @@ const muxFollow = vi.mocked(follow);
 beforeEach(() => {
   get.mockReset();
   muxFollow.mockReset();
-  useAccountsStore.setState({ byKind: {} });
+  useAccountsStore.setState({ byKind: {}, defaults: {} });
   setWebAcpAgents([{ id: "cli-claude-code", name: "Claude Code" }]);
 });
 
@@ -44,6 +44,21 @@ describe("accounts in the web client", () => {
         { id: "acct-2", kind: "claude", addedAtMs: 0 },
       ],
     });
+  });
+
+  it("seed the desktop's chosen account as the default, without overriding a pick made here", async () => {
+    get.mockResolvedValue({
+      accounts: { claude: [{ id: "acct-1", label: "erin@example.com" }] },
+      defaults: { claude: "acct-1" },
+    });
+    await useAccountsStore.getState().load("claude");
+    // A web conversation started without a pick runs as the desktop would.
+    expect(useAccountsStore.getState().defaults["cli-claude-code"]).toBe("acct-1");
+
+    // A pick made in this browser wins over the desktop's choice.
+    useAccountsStore.setState({ defaults: { "cli-claude-code": "acct-9" } });
+    await useAccountsStore.getState().load("claude");
+    expect(useAccountsStore.getState().defaults["cli-claude-code"]).toBe("acct-9");
   });
 
   it("leave the store alone when the gateway lists no accounts", async () => {
