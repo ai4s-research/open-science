@@ -2,6 +2,7 @@
 // app still runs in `pnpm dev`; in the packaged desktop app they invoke Rust commands.
 
 import { isGatewayWeb, gatewayGet, gatewayPost, signedInAccount } from "./webMode";
+import { putAgentModel, putMemory, readSettings, writeSetting } from "./webSettings";
 import type { Specialist } from "./specialists";
 
 export const isTauri =
@@ -226,6 +227,11 @@ export async function readMemory(
   scope: MemoryScope,
   directory?: string | null,
 ): Promise<string> {
+  if (isGatewayWeb) {
+    const dir = directory ? `&dir=${encodeURIComponent(directory)}` : "";
+    const r = await gatewayGet<{ text?: string }>(`/v1/memory?scope=${scope}${dir}`);
+    return r?.text ?? "";
+  }
   if (!isTauri) return "";
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<string>("read_memory", { scope, directory: directory ?? null });
@@ -237,6 +243,7 @@ export async function writeMemory(
   directory: string | null,
   text: string,
 ): Promise<void> {
+  if (isGatewayWeb) return putMemory(scope, directory, text);
   if (!isTauri) return;
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("write_memory", { scope, directory, text });
@@ -255,6 +262,7 @@ export async function appendMemory(
 
 /** Whether memory is applied to conversations at all. */
 export async function getMemoryEnabled(): Promise<boolean> {
+  if (isGatewayWeb) return (await readSettings().catch(() => new Map())).get("memory.enabled") === true;
   if (!isTauri) return false;
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<boolean>("get_memory_enabled");
@@ -262,6 +270,7 @@ export async function getMemoryEnabled(): Promise<boolean> {
 
 /** Apply / stop applying memory; the sidecar restarts, so the caller reconnects. */
 export async function setMemoryEnabled(enabled: boolean): Promise<void> {
+  if (isGatewayWeb) return writeSetting("memory.enabled", enabled);
   if (!isTauri) return;
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("set_memory_enabled", { enabled });
@@ -270,14 +279,16 @@ export async function setMemoryEnabled(enabled: boolean): Promise<void> {
 /** Per-agent model overrides, `{ agent: "provider/model" }`. Agents that are
  *  absent follow the default model. */
 export async function getAgentModels(): Promise<Record<string, string>> {
+  if (isGatewayWeb) return (await gatewayGet<{ models?: Record<string, string> }>("/v1/agent-models"))?.models ?? {};
   if (!isTauri) return {};
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<Record<string, string>>("get_agent_models");
 }
 
-/** Pin one agent to a model, or pass "" to clear the override. Restarts the
- *  sidecar — agents are built when it loads its config. */
+/** Pin one agent to a model, or pass "" to clear the override. OpenCode 2
+ *  applies the config edit itself, without a sidecar restart. */
 export async function setAgentModel(agent: string, model: string): Promise<void> {
+  if (isGatewayWeb) return putAgentModel(agent, { model });
   if (!isTauri) return;
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("set_agent_model", { agent, model });
@@ -286,6 +297,7 @@ export async function setAgentModel(agent: string, model: string): Promise<void>
 /** Per-agent reasoning-effort overrides, `{ agent: "high" }`. Agents that are
  *  absent run their model's default effort (#71). */
 export async function getAgentVariants(): Promise<Record<string, string>> {
+  if (isGatewayWeb) return (await gatewayGet<{ variants?: Record<string, string> }>("/v1/agent-models"))?.variants ?? {};
   if (!isTauri) return {};
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<Record<string, string>>("get_agent_variants");
@@ -293,6 +305,7 @@ export async function getAgentVariants(): Promise<Record<string, string>> {
 
 /** Pin one agent to a reasoning-effort variant, or pass "" to clear it. */
 export async function setAgentVariant(agent: string, variant: string): Promise<void> {
+  if (isGatewayWeb) return putAgentModel(agent, { variant });
   if (!isTauri) return;
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("set_agent_variant", { agent, variant });

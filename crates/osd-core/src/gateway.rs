@@ -1446,6 +1446,12 @@ fn settings_request(stream: &mut TcpStream, req: &Request, ctx: &Ctx) {
     // Computed HERE, never read from the body: a client cannot claim it. A
     // request speaking for a conversation is an agent's even when elevated.
     let owner = origin.is_none() && elevated(req, ctx);
+    // A client that MEANT owner-apply is refused outright when it is not —
+    // otherwise its request would queue a dialog nobody is at the screen to
+    // answer, and expire there a quarter hour later.
+    if body["apply"].as_str() == Some("owner") && !owner {
+        return respond_json(stream, 403, NEEDS_ELEVATION);
+    }
     let (id, replaces) = crate::settings_requests::open(true, origin.clone());
     let event = serde_json::json!({
         "id": id,
@@ -4752,6 +4758,11 @@ mod tests {
         let change = r#"{"changes":{"remote.terminal":"on"},"reason":"x","owner":true}"#;
         assert_eq!(call(port, "POST", "/v1/settings/requests", change).0, 200);
         assert_eq!(heard.lock().unwrap().last().unwrap()["owner"], false, "a body claim is not elevation");
+        // Meaning owner-apply without being elevated is refused, not queued.
+        let meant = r#"{"changes":{"remote.terminal":"on"},"reason":"x","apply":"owner"}"#;
+        let (status, body) = call(port, "POST", "/v1/settings/requests", meant);
+        assert_eq!(status, 403);
+        assert!(body.contains("\"elevate\":true"), "{body}");
         assert_eq!(call_with(port, "POST", "/v1/settings/requests", &lifted, change).0, 200);
         assert_eq!(heard.lock().unwrap().last().unwrap()["owner"], true);
         let origin = format!("{lifted}x-osd-origin-session: ses_1\r\n");

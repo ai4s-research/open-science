@@ -742,5 +742,13 @@
     "restartSession": "Sitzung neu starten",
     "restartSessions": "{{count}} Sitzungen neu starten",
     "restartFailed": "Die Sitzung konnte nicht neu gestartet werden: {{detail}}"
+  },
+  "web": {
+    "ownerPassMissing": "Um Einstellungen aus dem Browser zu ändern, setze am Desktop eine Inhaber-Passphrase: Einstellungen › Fernzugriff › Inhaber-Passphrase. Bis dahin sind diese Einstellungen hier schreibgeschützt.",
+    "unlockHint": "Einstellungen sind hier schreibgeschützt, bis du die Inhaber-Passphrase eingibst.",
+    "unlock": "Entsperren",
+    "needsUnlock": "Gib zuerst oben die Inhaber-Passphrase ein.",
+    "registryHint": "Änderungen gelten sofort am Desktop.",
+    "remoteNote": "Fernzugriff, LAN-Freigabe, Zugriffsmodus und Port werden am Desktop geändert: ein Umschalten von hier aus könnte die Verbindung dieses Browsers selbst kappen."
   }
 }

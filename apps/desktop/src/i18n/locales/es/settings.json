@@ -742,5 +742,13 @@
     "restartSession": "Reiniciar sesión",
     "restartSessions": "Reiniciar {{count}} sesiones",
     "restartFailed": "No se pudo reiniciar la sesión: {{detail}}"
+  },
+  "web": {
+    "ownerPassMissing": "Para cambiar ajustes desde el navegador, establece una contraseña de propietario en el escritorio: Ajustes › Acceso remoto › Contraseña del propietario. Hasta entonces, estos ajustes son de solo lectura aquí.",
+    "unlockHint": "Los ajustes son de solo lectura aquí hasta que introduzcas la contraseña del propietario.",
+    "unlock": "Desbloquear",
+    "needsUnlock": "Introduce primero la contraseña del propietario, arriba.",
+    "registryHint": "Los cambios se aplican de inmediato en el escritorio.",
+    "remoteNote": "Activar el acceso remoto, la exposición LAN, el modo de acceso y el puerto se cambian en el escritorio: alternarlos desde aquí podría cortar la conexión de este mismo navegador."
   }
 }

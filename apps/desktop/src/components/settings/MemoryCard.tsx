@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Loader2 } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { toast } from "@/lib/toast";
 import { useRuntimeStore } from "@/lib/runtime";
 import { samePath } from "@/lib/workspacePath";
 import {
@@ -45,11 +46,18 @@ export function MemoryCard() {
   const toggle = async () => {
     if (enabled == null || busy) return;
     setBusy(true);
-    await setMemoryEnabled(!enabled);
-    setEnabled(!enabled);
-    // The sidecar restarts to reload its instruction list.
-    await reconnect();
-    setBusy(false);
+    try {
+      await setMemoryEnabled(!enabled);
+      setEnabled(!enabled);
+      // The sidecar restarts to reload its instruction list.
+      await reconnect();
+    } catch (e) {
+      // Over the gateway this needs the owner passphrase; say so instead of
+      // leaving the switch stuck.
+      toast.error(String(e instanceof Error ? e.message : e));
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -142,11 +150,16 @@ function MemoryEditor({
   const save = async () => {
     if (text == null || !dirty) return;
     setState("saving");
-    await writeMemory(scope, directory, text);
-    setSaved(text);
-    setState("saved");
-    // The confirmation is transient; the next edit clears it anyway.
-    setTimeout(() => setState("idle"), 2000);
+    try {
+      await writeMemory(scope, directory, text);
+      setSaved(text);
+      setState("saved");
+      // The confirmation is transient; the next edit clears it anyway.
+      setTimeout(() => setState("idle"), 2000);
+    } catch (e) {
+      setState("idle");
+      toast.error(String(e instanceof Error ? e.message : e));
+    }
   };
 
   return (

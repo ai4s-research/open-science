@@ -742,5 +742,13 @@
     "restartSession": "Restart session",
     "restartSessions": "Restart {{count}} sessions",
     "restartFailed": "Could not restart the session: {{detail}}"
+  },
+  "web": {
+    "ownerPassMissing": "To change settings from the browser, set an owner passphrase on the desktop: Settings › Remote access › Owner passphrase. Until then, these settings are read-only here.",
+    "unlockHint": "Settings are read-only here until you enter the owner passphrase.",
+    "unlock": "Unlock",
+    "needsUnlock": "Enter the owner passphrase above first.",
+    "registryHint": "Changes apply on the desktop right away.",
+    "remoteNote": "Enabling remote access, LAN exposure, the access mode and the port are changed on the desktop: flipping them from here could cut this browser's own connection."
   }
 }

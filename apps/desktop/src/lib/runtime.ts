@@ -509,6 +509,10 @@ interface RuntimeState {
   webTerminal: boolean;
   /** Web client: the desktop lets this client run its ACP agents. */
   webAcp: boolean;
+  /** Web client: a desktop window answers settings reads/changes (whoami). */
+  webSettingsRelay: boolean;
+  /** Web client: an owner passphrase is set, so elevation is possible. */
+  webOwnerPass: boolean;
   /** Web client: the account signed in, or null when it used the bare token. */
   webUser: string | null;
   /** Folder a pending draft's session must be created in, keyed by draft slot
@@ -3263,6 +3267,8 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
   webReadOnly: false,
   webTerminal: false,
   webAcp: false,
+  webSettingsRelay: false,
+  webOwnerPass: false,
   webUser: null,
   draftWorkspaces: {},
   movingSessions: {},
@@ -3648,6 +3654,8 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
         let readOnly = false;
         let terminal = false;
         let acp = false;
+        let settingsRelay = false;
+        let ownerPass = false;
         let user: string | null = null;
         try {
           const r = await fetch(`${baseUrl}/v1/whoami`, {
@@ -3659,6 +3667,8 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
               mode?: string;
               terminal?: boolean;
               acp?: boolean;
+              settings?: boolean;
+              owner?: boolean;
               user?: string | null;
             };
             // The folder this browser opened, if any; otherwise the host's.
@@ -3668,12 +3678,23 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
             readOnly = who.mode === "read-only";
             terminal = who.terminal === true;
             acp = who.acp === true;
+            settingsRelay = who.settings === true;
+            ownerPass = who.owner === true;
             user = who.user ?? null;
           }
         } catch {
           /* whoami is best-effort; the client still connects */
         }
-        set({ serverUrl: baseUrl, workspace: directory, webReadOnly: readOnly, webTerminal: terminal, webAcp: acp, webUser: user });
+        set({
+          serverUrl: baseUrl,
+          workspace: directory,
+          webReadOnly: readOnly,
+          webTerminal: terminal,
+          webAcp: acp,
+          webSettingsRelay: settingsRelay,
+          webOwnerPass: ownerPass,
+          webUser: user,
+        });
         setSignedInAccount(user);
         // The agents this client may pick, as the desktop published them. Read
         // live at connect — a cached list would offer agents the desktop no

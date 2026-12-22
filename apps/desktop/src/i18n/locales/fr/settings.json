@@ -742,5 +742,13 @@
     "restartSession": "Redémarrer la session",
     "restartSessions": "Redémarrer {{count}} sessions",
     "restartFailed": "Impossible de redémarrer la session : {{detail}}"
+  },
+  "web": {
+    "ownerPassMissing": "Pour modifier les réglages depuis le navigateur, définissez une phrase secrète du propriétaire sur le bureau : Réglages › Accès distant › Phrase secrète du propriétaire. D'ici là, ces réglages sont en lecture seule ici.",
+    "unlockHint": "Les réglages sont en lecture seule ici tant que vous n'avez pas saisi la phrase secrète du propriétaire.",
+    "unlock": "Déverrouiller",
+    "needsUnlock": "Saisissez d'abord la phrase secrète du propriétaire, ci-dessus.",
+    "registryHint": "Les changements s'appliquent aussitôt sur le bureau.",
+    "remoteNote": "L'activation de l'accès distant, l'exposition au LAN, le mode d'accès et le port se changent sur le bureau : les basculer d'ici pourrait couper la connexion de ce navigateur lui-même."
   }
 }

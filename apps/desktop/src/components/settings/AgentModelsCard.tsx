@@ -8,6 +8,7 @@ import { flattenModelOptions, selectableModelOptions, type ModelOption } from ".
 import { Row, Section } from "./Section";
 import { chipCls } from "./inputCls";
 import { cn } from "@/lib/cn";
+import { toast } from "@/lib/toast";
 
 /** Utility agents the runtime runs on its own behalf — titling a session,
  *  summarizing, compacting context. They do short mechanical work, so a fast
@@ -130,7 +131,8 @@ export function AgentModelsCard({ providers }: { providers: ProviderInfo[] }) {
     setBusyAgent(agent);
     // Agents are constructed when the sidecar loads its config, so this restarts
     // it — done inside reloadRuntimeConfig so the surface survives the gap.
-    await reloadRuntimeConfig(async () => {
+    try {
+      await reloadRuntimeConfig(async () => {
       await setAgentModel(agent, model);
       // A pinned effort belongs to the model it was chosen for: the new model
       // may not offer that level at all, and OpenCode would reject the turn.
@@ -151,21 +153,30 @@ export function AgentModelsCard({ providers }: { providers: ProviderInfo[] }) {
         else delete next[agent];
         return next;
       });
-    });
+      });
+    } catch (e) {
+      // Over the gateway this needs the owner passphrase; surface it rather
+      // than leave the row spinning on a silent refusal.
+      toast.error(String(e instanceof Error ? e.message : e));
+    }
     setBusyAgent(null);
   };
 
   const chooseEffort = async (agent: string, variant: string) => {
     setBusyAgent(agent);
-    await reloadRuntimeConfig(async () => {
-      await setAgentVariant(agent, variant);
-      setEfforts((prev) => {
-        const next = { ...prev };
-        if (variant) next[agent] = variant;
-        else delete next[agent];
-        return next;
+    try {
+      await reloadRuntimeConfig(async () => {
+        await setAgentVariant(agent, variant);
+        setEfforts((prev) => {
+          const next = { ...prev };
+          if (variant) next[agent] = variant;
+          else delete next[agent];
+          return next;
+        });
       });
-    });
+    } catch (e) {
+      toast.error(String(e instanceof Error ? e.message : e));
+    }
     setBusyAgent(null);
   };
 

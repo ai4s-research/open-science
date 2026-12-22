@@ -736,5 +736,13 @@
     "restartSession": "重启会话",
     "restartSessions": "重启 {{count}} 个会话",
     "restartFailed": "会话没能重启：{{detail}}"
+  },
+  "web": {
+    "ownerPassMissing": "要从浏览器更改设置，请先在桌面端设置所有者口令：设置 › 远程访问 › 所有者口令。在此之前，这里的设置为只读。",
+    "unlockHint": "在输入所有者口令之前，这里的设置为只读。",
+    "unlock": "解锁",
+    "needsUnlock": "请先在上方输入所有者口令。",
+    "registryHint": "更改会立即在桌面端生效。",
+    "remoteNote": "启用远程访问、LAN 暴露、访问模式和端口需在桌面端更改：从这里切换可能会切断本浏览器自身的连接。"
   }
 }

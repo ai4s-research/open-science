@@ -18,6 +18,9 @@ vi.mock("@/lib/tauri", () => ({
   deleteWebAccount: (name: string) => accounts.remove(name),
   queryAudit: async () => [],
   stopRemoteAgent: (id: string) => stopAgent(id),
+  ownerPassIsSet: async () => false,
+  setOwnerPass: async () => {},
+  clearOwnerPass: async () => {},
 }));
 
 const stopAgent = vi.hoisted(() => vi.fn(async (_id: string) => {}));
