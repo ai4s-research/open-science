@@ -13,6 +13,7 @@ import {
   isTauri,
   regenerateGatewayToken,
   setGatewayConfig,
+  stopRemoteAgent,
   type GatewayMode,
   type GatewayStatus,
 } from "@/lib/tauri";
@@ -74,17 +75,24 @@ export function RemoteAccessCard() {
 
   const configuredPort = status?.configuredPort ?? null;
   const terminal = status?.terminal ?? false;
+  const acp = status?.acp ?? false;
+  const remoteAgents = status?.remoteAgents ?? [];
 
-  const setEnabled = (v: boolean) => apply(() => setGatewayConfig(v, lan, mode, configuredPort, terminal));
-  const setMode = (m: GatewayMode) => apply(() => setGatewayConfig(true, lan, m, configuredPort, terminal));
+  const setEnabled = (v: boolean) => apply(() => setGatewayConfig(v, lan, mode, configuredPort, terminal, acp));
+  const setMode = (m: GatewayMode) => apply(() => setGatewayConfig(true, lan, m, configuredPort, terminal, acp));
   const setLan = (v: boolean) => {
     if (v && !window.confirm(t("remote.lanWarn"))) return;
-    apply(() => setGatewayConfig(true, v, mode, configuredPort, terminal));
+    apply(() => setGatewayConfig(true, v, mode, configuredPort, terminal, acp));
   };
 
   const setTerminal = (v: boolean) => {
     if (v && !window.confirm(t("remote.terminalWarn"))) return;
-    apply(() => setGatewayConfig(true, lan, mode, configuredPort, v));
+    apply(() => setGatewayConfig(true, lan, mode, configuredPort, v, acp));
+  };
+
+  const setAcp = (v: boolean) => {
+    if (v && !window.confirm(t("remote.agentsWarn"))) return;
+    apply(() => setGatewayConfig(true, lan, mode, configuredPort, terminal, v));
   };
 
   const applyPort = () => {
@@ -93,7 +101,7 @@ export function RemoteAccessCard() {
       toast.error(t("remote.portInvalid"));
       return;
     }
-    apply(() => setGatewayConfig(true, lan, mode, n, terminal));
+    apply(() => setGatewayConfig(true, lan, mode, n, terminal, acp));
     setPortInput("");
   };
 
@@ -183,7 +191,7 @@ export function RemoteAccessCard() {
                     type="button"
                     className="rounded-input p-2 text-muted transition-colors hover:bg-surface-2 hover:text-text disabled:opacity-50"
                     disabled={busy}
-                    onClick={() => apply(() => setGatewayConfig(true, lan, mode, null, terminal))}
+                    onClick={() => apply(() => setGatewayConfig(true, lan, mode, null, terminal, acp))}
                     title={t("remote.portReset")}
                   >
                     <RefreshCw size={14} />
@@ -223,6 +231,52 @@ export function RemoteAccessCard() {
                 />
               }
             />
+
+            {/* Running a conversational agent is the same power as a shell —
+                the driving client approves the agent's own actions — so it is
+                the same kind of switch. */}
+            <Row
+              title={t("remote.agents")}
+              hint={mode === "read-only" ? t("remote.agentsReadonlyHint") : t("remote.agentsHint")}
+              control={
+                <Switch
+                  checked={acp && mode === "full"}
+                  onChange={setAcp}
+                  label={t("remote.agents")}
+                  disabled={busy || mode !== "full"}
+                />
+              }
+            >
+              {/* A child whose browser vanished keeps running to finish its
+                  turn; it must never be invisible to the machine's owner. */}
+              {remoteAgents.length > 0 && (
+                <ul className="mt-2 space-y-1">
+                  {remoteAgents.map((a) => (
+                    <li key={a.id} className="flex items-center gap-2 text-[12.5px] text-text-muted">
+                      <span className="flex-1 truncate">
+                        {a.agent} · {a.actor === "admin" ? t("remote.agentOwner") : a.actor.replace(/^account:/, "")}
+                      </span>
+                      <button
+                        type="button"
+                        className="rounded-input px-2 py-0.5 text-[12px] text-error hover:bg-surface-2 disabled:opacity-50"
+                        disabled={busy}
+                        onClick={() => {
+                          setBusy(true);
+                          void stopRemoteAgent(a.id)
+                            .catch(() => {})
+                            .finally(() => {
+                              setBusy(false);
+                              refresh();
+                            });
+                        }}
+                      >
+                        {t("remote.agentStop")}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Row>
 
             {/* Accounts first: the way a person signs in from a browser. */}
             <Row title={t("remote.accounts")} hint={t("remote.accountsHint")}>

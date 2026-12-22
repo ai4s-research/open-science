@@ -17,7 +17,10 @@ vi.mock("@/lib/tauri", () => ({
   setWebAccount: (name: string, password: string) => accounts.set(name, password),
   deleteWebAccount: (name: string) => accounts.remove(name),
   queryAudit: async () => [],
+  stopRemoteAgent: (id: string) => stopAgent(id),
 }));
+
+const stopAgent = vi.hoisted(() => vi.fn(async (_id: string) => {}));
 
 const accounts = vi.hoisted(() => {
   const a = {
@@ -43,6 +46,8 @@ const status = (over: Partial<GatewayStatus> = {}): GatewayStatus => ({
   lanUrl: null,
   token: "tok",
   terminal: false,
+  acp: false,
+  remoteAgents: [],
   ...over,
 });
 
@@ -59,7 +64,7 @@ describe("Settings → Remote Access, the gateway port", () => {
     await userEvent.type(screen.getByPlaceholderText("4098"), "9090");
     await userEvent.click(screen.getByRole("button", { name: "Apply" }));
 
-    expect(setConfig).toHaveBeenCalledWith(true, false, "full", 9090, false);
+    expect(setConfig).toHaveBeenCalledWith(true, false, "full", 9090, false, false);
   });
 
   it("refuses a port outside 1-65535 without calling the backend", async () => {
@@ -81,7 +86,7 @@ describe("Settings → Remote Access, the gateway port", () => {
 
     await userEvent.selectOptions(screen.getByDisplayValue("Full access"), "read-only");
 
-    expect(setConfig).toHaveBeenCalledWith(true, false, "read-only", 9090, false);
+    expect(setConfig).toHaveBeenCalledWith(true, false, "read-only", 9090, false, false);
   });
 
   it("clears the pin only when the user asks it to", async () => {
@@ -91,7 +96,7 @@ describe("Settings → Remote Access, the gateway port", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Reset to default" }));
 
-    expect(setConfig).toHaveBeenCalledWith(true, false, "full", null, false);
+    expect(setConfig).toHaveBeenCalledWith(true, false, "full", null, false, false);
   });
 });
 
@@ -105,7 +110,7 @@ describe("Settings → Remote Access, terminals", () => {
     await userEvent.click(toggle);
     expect(setConfig).not.toHaveBeenCalled();
     await userEvent.click(toggle);
-    expect(setConfig).toHaveBeenCalledWith(true, false, "full", null, true);
+    expect(setConfig).toHaveBeenCalledWith(true, false, "full", null, true, false);
     confirm.mockRestore();
   });
 
@@ -122,7 +127,7 @@ describe("Settings → Remote Access, terminals", () => {
     render(<RemoteAccessCard />);
     await screen.findByRole("switch", { name: "Allow terminals" });
     await userEvent.selectOptions(screen.getByDisplayValue("Full access"), "read-only");
-    expect(setConfig).toHaveBeenCalledWith(true, false, "read-only", null, true);
+    expect(setConfig).toHaveBeenCalledWith(true, false, "read-only", null, true, false);
   });
 });
 
@@ -159,5 +164,73 @@ describe("Settings → Remote Access, accounts", () => {
     expect(accounts.remove).toHaveBeenCalledWith("dana");
     expect(await screen.findByText("No accounts yet.")).toBeInTheDocument();
     confirm.mockRestore();
+  });
+});
+
+describe("Settings → Remote Access, agents", () => {
+  const warn =
+    "Anyone with the token, or with an account’s password, will be able to run your configured agents on this computer from a browser and approve what they do — including running commands as you. Their agents stop when you turn this off, switch to read-only or regenerate the token. Continue?";
+
+  beforeEach(() => stopAgent.mockClear());
+
+  it("turns agents on only after the user confirms what that means", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    render(<RemoteAccessCard />);
+    const toggle = await screen.findByRole("switch", { name: "Allow agents" });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+
+    await userEvent.click(toggle);
+    expect(confirm).toHaveBeenLastCalledWith(warn);
+    expect(setConfig).not.toHaveBeenCalled();
+    await userEvent.click(toggle);
+    expect(confirm).toHaveBeenLastCalledWith(warn);
+    expect(setConfig).toHaveBeenCalledWith(true, false, "full", null, false, true);
+    confirm.mockRestore();
+  });
+
+  it("turns agents off without asking", async () => {
+    state.current = status({ acp: true });
+    const confirm = vi.spyOn(window, "confirm");
+    render(<RemoteAccessCard />);
+    const toggle = await screen.findByRole("switch", { name: "Allow agents" });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(toggle);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(setConfig).toHaveBeenCalledWith(true, false, "full", null, false, false);
+    confirm.mockRestore();
+  });
+
+  it("offers no agent to a read-only token", async () => {
+    state.current = status({ mode: "read-only", acp: true });
+    render(<RemoteAccessCard />);
+    const toggle = await screen.findByRole("switch", { name: "Allow agents" });
+    expect(toggle).toBeDisabled();
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("keeps the agents choice through an unrelated change", async () => {
+    state.current = status({ acp: true });
+    render(<RemoteAccessCard />);
+    await screen.findByRole("switch", { name: "Allow agents" });
+    await userEvent.selectOptions(screen.getByDisplayValue("Full access"), "read-only");
+    expect(setConfig).toHaveBeenCalledWith(true, false, "read-only", null, false, true);
+  });
+
+  it("lists each running remote agent with who started it, and stops one", async () => {
+    state.current = status({
+      acp: true,
+      remoteAgents: [
+        { id: "wa1", agent: "cli-claude-code", actor: "account:erin" },
+        { id: "wa2", agent: "cli-codex", actor: "admin" },
+      ],
+    });
+    render(<RemoteAccessCard />);
+    expect(await screen.findByText("cli-claude-code · erin")).toBeInTheDocument();
+    expect(screen.getByText("cli-codex · desktop owner")).toBeInTheDocument();
+
+    const stops = screen.getAllByRole("button", { name: "Stop" });
+    expect(stops).toHaveLength(2);
+    await userEvent.click(stops[0]);
+    expect(stopAgent).toHaveBeenCalledExactlyOnceWith("wa1");
   });
 });

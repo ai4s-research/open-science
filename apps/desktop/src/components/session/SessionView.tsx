@@ -225,6 +225,7 @@ export function SessionView({
   const historyUpgrade = useRuntimeStore((s) => s.historyUpgrade);
   const switching = useRuntimeStore((s) => s.switching);
   const webReadOnly = useRuntimeStore((s) => s.webReadOnly);
+  const webAcp = useRuntimeStore((s) => s.webAcp);
   // Session-keyed maps are read PER SESSION, never as the whole map: they churn
   // as any session streams (background panes and invisible subagents included),
   // so subscribing to the map itself repaints this pane on every foreign token.
@@ -1285,10 +1286,12 @@ export function SessionView({
                 agentMode={planAvailable ? agentMode : undefined}
                 onAgentModeChange={planAvailable ? (mode) => setAgentMode(mode, key) : undefined}
                 showModelPicker={connected && !webReadOnly}
-                // The agent is a child process of the desktop: the web client
-                // can neither start one nor reach a conversation running on one.
+                // The agent is a child process of the desktop either way: the
+                // desktop drives its own, and a web client drives one the
+                // gateway runs for it — when the desktop allows that (whoami's
+                // `acp`, Settings › Remote access › Allow agents).
                 agentControl={
-                  connected && isTauri && !isGatewayWeb && !webReadOnly
+                  connected && (isTauri || webAcp) && !webReadOnly
                     ? {
                         value: acpAgentId,
                         locked: !!eid,

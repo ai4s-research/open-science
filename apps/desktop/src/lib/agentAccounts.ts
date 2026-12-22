@@ -7,7 +7,9 @@
 // record made on an account resumes on it. No suffix is the agent's own
 // default login.
 import { create } from "zustand";
+import { loadAcpAgents } from "./acpAgents";
 import { isTauri } from "./tauri";
+import { gatewayGet, isGatewayWeb } from "./webMode";
 
 export type AccountKind = "claude" | "codex";
 
@@ -130,6 +132,17 @@ export const useAccountsStore = create<AccountsStore>((set, get) => ({
     set({ claudeRunningSessions: value });
   },
   load: async (kind) => {
+    if (isGatewayWeb) {
+      // The accounts live on the desktop; the gateway lists them (ids and a
+      // label, nothing more) for the owner's token only — an account client
+      // gets none, so its picker shows no account row. No agents offered
+      // means nothing to ask: the route itself answers 403 while agents are
+      // off.
+      if (loadAcpAgents().length === 0) return;
+      const view = await webAccountsView(kind).catch(() => null);
+      if (view) set({ byKind: { ...get().byKind, [kind]: view } });
+      return;
+    }
     if (!isTauri) return;
     const view = await call<AccountsView>("agent_accounts", { kind });
     set({ byKind: { ...get().byKind, [kind]: view } });
@@ -154,6 +167,28 @@ export const useAccountsStore = create<AccountsStore>((set, get) => ({
     return home;
   },
 }));
+
+/** What the gateway lists for the owner's token (`GET /v1/acp/agents`),
+ *  shaped into the store's view. The label stands in for the identity: emails
+ *  and org ids stay on the desktop. */
+async function webAccountsView(kind: AccountKind): Promise<AccountsView | null> {
+  const payload = await gatewayGet<{ accounts?: Partial<Record<AccountKind, Array<{ id?: unknown; label?: unknown }>>> }>(
+    "/v1/acp/agents",
+  );
+  const listed = payload?.accounts?.[kind];
+  if (!listed) return null;
+  return {
+    default: null,
+    accounts: listed
+      .filter((a): a is { id: string; label?: unknown } => typeof a.id === "string" && !!a.id)
+      .map((a) => ({
+        id: a.id,
+        kind,
+        addedAtMs: 0,
+        ...(typeof a.label === "string" && a.label ? { orgName: a.label } : {}),
+      })),
+  };
+}
 
 /** The agent in a terminal runs as the chosen account too, as in Orca: a new
  *  shell starts as it, and the shell's `claude` reads the choice at each start

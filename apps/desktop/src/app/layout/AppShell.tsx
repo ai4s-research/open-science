@@ -20,6 +20,7 @@ import { useOverlayTitlebar, useUiStore } from "@/lib/store";
 import { overlayTitlebarStyle } from "@/lib/titlebar";
 import { ensureJupyter, openExternal, watchFullscreen } from "@/lib/tauri";
 import { syncTerminalAccounts } from "@/lib/agentAccounts";
+import { publishAcpAgentList } from "@/lib/cliAgents";
 import { AccountSwitchReview } from "@/components/settings/AccountSwitchReview";
 import { useSshStore } from "@/lib/ssh";
 import { useUpdateStore } from "@/lib/update";
@@ -189,6 +190,12 @@ export function AppShell() {
   // Terminals' `claude` runs as the account chosen in Settings.
   useEffect(() => {
     void syncTerminalAccounts().catch(() => {});
+  }, []);
+
+  // The gateway resolves a web client's agent picks against the published
+  // list; publish at boot so it exists and matches this window's Settings.
+  useEffect(() => {
+    publishAcpAgentList();
   }, []);
 
   // External links open in the system browser. Navigating the webview away

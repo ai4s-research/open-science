@@ -12,7 +12,8 @@ import type { TerminalControl, TerminalViewer } from "./terminalTransport";
 
 export type MuxSpec =
   | { kind: "events"; directory?: string }
-  | { kind: "terminal"; id: string; viewer?: TerminalViewer };
+  | { kind: "terminal"; id: string; viewer?: TerminalViewer }
+  | { kind: "acp"; id: string };
 
 export interface MuxHandler {
   /** It is flowing. */
@@ -21,9 +22,10 @@ export interface MuxHandler {
   onData: (data: string) => void;
   /** Who controls a terminal now (terminals only). */
   onControl?: (control: TerminalControl) => void;
-  /** It stopped: `exit`, the shell ended; `gone`, it cannot (or can no longer)
-   *  be followed; `drop`, the tab's stream dropped — follow again to resume. */
-  onEnd: (why: "exit" | "gone" | "drop") => void;
+  /** It stopped: `exit`, the shell or agent ended — an agent's carries its
+   *  exit status as `detail`; `gone`, it cannot (or can no longer) be
+   *  followed; `drop`, the tab's stream dropped — follow again to resume. */
+  onEnd: (why: "exit" | "gone" | "drop", detail?: string) => void;
 }
 
 interface Frame {
@@ -32,7 +34,8 @@ interface Frame {
   open?: boolean;
   d?: string;
   c?: TerminalControl;
-  exit?: boolean;
+  /** True for a shell; an ACP agent's exit status string for an agent. */
+  exit?: boolean | string;
   gone?: boolean;
 }
 
@@ -93,9 +96,9 @@ function open(): Promise<string> {
             if (frame.open) h.onOpen();
             else if (typeof frame.d === "string") h.onData(frame.d);
             else if (frame.c) h.onControl?.(frame.c);
-            else if (frame.exit || frame.gone) {
+            else if (frame.exit !== undefined || frame.gone) {
               subs.delete(frame.k);
-              h.onEnd(frame.exit ? "exit" : "gone");
+              h.onEnd(frame.exit !== undefined ? "exit" : "gone", typeof frame.exit === "string" ? frame.exit : undefined);
             }
           }
         }
