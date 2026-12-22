@@ -897,7 +897,31 @@ fn audit_call(req: &Request) -> Option<AuditCall> {
             ("POST", ["screens"]) => call("screen.new", field("name").filter(|n| !n.is_empty()), Some(format!("{} panes", body()["panes"].as_array().map_or(0, Vec::len)))),
             ("POST", ["screens", _, "panes"]) => call("screen.add", id(1), words(String::from_utf8_lossy(&req.body).into_owned())),
             ("DELETE", ["screens", _]) => call("screen.close", id(1), None),
-            ("POST", ["settings", "requests"]) => call("settings.request", None, words(String::from_utf8_lossy(&req.body).into_owned())),
+            // The body may hold a proxy or mirror URL with credentials in it;
+            // those are stripped before the line is written.
+            ("POST", ["settings", "requests"]) => {
+                call("settings.request", None, words(redact_userinfo(&String::from_utf8_lossy(&req.body))))
+            }
+            // Never the passphrase — only that elevation was tried.
+            ("POST", ["owner", "elevate"]) => call("owner.elevate", None, None),
+            // Never the content: memory may hold anything the owner pasted.
+            ("PUT", ["memory"]) => {
+                let b = body();
+                let text = b["text"].as_str().unwrap_or_default();
+                call(
+                    "memory.write",
+                    b["scope"].as_str().map(str::to_string),
+                    Some(format!(
+                        "{}{} bytes sha256:{}",
+                        b["dir"].as_str().map(|d| format!("{d} — ")).unwrap_or_default(),
+                        text.len(),
+                        &crate::web_accounts::sha256_hex(text)[..16],
+                    )),
+                )
+            }
+            ("PUT", ["agent-models", _]) => {
+                call("agent.model", id(1), words(String::from_utf8_lossy(&req.body).into_owned()))
+            }
             // A browser saves its whole layout on every change, which is no news.
             // A script or an agent overwriting it whole is: it can undo what the
             // window just did. (`osd screen` edits it in place instead.)
@@ -1323,6 +1347,68 @@ fn pane_of(v: &serde_json::Value) -> Result<crate::screens::Pane, String> {
 /// The settings live in the desktop window; a headless server has none.
 const NO_WINDOW: &str = "settings are changed in the desktop app, and it is not open here";
 
+/// The answer to a write that needs the owner passphrase first. `elevate`
+/// tells the web client to ask for it and retry, instead of showing an error.
+const NEEDS_ELEVATION: &str = "{\"error\":\"this change needs the owner passphrase\",\"elevate\":true}";
+
+/// Memory is loaded into conversations; a huge layer would break them all.
+const MEMORY_MAX: usize = 256 * 1024;
+
+/// Does this request carry a live owner elevation?
+fn elevated(req: &Request, ctx: &Ctx) -> bool {
+    req.header("x-osd-elevation")
+        .is_some_and(|t| crate::web_accounts::owner_elevated(&ctx.env, t))
+}
+
+/// Validate a memory scope + caller-named dir, and name the file it means.
+/// A project dir goes through the same containment as every caller-named
+/// folder, and the target must not be a symlink: a planted link would turn a
+/// memory write into writing (or a read into reading) any file on the host —
+/// the invariant fs reads enforce with `resolve_under`.
+fn memory_target(ctx: &Ctx, scope: &str, dir: Option<String>) -> Result<(Option<String>, PathBuf), String> {
+    let dir = match (scope, dir) {
+        ("global", _) => None,
+        ("project", Some(d)) if !d.trim().is_empty() => Some(session_dir(ctx, d.trim())?),
+        ("project", _) => return Err("project memory needs dir=".into()),
+        (other, _) => return Err(format!("unknown memory scope \"{other}\"")),
+    };
+    let path = crate::runtime::memory_path(&ctx.env, scope, dir.as_deref())?;
+    if path.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err("that memory file is a link, which the gateway does not follow".into());
+    }
+    Ok((dir, path))
+}
+
+/// An agent name as the config knows them: a word, not a path or a key with
+/// tricks in it. Arbitrary names would plant phantom `agent.<name>` entries.
+fn valid_agent_name(name: &str) -> bool {
+    (1..=64).contains(&name.len())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+}
+
+/// Strip `user:pass@` out of URL-shaped text before it is logged: a proxy or
+/// mirror URL may carry credentials, and the audit log must never hold them.
+fn redact_userinfo(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find("://") {
+        let (head, tail) = rest.split_at(i + 3);
+        out.push_str(head);
+        let stop = tail
+            .find(|c: char| c == '/' || c == '"' || c == '\'' || c.is_whitespace())
+            .unwrap_or(tail.len());
+        match tail[..stop].rfind('@') {
+            Some(at) => {
+                out.push('@');
+                rest = &tail[at + 1..];
+            }
+            None => rest = tail,
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// `GET /v1/settings`: every setting the window lets `osd` see, with its value.
 fn settings_read(stream: &mut TcpStream, ctx: &Ctx) {
     let Some(emit) = &ctx.on_settings else {
@@ -1356,6 +1442,10 @@ fn settings_request(stream: &mut TcpStream, req: &Request, ctx: &Ctx) {
         return respond_json(stream, 400, &err_json("say why (osd: --reason \"…\"): the user reads it before deciding"));
     }
     let origin = req.header("x-osd-origin-session").filter(|v| !v.is_empty()).map(str::to_string);
+    // Owner-elevated changes (see `owner/elevate`) skip the window's dialog.
+    // Computed HERE, never read from the body: a client cannot claim it. A
+    // request speaking for a conversation is an agent's even when elevated.
+    let owner = origin.is_none() && elevated(req, ctx);
     let (id, replaces) = crate::settings_requests::open(true, origin.clone());
     let event = serde_json::json!({
         "id": id,
@@ -1364,6 +1454,7 @@ fn settings_request(stream: &mut TcpStream, req: &Request, ctx: &Ctx) {
         "reason": crate::audit::clip(reason, 1000),
         "from": origin,
         "replaces": replaces,
+        "owner": owner,
     });
     emit(&event.to_string());
     respond_json(stream, 200, &serde_json::json!({ "id": id }).to_string());
@@ -1377,6 +1468,13 @@ pub fn settings_answer(env: &Env, id: &str, answer: serde_json::Value) -> bool {
         return false;
     }
     if let Some(status) = decided {
+        // An owner-elevated change is applied by the window without its
+        // dialog; the audit names it apart from a decision the user clicked.
+        let status = if answer["owner_applied"] == serde_json::Value::Bool(true) {
+            format!("owner_{status}")
+        } else {
+            status
+        };
         crate::audit::record(
             env,
             &crate::audit::Entry {
@@ -1440,6 +1538,13 @@ fn v1(stream: &mut TcpStream, req: &Request, ctx: &Ctx, rest: &str, who: &Princi
                 "base": crate::runtime::base_workspace_dir(&ctx.env).ok().map(|p| p.to_string_lossy().into_owned()),
                 "terminal": ctx.terminals().is_some(),
                 "acp": ctx.acp().is_some(),
+                // Whether a desktop window is attached to answer settings
+                // reads and changes (`osd server` has none), and whether an
+                // owner passphrase is set — so a web client can show settings
+                // only where they can work, and offer elevation only where
+                // there is something to type.
+                "settings": ctx.on_settings.is_some(),
+                "owner": crate::web_accounts::owner_is_set(&ctx.env),
                 "user": user,
             });
             respond_json(stream, 200, &payload.to_string());
@@ -1776,6 +1881,115 @@ fn v1(stream: &mut TcpStream, req: &Request, ctx: &Ctx, rest: &str, who: &Princi
             Some(v) => respond_json(stream, 200, &v.to_string()),
             None => respond_json(stream, 404, &err_json("no such request")),
         },
+        // The owner passphrase, typed in the browser, buys a short-lived
+        // elevation token; an elevated settings change skips the desktop
+        // dialog. The gateway token alone must NOT: every local process holds
+        // it (`osd`, and so any agent allowed to run `osd`), and the dialog
+        // is exactly what keeps THEIR settings changes attended.
+        ("POST", ["owner", "elevate"]) => match who {
+            Principal::User { .. } => respond_json(stream, 403, &err_json("settings are the desktop owner's")),
+            Principal::Token => {
+                let pass = json_str_field(&req.body, "passphrase").unwrap_or_default();
+                match crate::web_accounts::owner_elevate(&ctx.env, &pass) {
+                    Ok((token, expires)) => respond_json(
+                        stream,
+                        200,
+                        &serde_json::json!({ "token": token, "expires": expires }).to_string(),
+                    ),
+                    Err(crate::web_accounts::LoginError::Invalid) => {
+                        respond_json(stream, 401, &err_json("wrong passphrase"))
+                    }
+                    Err(crate::web_accounts::LoginError::Locked(d)) => respond_json(
+                        stream,
+                        429,
+                        &format!("{{\"error\":\"too many tries\",\"retryAfter\":{}}}", d.as_secs().max(1)),
+                    ),
+                    Err(crate::web_accounts::LoginError::Other(e)) => respond_json(stream, 409, &err_json(&e)),
+                }
+            }
+        },
+        // The memory layers — the Markdown OpenCode loads into conversations.
+        // Reading is the owner's; writing needs elevation besides: global
+        // memory reaches every conversation in every project, so an
+        // unattended write would be instruction injection with the token.
+        ("GET", ["memory"]) | ("PUT", ["memory"]) if matches!(who, Principal::User { .. }) => {
+            respond_json(stream, 403, &err_json("memory is the desktop owner's"))
+        }
+        ("GET", ["memory"]) => {
+            let scope = req.query_get("scope").unwrap_or_else(|| "global".into());
+            match memory_target(ctx, &scope, req.query_get("dir")) {
+                Ok((dir, _)) => match crate::runtime::read_memory(&ctx.env, scope, dir) {
+                    Ok(text) => respond_json(stream, 200, &serde_json::json!({ "text": text }).to_string()),
+                    Err(e) => respond_json(stream, 400, &err_json(&e)),
+                },
+                Err(e) => respond_json(stream, 403, &err_json(&e)),
+            }
+        }
+        ("PUT", ["memory"]) => {
+            if !elevated(req, ctx) {
+                return respond_json(stream, 403, NEEDS_ELEVATION);
+            }
+            let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
+            let scope = body["scope"].as_str().unwrap_or("global").to_string();
+            let text = body["text"].as_str().unwrap_or_default().to_string();
+            if text.len() > MEMORY_MAX {
+                return respond_json(stream, 413, &err_json("memory is loaded into every conversation; keep it under 256 KB"));
+            }
+            let dir = body["dir"].as_str().map(str::to_string);
+            match memory_target(ctx, &scope, dir) {
+                Ok((dir, _)) => match crate::runtime::write_memory(&ctx.env, scope, dir, text) {
+                    Ok(()) => respond_json(stream, 200, "{\"ok\":true}"),
+                    Err(e) => respond_json(stream, 400, &err_json(&e)),
+                },
+                Err(e) => respond_json(stream, 403, &err_json(&e)),
+            }
+        }
+        // Per-agent model and reasoning-effort overrides. Same split: the
+        // owner reads, elevation writes. OpenCode applies the edit without a
+        // restart.
+        (_, ["agent-models", ..]) if matches!(who, Principal::User { .. }) => {
+            respond_json(stream, 403, &err_json("agent models are the desktop owner's"))
+        }
+        ("GET", ["agent-models"]) => {
+            match (crate::runtime::get_agent_models(&ctx.env), crate::runtime::get_agent_variants(&ctx.env)) {
+                (Ok(models), Ok(variants)) => respond_json(
+                    stream,
+                    200,
+                    &serde_json::json!({ "models": models, "variants": variants }).to_string(),
+                ),
+                (Err(e), _) | (_, Err(e)) => respond_json(stream, 500, &err_json(&e)),
+            }
+        }
+        ("PUT", ["agent-models", agent]) => {
+            if !elevated(req, ctx) {
+                return respond_json(stream, 403, NEEDS_ELEVATION);
+            }
+            if !valid_agent_name(agent) {
+                return respond_json(stream, 400, &err_json("not an agent name"));
+            }
+            let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap_or_default();
+            let model = body["model"].as_str();
+            let variant = body["variant"].as_str();
+            if model.is_none() && variant.is_none() {
+                return respond_json(stream, 400, &err_json("nothing to set: {\"model\": \"…\"} or {\"variant\": \"…\"} (empty clears)"));
+            }
+            for v in [model, variant].into_iter().flatten() {
+                if v.len() > 200 || v.chars().any(char::is_control) {
+                    return respond_json(stream, 400, &err_json("not a model name"));
+                }
+            }
+            if let Some(m) = model {
+                if let Err(e) = crate::runtime::set_agent_model(&ctx.env, agent.to_string(), m.to_string()) {
+                    return respond_json(stream, 500, &err_json(&e));
+                }
+            }
+            if let Some(v) = variant {
+                if let Err(e) = crate::runtime::set_agent_variant(&ctx.env, agent.to_string(), v.to_string()) {
+                    return respond_json(stream, 500, &err_json(&e));
+                }
+            }
+            respond_json(stream, 200, "{\"ok\":true}")
+        }
         ("POST", ["screens"]) => screen_new(stream, req, ctx, who),
         ("POST", ["screens", id, "panes"]) => {
             let pane = match pane_of(&serde_json::from_slice(&req.body).unwrap_or_default()) {
@@ -4496,6 +4710,127 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// The owner passphrase elevates the token; elevation gates every new
+    /// write (settings owner-apply, memory, agent models) and nothing
+    /// client-supplied can stand in for it.
+    #[test]
+    fn owner_elevation_gates_the_web_settings_writes() {
+        let (env, dir) = env_with_recorded_port("elevate", None);
+        // Pin the workspace base inside the test dir: without a recorded one
+        // it falls back to the REAL Documents folder.
+        std::fs::create_dir_all(dir.join("base")).unwrap();
+        crate::runtime::set_workspace_base(&env, dir.join("base").to_string_lossy().to_string()).unwrap();
+        crate::web_accounts::set_password(&env, "fred", "a long password").unwrap();
+        let heard: Arc<Mutex<Vec<serde_json::Value>>> = Arc::default();
+        let window = {
+            let heard = heard.clone();
+            Arc::new(move |json: &str| {
+                heard.lock().unwrap().push(serde_json::from_str(json).unwrap());
+            })
+        };
+        let state = GatewayState::default().with_settings_listener(window);
+        let p = read_persisted(&env);
+        let port = start_at(&env, &state, &effective(&p), None).unwrap();
+
+        // Elevation needs a passphrase to exist, then the right one.
+        assert!(call(port, "GET", "/v1/whoami", "").1.contains("\"owner\":false"));
+        assert_eq!(call(port, "POST", "/v1/owner/elevate", r#"{"passphrase":"open sesame now"}"#).0, 409);
+        crate::web_accounts::owner_set(&env, "open sesame now").unwrap();
+        assert!(call(port, "GET", "/v1/whoami", "").1.contains("\"owner\":true"));
+        assert_eq!(call(port, "POST", "/v1/owner/elevate", r#"{"passphrase":"wrong wrong"}"#).0, 401);
+        let (status, body) = call(port, "POST", "/v1/owner/elevate", r#"{"passphrase":"open sesame now"}"#);
+        assert_eq!(status, 200, "{body}");
+        let lift = serde_json::from_str::<serde_json::Value>(&body).unwrap()["token"].as_str().unwrap().to_string();
+        let lifted = format!("x-osd-elevation: {lift}\r\n");
+        // An account never elevates: the passphrase is the owner's.
+        let (_, login) = call_as(port, "POST", "/v1/login", None, r#"{"name":"fred","password":"a long password"}"#);
+        let session = serde_json::from_str::<serde_json::Value>(&login).unwrap()["token"].as_str().unwrap().to_string();
+        assert_eq!(call_as(port, "POST", "/v1/owner/elevate", Some(&format!("Bearer {session}")), r#"{"passphrase":"open sesame now"}"#).0, 403);
+
+        // A settings change is owner-applied only with a live elevation and
+        // no conversation speaking — the flag is computed, never read.
+        let change = r#"{"changes":{"remote.terminal":"on"},"reason":"x","owner":true}"#;
+        assert_eq!(call(port, "POST", "/v1/settings/requests", change).0, 200);
+        assert_eq!(heard.lock().unwrap().last().unwrap()["owner"], false, "a body claim is not elevation");
+        assert_eq!(call_with(port, "POST", "/v1/settings/requests", &lifted, change).0, 200);
+        assert_eq!(heard.lock().unwrap().last().unwrap()["owner"], true);
+        let origin = format!("{lifted}x-osd-origin-session: ses_1\r\n");
+        assert_eq!(call_with(port, "POST", "/v1/settings/requests", &origin, change).0, 200);
+        assert_eq!(heard.lock().unwrap().last().unwrap()["owner"], false, "an agent's request is an agent's, elevated or not");
+
+        // Memory: reads are the owner's, writes need the elevation.
+        assert_eq!(call(port, "GET", "/v1/memory", "").1, r#"{"text":""}"#);
+        let write = r#"{"scope":"global","text":"remember this"}"#;
+        let (status, body) = call(port, "PUT", "/v1/memory", write);
+        assert_eq!(status, 403);
+        assert!(body.contains("\"elevate\":true"), "{body}");
+        assert_eq!(call_with(port, "PUT", "/v1/memory", &lifted, write).0, 200);
+        assert_eq!(call(port, "GET", "/v1/memory", "").1, r#"{"text":"remember this"}"#);
+        let big = format!(r#"{{"scope":"global","text":"{}"}}"#, "x".repeat(MEMORY_MAX + 1));
+        assert_eq!(call_with(port, "PUT", "/v1/memory", &lifted, &big).0, 413);
+        // Project scope: contained like every caller-named folder, and never
+        // through a symlink.
+        assert_eq!(call_with(port, "PUT", "/v1/memory", &lifted, r#"{"scope":"project","text":"x"}"#).0, 403);
+        let (status, body) = call_with(port, "PUT", "/v1/memory", &lifted, r#"{"scope":"project","dir":"/etc","text":"x"}"#);
+        assert_eq!(status, 403, "{body}");
+        let base = crate::runtime::base_workspace_dir(&env).unwrap();
+        let proj = base.join("proj");
+        std::fs::create_dir_all(&proj).unwrap();
+        let inside = serde_json::json!({ "scope": "project", "dir": proj.to_string_lossy(), "text": "notes" }).to_string();
+        let (status, body) = call_with(port, "PUT", "/v1/memory", &lifted, &inside);
+        assert_eq!(status, 200, "{body}");
+        assert!(proj.join("AGENTS.md").exists());
+        #[cfg(unix)]
+        {
+            let trap = base.join("trap");
+            std::fs::create_dir_all(&trap).unwrap();
+            let secret = dir.join("secret.txt");
+            std::fs::write(&secret, "keys").unwrap();
+            std::os::unix::fs::symlink(&secret, trap.join("AGENTS.md")).unwrap();
+            let via = serde_json::json!({ "scope": "project", "dir": trap.to_string_lossy(), "text": "pwn" }).to_string();
+            assert_eq!(call_with(port, "PUT", "/v1/memory", &lifted, &via).0, 403, "a planted link is refused");
+            let read = call(port, "GET", &format!("/v1/memory?scope=project&dir={}", trap.to_string_lossy()), "");
+            assert_eq!(read.0, 403, "reading through it is refused too");
+            assert_eq!(std::fs::read_to_string(&secret).unwrap(), "keys", "untouched");
+        }
+
+        // Agent models: same split, and only plausible names.
+        assert_eq!(call(port, "GET", "/v1/agent-models", "").0, 200);
+        assert_eq!(call(port, "PUT", "/v1/agent-models/plan", r#"{"model":"zen/big"}"#).0, 403);
+        assert_eq!(call_with(port, "PUT", "/v1/agent-models/bad%20name", &lifted, r#"{"model":"zen/big"}"#).0, 400);
+        assert_eq!(call_with(port, "PUT", "/v1/agent-models/plan", &lifted, "{}").0, 400);
+        let (status, body) = call_with(port, "PUT", "/v1/agent-models/plan", &lifted, r#"{"model":"zen/big","variant":"high"}"#);
+        assert_eq!(status, 200, "{body}");
+        let (_, body) = call(port, "GET", "/v1/agent-models", "");
+        assert!(body.contains(r#""plan":"zen/big""#) && body.contains(r#""plan":"high""#), "{body}");
+
+        // Named accounts see none of it; the audit never holds content or
+        // passphrases, and names owner-applied decisions apart.
+        let bearer = format!("Bearer {session}");
+        for (m, path) in [("GET", "/v1/memory"), ("PUT", "/v1/memory"), ("GET", "/v1/agent-models"), ("GET", "/v1/settings")] {
+            assert_eq!(call_as(port, m, path, Some(&bearer), "{}").0, 403, "{m} {path}");
+        }
+        assert!(settings_answer(&env, "set_x", serde_json::json!({ "status": "approved", "owner_applied": true })) == false);
+        let audit = crate::audit::query(&env, &crate::audit::Filter::default()).unwrap();
+        let lines = serde_json::to_string(&audit).unwrap();
+        assert!(!lines.contains("open sesame now") && !lines.contains("remember this") && !lines.contains(&lift), "{lines}");
+        assert!(lines.contains("owner.elevate") && lines.contains("memory.write"), "{lines}");
+
+        stop(&env, &state);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn urls_in_audited_bodies_lose_their_credentials() {
+        assert_eq!(redact_userinfo("http://user:pass@host:3128/x"), "http://@host:3128/x");
+        assert_eq!(
+            redact_userinfo(r#"{"changes":{"network.proxyUrl":"http://u:p@h:1/"},"reason":"x"}"#),
+            r#"{"changes":{"network.proxyUrl":"http://@h:1/"},"reason":"x"}"#
+        );
+        assert_eq!(redact_userinfo("https://plain.example/x"), "https://plain.example/x");
+        assert_eq!(redact_userinfo("no urls at all"), "no urls at all");
+    }
+
     /// The app's own agents need `osd`, so the desktop serves this machine with
     /// Remote access off: loopback only, full access. Turning Remote access off
     /// after LAN brings it back to loopback rather than stopping it.
@@ -4777,9 +5112,14 @@ mod tests {
 
     /// One request against a running gateway; returns (status, body).
     fn call(port: u16, method: &str, path: &str, body: &str) -> (u16, String) {
+        call_with(port, method, path, "", body)
+    }
+
+    /// `call`, with extra raw header lines (each ending `\r\n`).
+    fn call_with(port: u16, method: &str, path: &str, extra: &str, body: &str) -> (u16, String) {
         let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
         let req = format!(
-            "{method} {path} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer t\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            "{method} {path} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer t\r\n{extra}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         );
         c.write_all(req.as_bytes()).unwrap();

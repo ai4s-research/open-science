@@ -57,6 +57,13 @@ struct Session {
 struct Store {
     users: Vec<Account>,
     sessions: Vec<Session>,
+    /// The owner passphrase, as an argon2id PHC string. It elevates the token
+    /// principal to apply settings changes without the desktop dialog — a
+    /// secret the gateway token's holders (every local process) do not have.
+    /// An older binary rewriting this file drops the field: downgrade clears
+    /// the passphrase, which fails safe (no elevation at all).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    owner: Option<String>,
 }
 
 fn store_file(env: &Env) -> Result<PathBuf, String> {
@@ -67,7 +74,7 @@ fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-fn sha256_hex(s: &str) -> String {
+pub(crate) fn sha256_hex(s: &str) -> String {
     Sha256::digest(s.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -283,6 +290,129 @@ pub fn logout(env: &Env, token: &str) -> Result<(), String> {
     save(env, store)
 }
 
+// ---- the owner passphrase and its elevations ------------------------------------
+//
+// The gateway token is one secret for the whole machine: the browser has it,
+// but so does `osd`, and so does any agent or script running on the host. A
+// settings change that skips the desktop's approval dialog therefore needs a
+// second secret that is NOT on disk in usable form — the owner types a
+// passphrase (set in Settings › Remote access, stored as an argon2 hash) and
+// gets a short-lived elevation token, held only in that browser tab. Wrong
+// tries lock out like account sign-ins do.
+
+/// How long one elevation lasts. Short: it is re-typed, not remembered.
+pub const ELEVATION_MINUTES: u64 = 15;
+
+/// Live elevations, per store file (one per runtime root): sha-256 of each
+/// elevation token and when it lapses. In memory only — elevation never
+/// survives the process, and nothing about it is ever written to disk.
+static ELEVATIONS: Mutex<Option<HashMap<PathBuf, Vec<(String, Instant)>>>> = Mutex::new(None);
+
+/// The lockout key for owner-passphrase tries: `\0` cannot appear in an
+/// account name, so this never collides with one.
+fn owner_failure_key(env: &Env) -> String {
+    format!("\0owner:{}", store_file(env).map(|p| p.display().to_string()).unwrap_or_default())
+}
+
+/// Is an owner passphrase set?
+pub fn owner_is_set(env: &Env) -> bool {
+    load(env).is_ok_and(|s| s.owner.is_some())
+}
+
+/// Set or replace the owner passphrase. Revokes every live elevation: whoever
+/// changes the passphrase means to cut off whoever held the old one.
+pub fn owner_set(env: &Env, passphrase: &str) -> Result<(), String> {
+    let len = passphrase.chars().count();
+    if len < MIN_PASSWORD {
+        return Err(format!("a passphrase needs at least {MIN_PASSWORD} characters"));
+    }
+    if len > MAX_PASSWORD {
+        return Err("that passphrase is too long".into());
+    }
+    let hash = hash_password(passphrase)?;
+    let mut store = load(env)?;
+    store.owner = Some(hash);
+    save(env, store)?;
+    owner_revoke_all(env);
+    Ok(())
+}
+
+/// Clear the owner passphrase; elevation is then impossible until a new one
+/// is set. Revokes every live elevation.
+pub fn owner_clear(env: &Env) -> Result<(), String> {
+    let mut store = load(env)?;
+    store.owner = None;
+    save(env, store)?;
+    owner_revoke_all(env);
+    Ok(())
+}
+
+fn owner_revoke_all(env: &Env) {
+    if let Ok(file) = store_file(env) {
+        if let Some(map) = ELEVATIONS.lock().unwrap().as_mut() {
+            map.remove(&file);
+        }
+    }
+    FAILURES.lock().unwrap().get_or_insert_with(HashMap::new).remove(&owner_failure_key(env));
+}
+
+/// Check the passphrase; on success, a new elevation token (shown once, held
+/// in memory as its hash) and its expiry in Unix seconds. Wrong tries lock
+/// out exactly like account sign-ins.
+pub fn owner_elevate(env: &Env, passphrase: &str) -> Result<(String, u64), LoginError> {
+    let key = owner_failure_key(env);
+    {
+        let mut guard = FAILURES.lock().unwrap();
+        let map = guard.get_or_insert_with(HashMap::new);
+        if let Some((_, until)) = map.get(&key) {
+            let left = until.saturating_duration_since(Instant::now());
+            if !left.is_zero() {
+                return Err(LoginError::Locked(left));
+            }
+        }
+    }
+    let store = load(env).map_err(LoginError::Other)?;
+    let Some(hash) = store.owner.as_deref() else {
+        return Err(LoginError::Other("no owner passphrase is set".into()));
+    };
+    let ok = verify(passphrase, hash);
+    let mut guard = FAILURES.lock().unwrap();
+    let map = guard.get_or_insert_with(HashMap::new);
+    if !ok {
+        let entry = map.entry(key).or_insert((0, Instant::now()));
+        entry.0 += 1;
+        if entry.0 >= FREE_TRIES {
+            entry.1 = Instant::now() + lockout(entry.0);
+        }
+        return Err(LoginError::Invalid);
+    }
+    map.remove(&key);
+    drop(guard);
+    let token = random_hex(32);
+    let until = Instant::now() + Duration::from_secs(ELEVATION_MINUTES * 60);
+    let file = store_file(env).map_err(LoginError::Other)?;
+    let mut guard = ELEVATIONS.lock().unwrap();
+    let list = guard.get_or_insert_with(HashMap::new).entry(file).or_default();
+    list.retain(|(_, t)| *t > Instant::now());
+    list.push((sha256_hex(&token), until));
+    Ok((token, now() + ELEVATION_MINUTES * 60))
+}
+
+/// Is this a live elevation token?
+pub fn owner_elevated(env: &Env, token: &str) -> bool {
+    if token.len() != 64 {
+        return false;
+    }
+    let Ok(file) = store_file(env) else { return false };
+    let hash = sha256_hex(token);
+    ELEVATIONS
+        .lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|m| m.get(&file))
+        .is_some_and(|list| list.iter().any(|(h, t)| *h == hash && *t > Instant::now()))
+}
+
 // ---- layouts ------------------------------------------------------------------
 
 fn layout_file(env: &Env, user: &str) -> Result<PathBuf, String> {
@@ -405,6 +535,48 @@ mod tests {
         assert_eq!(lockout(FREE_TRIES + 10), Duration::from_secs(15 * 60), "capped");
         FAILURES.lock().unwrap().as_mut().unwrap().remove("bob");
         assert!(login(&env, "bob", "the right one").is_ok());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_owner_passphrase_elevates_and_a_change_revokes() {
+        let (env, dir) = env("owner");
+        assert!(!owner_is_set(&env));
+        assert!(
+            matches!(owner_elevate(&env, "whatever!!"), Err(LoginError::Other(_))),
+            "no passphrase set yet"
+        );
+        assert!(owner_set(&env, "short").is_err());
+        owner_set(&env, "open sesame now").unwrap();
+        assert!(owner_is_set(&env));
+        let stored = std::fs::read_to_string(store_file(&env).unwrap()).unwrap();
+        assert!(!stored.contains("open sesame now"), "only the hash is written");
+        assert_eq!(owner_elevate(&env, "wrong wrong").unwrap_err(), LoginError::Invalid);
+        let (token, expires) = owner_elevate(&env, "open sesame now").unwrap();
+        assert!(expires > now());
+        assert!(owner_elevated(&env, &token));
+        assert!(!owner_elevated(&env, "not-a-token"));
+        let stored = std::fs::read_to_string(store_file(&env).unwrap()).unwrap();
+        assert!(!stored.contains(&token), "elevation never touches disk");
+
+        owner_set(&env, "a different one!").unwrap();
+        assert!(!owner_elevated(&env, &token), "a new passphrase revokes elevations");
+        let (token, _) = owner_elevate(&env, "a different one!").unwrap();
+        owner_clear(&env).unwrap();
+        assert!(!owner_is_set(&env));
+        assert!(!owner_elevated(&env, &token), "clearing the passphrase revokes too");
+        assert!(matches!(owner_elevate(&env, "a different one!"), Err(LoginError::Other(_))));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn wrong_owner_passphrases_lock_out() {
+        let (env, dir) = env("ownerlock");
+        owner_set(&env, "the real one!").unwrap();
+        for _ in 0..FREE_TRIES {
+            assert_eq!(owner_elevate(&env, "nope nope!").unwrap_err(), LoginError::Invalid);
+        }
+        assert!(matches!(owner_elevate(&env, "the real one!"), Err(LoginError::Locked(_))));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

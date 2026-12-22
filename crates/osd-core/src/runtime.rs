@@ -3394,6 +3394,12 @@ fn memory_file(env: &Env, scope: &str, directory: Option<&str>) -> Result<PathBu
     }
 }
 
+/// Where a memory layer lives, for callers that must look at the path itself
+/// before touching it (the gateway refuses to follow a symlinked layer).
+pub fn memory_path(env: &Env, scope: &str, directory: Option<&str>) -> Result<PathBuf, String> {
+    memory_file(env, scope, directory)
+}
+
 /// Read a memory layer. A file that was never written reads as empty — the
 /// editor opens blank rather than erroring.
 pub fn read_memory(
