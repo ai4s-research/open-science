@@ -2592,8 +2592,11 @@ fn acp_route(stream: &mut TcpStream, req: &Request, ctx: &Ctx, id: &str, rest: &
             let Some(line) = json_str_field(&req.body, "line") else {
                 return respond_json(stream, 400, "{\"error\":\"bad body\"}");
             };
-            // One framed message per call: an embedded newline would smuggle a
-            // second, unaudited message past every check below.
+            // One framed message per call. The SDK frames each line with a
+            // trailing newline (`protocol.ts`), which is accepted as framing;
+            // a newline anywhere else would smuggle a second, unchecked
+            // message and is refused.
+            let line = line.trim_end_matches(['\n', '\r']);
             if line.contains('\n') || line.contains('\r') {
                 return respond_json(stream, 400, &err_json("one message per send"));
             }
@@ -4757,7 +4760,9 @@ mod tests {
         assert_eq!((command.as_str(), args, run_as), ("claude-acp", vec!["--stdio".to_string()], None));
 
         // One framed message per send; a session must sit inside the workspace.
-        assert_eq!(call(port, "POST", &format!("/v1/acp/{id}/send"), r#"{"line":"{\"method\":\"ping\"}"}"#).0, 200);
+        // The SDK's own framing — a trailing newline — is accepted; an embedded
+        // newline is a second message and is not.
+        assert_eq!(call(port, "POST", &format!("/v1/acp/{id}/send"), r#"{"line":"{\"method\":\"ping\"}\n"}"#).0, 200);
         assert_eq!(call(port, "POST", &format!("/v1/acp/{id}/send"), "{\"line\":\"a\\nb\"}").0, 400);
         let inside = dir.join("base").to_string_lossy().replace('\\', "\\\\");
         let outside = std::env::temp_dir().to_string_lossy().replace('\\', "\\\\");
