@@ -66,8 +66,10 @@ struct Agent {
 /// the web client attaches, so the ACP handshake survives the gap between
 /// `POST /v1/acp` and the mux follow.
 enum Relay {
-    /// No reader yet: hold every line (and the exit, if it beats the reader).
-    Buffering(Vec<AcpFeed>, usize),
+    /// No reader yet: hold every line (and the exit, if it beats the reader —
+    /// the `Instant` is when it did, so an exit nobody ever comes for is not
+    /// held forever).
+    Buffering(Vec<AcpFeed>, usize, Option<std::time::Instant>),
     /// One reader, ever: a JSON-RPC peer owns its request ids.
     Attached(Sender<AcpFeed>),
 }
@@ -77,6 +79,11 @@ enum Relay {
 /// never hear it, and killing it is more honest than silently dropping lines
 /// a JSON-RPC peer cannot miss.
 const RELAY_BUFFER_MAX: usize = 256 * 1024;
+
+/// How long an exited, never-attached child's feed waits for its reader. Past
+/// this the client is not coming back, and the buffer — which holds a cap slot
+/// and up to `RELAY_BUFFER_MAX` — is let go.
+const RELAY_LINGER: std::time::Duration = std::time::Duration::from_secs(60);
 
 #[derive(Default)]
 pub struct AcpState {
@@ -120,7 +127,7 @@ fn relay_line(state: &AcpState, agent_id: &str, line: &str) -> bool {
     let mut relays = state.relays.lock().unwrap();
     match relays.get_mut(agent_id) {
         None => true,
-        Some(Relay::Buffering(held, bytes)) => {
+        Some(Relay::Buffering(held, bytes, _)) => {
             *bytes += line.len();
             if *bytes > RELAY_BUFFER_MAX {
                 relays.remove(agent_id);
@@ -146,7 +153,10 @@ fn relay_exit(state: &AcpState, agent_id: &str, reason: String) {
     let mut relays = state.relays.lock().unwrap();
     match relays.get_mut(agent_id) {
         None => {}
-        Some(Relay::Buffering(held, _)) => held.push(AcpFeed::Exit(reason)),
+        Some(Relay::Buffering(held, _, exited)) => {
+            held.push(AcpFeed::Exit(reason));
+            *exited = Some(std::time::Instant::now());
+        }
         Some(Relay::Attached(tx)) => {
             let _ = tx.send(AcpFeed::Exit(reason));
             relays.remove(agent_id);
@@ -200,14 +210,21 @@ pub async fn acp_start(
     args: Vec<String>,
     account: Option<AccountRef>,
 ) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || start_blocking(app, agent_id, command, args, account))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        let key_agent = agent_id.clone();
+        start_blocking(app, agent_id, key_agent, command, args, account)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn start_blocking(
     app: AppHandle,
     agent_id: String,
+    // The configured agent the child runs as, for the API-key handoff lookup.
+    // The desktop keys children by it, so there both ids are one; a gateway
+    // child's own id is minted (`wa…`) and would never match a handoff.
+    key_agent: String,
     command: String,
     args: Vec<String>,
     account: Option<AccountRef>,
@@ -269,7 +286,7 @@ fn start_blocking(
             command_line.env_remove(k);
         }
     } else if let Some((var, key)) =
-        osd_core::agent_keys::launch_key(&crate::env_of(&app), &agent_id, &cwd)
+        osd_core::agent_keys::launch_key(&crate::env_of(&app), &key_agent, &cwd)
     {
         // The API key the user already gave OpenCode, for an agent with none.
         command_line.env(var, key);
@@ -389,9 +406,9 @@ fn start_blocking(
             crate::debug_log::append(&app, &format!("[acp] child exited pid={pid} status={how}"));
             let reason = exit_reason(&command, &how, &detail);
             // The relay's copy carries the exit status alone: the stderr tail
-            // can name paths and headers that are the desktop's business, not
-            // the wire's.
-            relay_exit(&app.state::<AcpState>(), &id, exit_reason(&command, &how, ""));
+            // — and the command word itself, which can be a path — can name
+            // things that are the desktop's business, not the wire's.
+            relay_exit(&app.state::<AcpState>(), &id, exit_reason("the agent", &how, ""));
             let _ = app.emit(
                 EXIT_EVENT,
                 AcpExit {
@@ -473,7 +490,7 @@ pub fn acp_running(app: AppHandle) -> Vec<String> {
 pub struct GatewayAcp(pub AppHandle);
 
 impl osd_core::gateway::Acp for GatewayAcp {
-    fn start(&self, id: &str, command: &str, args: &[String], account: Option<(String, String)>) -> Result<(), String> {
+    fn start(&self, id: &str, agent: &str, command: &str, args: &[String], account: Option<(String, String)>) -> Result<(), String> {
         let state = self.0.state::<AcpState>();
         {
             let agents = state.agents.lock().unwrap();
@@ -488,10 +505,10 @@ impl osd_core::gateway::Acp for GatewayAcp {
             // The relay exists BEFORE the child, the same listeners-before-
             // start rule as the desktop transport: a fast agent's first line
             // has somewhere to land.
-            relays.insert(id.to_string(), Relay::Buffering(Vec::new(), 0));
+            relays.insert(id.to_string(), Relay::Buffering(Vec::new(), 0, None));
         }
         let account = account.map(|(kind, id)| AccountRef { kind, id });
-        let started = start_blocking(self.0.clone(), id.to_string(), command.to_string(), args.to_vec(), account);
+        let started = start_blocking(self.0.clone(), id.to_string(), agent.to_string(), command.to_string(), args.to_vec(), account);
         if started.is_err() {
             self.0.state::<AcpState>().relays.lock().unwrap().remove(id);
         }
@@ -502,7 +519,7 @@ impl osd_core::gateway::Acp for GatewayAcp {
         let state = self.0.state::<AcpState>();
         let mut relays = state.relays.lock().unwrap();
         // One reader ever: an Attached relay answers None, not a second feed.
-        let Relay::Buffering(held, _) = relays.get_mut(id)? else {
+        let Relay::Buffering(held, _, _) = relays.get_mut(id)? else {
             return None;
         };
         let (tx, rx) = std::sync::mpsc::channel();
@@ -535,8 +552,19 @@ impl osd_core::gateway::Acp for GatewayAcp {
             agents.get_mut(id).is_some_and(|a| matches!(a.child.try_wait(), Ok(None)))
         };
         // A child that exited but whose relay still holds its feed is not
-        // done with: the client it buffered for may yet attach.
-        alive || state.relays.lock().unwrap().contains_key(id)
+        // done with: the client it buffered for may yet attach — for a while.
+        // Past that the feed is let go, so the slot it holds comes free.
+        alive || {
+            let mut relays = state.relays.lock().unwrap();
+            match relays.get(id) {
+                Some(Relay::Buffering(_, _, Some(when))) if when.elapsed() > RELAY_LINGER => {
+                    relays.remove(id);
+                    false
+                }
+                Some(_) => true,
+                None => false,
+            }
+        }
     }
 }
 
@@ -606,14 +634,14 @@ mod tests {
         // A desktop child (no relay): lines pass by untouched.
         assert!(relay_line(&state, "desktop", "{}"));
 
-        state.relays.lock().unwrap().insert("wa1".into(), Relay::Buffering(Vec::new(), 0));
+        state.relays.lock().unwrap().insert("wa1".into(), Relay::Buffering(Vec::new(), 0, None));
         assert!(relay_line(&state, "wa1", "{\"first\":1}"));
         assert!(relay_line(&state, "wa1", "{\"second\":2}"));
         // The child ends before anyone attached: the feed keeps the exit too.
         relay_exit(&state, "wa1", "agent exited (code 1)".into());
 
         let mut relays = state.relays.lock().unwrap();
-        let Some(Relay::Buffering(held, _)) = relays.get_mut("wa1") else {
+        let Some(Relay::Buffering(held, _, _)) = relays.get_mut("wa1") else {
             panic!("the relay should still buffer");
         };
         assert_eq!(held.len(), 3);
@@ -643,7 +671,7 @@ mod tests {
         use super::{relay_line, Relay, RELAY_BUFFER_MAX};
 
         let state = AcpState::default();
-        state.relays.lock().unwrap().insert("wa3".into(), Relay::Buffering(Vec::new(), 0));
+        state.relays.lock().unwrap().insert("wa3".into(), Relay::Buffering(Vec::new(), 0, None));
         let chunk = "x".repeat(8 * 1024);
         let mut overflowed = false;
         for _ in 0..=(RELAY_BUFFER_MAX / chunk.len()) {

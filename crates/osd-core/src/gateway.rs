@@ -342,11 +342,13 @@ pub enum AcpFeed {
 pub trait Acp: Send + Sync {
     /// Start `command args…` as the fresh child `id`, running as `account`
     /// (an agent-account kind + id the host resolves to credentials; they
-    /// never cross the wire). Refuses an id that already exists — the minted
-    /// id is new by construction, so an existing child means a bug or a replay.
-    /// Lines are buffered host-side until `attach`, so the client may follow
-    /// after starting without losing the handshake.
-    fn start(&self, id: &str, command: &str, args: &[String], account: Option<(String, String)>) -> Result<(), String>;
+    /// never cross the wire). `agent` is the published agent the command came
+    /// from, so host-side lookups keyed by configured agent (the API-key
+    /// handoff) still find it under the minted id. Refuses an id that already
+    /// exists — the minted id is new by construction, so an existing child
+    /// means a bug or a replay. Lines are buffered host-side until `attach`,
+    /// so the client may follow after starting without losing the handshake.
+    fn start(&self, id: &str, agent: &str, command: &str, args: &[String], account: Option<(String, String)>) -> Result<(), String>;
     /// The child's feed: every line since it started, then live. One
     /// attachment ever per child — a JSON-RPC peer owns its request ids, and
     /// a second reader would tear the conversation in half. None when the
@@ -969,18 +971,22 @@ fn audit_record(ctx: &Ctx, req: &Request, stream: &TcpStream, mut call: AuditCal
         }
         let line: serde_json::Value =
             serde_json::from_str(call.detail.as_deref().unwrap_or_default()).unwrap_or_default();
-        let answered = rpc_id_key(&line["id"]).is_some_and(|key| {
+        let pending = rpc_id_key(&line["id"]).is_some_and(|key| {
             let mut owned = ctx.shared.remote_acp.lock().unwrap();
             call.target
                 .as_deref()
                 .and_then(|child| owned.get_mut(child))
                 .is_some_and(|agent| agent.pending_permissions.remove(&key))
         });
-        if !answered {
+        // The answer is also recognized by its own shape, not only by the
+        // pending set: a reply sent blind — the client's stream dropped
+        // before the request streamed out, or more than 256 hang unanswered —
+        // still approves or denies, so it is still recorded.
+        let outcome = &line["result"]["outcome"];
+        if !pending && outcome.is_null() {
             return;
         }
         call.action = "acp.permission".into();
-        let outcome = &line["result"]["outcome"];
         call.detail = Some(match outcome["outcome"].as_str() {
             Some("selected") => format!("selected {}", outcome["optionId"].as_str().unwrap_or("?")),
             Some(other) => other.to_string(),
@@ -2543,11 +2549,26 @@ fn acp_start(stream: &mut TcpStream, req: &Request, ctx: &Ctx, who: &Principal) 
             },
         );
     }
-    match acp.start(&id, &agent.command, &agent.args, body.account.map(|a| (a.kind, a.id))) {
-        Ok(()) => respond_json(stream, 200, &serde_json::json!({ "id": id }).to_string()),
+    match acp.start(&id, &agent.id, &agent.command, &agent.args, body.account.map(|a| (a.kind, a.id))) {
+        Ok(()) => {
+            // The switch can flip while the spawn runs: a child born after
+            // `close_remote_acp` drained the map missed its revocation, so
+            // it is stopped here — "children die on token rotation" must
+            // hold even across this race.
+            let revoked =
+                ctx.acp().is_none() || !ctx.shared.remote_acp.lock().unwrap().contains_key(&id);
+            if revoked {
+                ctx.shared.remote_acp.lock().unwrap().remove(&id);
+                let _ = acp.stop(&id);
+                return respond_json(stream, 403, "{\"error\":\"agents are off on the desktop\"}");
+            }
+            respond_json(stream, 200, &serde_json::json!({ "id": id }).to_string())
+        }
         Err(e) => {
             ctx.shared.remote_acp.lock().unwrap().remove(&id);
-            respond_json(stream, 400, &err_json(&e));
+            // The failure names the command; the wire gets the agent's name
+            // (a configured command can be a path, the desktop's business).
+            respond_json(stream, 400, &err_json(&e.replace(&agent.command, &agent.name)));
         }
     }
 }
@@ -2576,9 +2597,10 @@ fn acp_route(stream: &mut TcpStream, req: &Request, ctx: &Ctx, id: &str, rest: &
             if line.contains('\n') || line.contains('\r') {
                 return respond_json(stream, 400, &err_json("one message per send"));
             }
-            if let Err(e) = acp_send_checks(ctx, &line) {
-                return respond_json(stream, 400, &err_json(&e));
-            }
+            let line = match acp_send_checks(ctx, &line) {
+                Ok(canonical) => canonical,
+                Err(e) => return respond_json(stream, 400, &err_json(&e)),
+            };
             match acp.send(id, &line) {
                 Ok(()) => respond_json(stream, 200, "{\"ok\":true}"),
                 Err(e) => respond_json(stream, 400, &err_json(&e)),
@@ -2595,23 +2617,29 @@ fn acp_route(stream: &mut TcpStream, req: &Request, ctx: &Ctx, id: &str, rest: &
     }
 }
 
-/// The one thing the relay inspects in a client's message: a session opened by
+/// Check a client's message and give back the form the child will see.
+///
+/// One JSON object per send, and the child receives the object as THIS parse
+/// read it — so a line whose duplicate keys, batch brackets or exotic numbers
+/// would read differently to another parser cannot say one thing to these
+/// checks and another to the agent. The one content rule: a session opened by
 /// a web client must sit inside the workspace, the same rule every other
-/// caller-supplied directory in this file follows. Everything else is passed
-/// through untouched — the wire format belongs to the SDK — and an unparseable
-/// line is the peer's problem, not ours to reject.
-fn acp_send_checks(ctx: &Ctx, line: &str) -> Result<(), String> {
+/// caller-supplied directory in this file follows.
+fn acp_send_checks(ctx: &Ctx, line: &str) -> Result<String, String> {
     let Ok(msg) = serde_json::from_str::<serde_json::Value>(line) else {
-        return Ok(());
+        return Err("the line is not JSON".into());
     };
+    if !msg.is_object() {
+        return Err("one JSON object per send".into());
+    }
     let method = msg["method"].as_str().unwrap_or_default();
     if method == "session/new" || method == "session/load" {
         let Some(cwd) = msg["params"]["cwd"].as_str().filter(|c| !c.is_empty()) else {
             return Err("the session names no folder".into());
         };
-        session_dir(ctx, cwd).map(|_| ()).map_err(|e| e)?;
+        session_dir(ctx, cwd)?;
     }
-    Ok(())
+    Ok(msg.to_string())
 }
 
 /// Record a child's own `session/request_permission` request ids as its lines
@@ -2636,10 +2664,24 @@ fn note_permission_request(ctx: &Ctx, child: &str, line: &str) {
 }
 
 /// A JSON-RPC id as a map key. Numbers and strings only — the protocol allows
-/// nothing else, and two spellings of one number must collide.
+/// nothing else, and two spellings of one number must collide: a JavaScript
+/// peer reads `7`, `7.0` and `7e0` as one id, so this key does too.
 fn rpc_id_key(id: &serde_json::Value) -> Option<String> {
     match id {
-        serde_json::Value::Number(n) => Some(format!("n{n}")),
+        serde_json::Value::Number(n) => Some(if let Some(u) = n.as_u64() {
+            format!("n{u}")
+        } else if let Some(i) = n.as_i64() {
+            format!("n{i}")
+        } else {
+            match n.as_f64() {
+                // Integral floats inside the exactly-representable range spell
+                // an integer id; beyond it, JavaScript could not tell either.
+                Some(f) if f.fract() == 0.0 && f.abs() <= 9_007_199_254_740_992.0 => {
+                    format!("n{}", f as i64)
+                }
+                _ => format!("n{n}"),
+            }
+        }),
         serde_json::Value::String(s) => Some(format!("s{s}")),
         _ => None,
     }
@@ -4612,7 +4654,7 @@ mod tests {
     }
 
     impl Acp for FakeAcp {
-        fn start(&self, id: &str, command: &str, args: &[String], account: Option<(String, String)>) -> Result<(), String> {
+        fn start(&self, id: &str, _agent: &str, command: &str, args: &[String], account: Option<(String, String)>) -> Result<(), String> {
             let mut started = self.started.lock().unwrap();
             if started.contains_key(id) {
                 return Err("that agent id is already in use".into());
@@ -4723,6 +4765,19 @@ mod tests {
         assert_eq!(call(port, "POST", &format!("/v1/acp/{id}/send"), &new_session(&inside)).0, 200);
         assert_eq!(call(port, "POST", &format!("/v1/acp/{id}/send"), &new_session(&outside)).0, 400);
         assert_eq!(fake.sent.lock().unwrap().get(&id).unwrap().len(), 2);
+
+        // One JSON object per send, and the child sees the object as the gate
+        // read it: a batch array or an unparseable line is refused, and a line
+        // with duplicate keys cannot say one thing to the checks and another
+        // to an agent whose parser keeps the other spelling.
+        assert_eq!(call(port, "POST", &format!("/v1/acp/{id}/send"), r#"{"line":"[{\"method\":\"ping\"}]"}"#).0, 400);
+        assert_eq!(call(port, "POST", &format!("/v1/acp/{id}/send"), r#"{"line":"not json"}"#).0, 400);
+        let smuggled =
+            format!(r#"{{"line":"{{\"method\":\"session/new\",\"params\":{{\"cwd\":\"{outside}\"}},\"method\":\"ping\"}}"}}"#);
+        assert_eq!(call(port, "POST", &format!("/v1/acp/{id}/send"), &smuggled).0, 200);
+        let forwarded = fake.sent.lock().unwrap().get(&id).unwrap().last().unwrap().clone();
+        assert_eq!(forwarded.matches("\"method\"").count(), 1, "{forwarded}");
+        assert!(forwarded.contains(r#""method":"ping""#), "{forwarded}");
 
         // One driver: another principal's send, stop or follow answers as if
         // the child did not exist.
@@ -4893,7 +4948,10 @@ mod tests {
         // …so the reply that grants it is recognized and audited.
         let reply = r#"{"line":"{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"allow\"}}}"}"#;
         assert_eq!(call(port, "POST", &format!("/v1/acp/{id}/send"), reply).0, 200);
-        // The same reply again answers nothing pending: delivered, not audited.
+        // The same reply again answers nothing pending, but it still carries a
+        // permission outcome, so it is still recorded: an approval sent blind —
+        // before, or without, its request streaming out — must never dodge the
+        // audit (`audit_record`).
         assert_eq!(call(port, "POST", &format!("/v1/acp/{id}/send"), reply).0, 200);
 
         let entries = crate::audit::query(&env, &crate::audit::Filter::default()).unwrap();
@@ -4906,7 +4964,7 @@ mod tests {
         assert_eq!(prompted.detail.as_deref(), Some("fit the SAXS data"));
         let granted = find("acp.permission").expect("permission reply audited");
         assert_eq!(granted.detail.as_deref(), Some("selected allow"));
-        assert_eq!(entries.iter().filter(|e| e.action == "acp.permission").count(), 1);
+        assert_eq!(entries.iter().filter(|e| e.action == "acp.permission").count(), 2);
         assert!(find("acp.reply").is_none(), "raw protocol replies are not recorded");
 
         stop(&env, &state);

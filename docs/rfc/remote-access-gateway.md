@@ -133,10 +133,61 @@ bidirectional framing.)
 | Accounts | `POST /v1/login` `{name, password}` → `{token, user, expires}` (unauthenticated; 401 wrong, 429 `{retryAfter}` after 5 misses), `POST /v1/logout`, `GET\|PUT /v1/me/layout` | `osd-core/src/web_accounts.rs` | made in Settings › Remote access or `osd account`; argon2 hashes, sha-256 of session tokens, 30-day sessions; a session is accepted wherever the token is (Bearer / Basic / `?token` / `?auth_token`) with the same rights; `/v1/whoami` reports `user`; a new password or deletion signs the account out everywhere; the layout write is allowed under read-only |
 | | `GET /v1/layout/desktop[?since=rev]` → `{rev, layout}` (204 when unchanged), `PUT /v1/layout/desktop` (token only) | `publish_desktop_layout`, `gateway:desktop-layout` event | the window's Screens, shared LIVE with token clients (they poll `since`; a token write is pushed to the window at once; last write wins). A token client can switch to its own Screens (kept in the browser, first copied from the window's, own shells). An account never sees the window's (403) |
 | Terminals | `POST /v1/terminals/:id` `{cwd?, cols, rows}`, `POST …/input` `{data}`, `POST …/resize` `{cols, rows}`, `DELETE …`, `GET …/output` (SSE: `data:` JSON string per chunk, `event: exit`) | desktop PTYs (`src-tauri/src/terminal.rs`) | off unless Settings › Remote access › Allow terminals; full access only. The token shares the window's shells (same pane id = same shell; `open` answers `{created}` so a startup command is typed only into a new one) and what it opens belongs to the desktop. An account reaches only shells it opened (ids prefixed per browser), killed on switch-off, read-only, token rotation or stop; `/v1/whoami` reports `terminal` |
+| Agents (ACP) | `GET /v1/acp/agents` → `{agents: [{id, name}], accounts?}`, `POST /v1/acp` `{agent, account?}` → `{id}`, `POST /v1/acp/:id/send` `{line}`, `DELETE /v1/acp/:id`; output followed over the tab's mux stream (`{kind: "acp", id}` → `open`/`d` per JSON-RPC line/`exit`) | ACP children on the desktop (`src-tauri/src/acp.rs`) | off unless Settings › Remote access › Allow agents; full access only; `/v1/whoami` reports `acp`. The browser picks from the agents the desktop publishes (id + name — never the command line); the gateway resolves the command host-side and **mints the child id**, so a client can never name, send to or follow a child it did not start. One client drives one child (start → follow → send); at most 4 per principal; token rotation, read-only or switch-off kills them all. Audited as `acp.start` (with the resolved command), `acp.prompt` (the prompt text), `acp.permission` (the chosen option), `acp.stop` |
 
 **Never over the wire:** API keys / secrets. They live in the OS keychain and
 must never appear in any endpoint, event, log, or export — regardless of client
 or claimed purpose. Provider/MCP *key* configuration stays desktop-only.
+
+### Remote ACP agents — why the desktop-only rule was reversed
+
+ACP agents (Claude Code, Codex) were deliberately hidden from the web client:
+the transport spawns a process, and the old comments assumed that process would
+have to run *on the client*. The Agents row above keeps the agent **on the
+desktop** and makes the browser a remote control, which changes the question —
+it is no longer "can a phone run Claude Code" but "may a full-access client
+start a process on the host", and full-access clients can already do exactly
+that through a terminal. The relay grants the same power as the terminal
+switch, no less (the client approves the agent's permission requests itself),
+so it sits behind its own off-by-default, full-access-only switch with the same
+kill rules, and the same warning on the way in.
+
+Decisions worth recording:
+
+- **Published catalog, minted ids.** The desktop writes `<runtime>/acp-agents.json`
+  (id + name + command); the gateway sends the browser only id + name and
+  resolves the command itself, so the wire never carries a command line in
+  either direction. Child ids are minted by the gateway (`wa` + 16 hex) —
+  a client cannot collide with, or guess its way into, the desktop's own
+  children or another principal's.
+- **One driver per child.** ACP permission prompts go to whoever drives the
+  session, so the relay gives a child exactly one follower ever: its starter,
+  on its own mux stream (mux streams are bound to the principal that opened
+  them). A dropped follow closes the child's relay; a reconnecting tab starts
+  a fresh child and recovers the conversation with `session/load`, the same
+  way the desktop recovers from a reload.
+- **Sends are read once.** A send must be one JSON object, and the child
+  receives the object as the gateway's parse read it — so a line whose
+  duplicate keys or batch brackets would read differently to another parser
+  cannot say one thing to the workspace check, the audit and the rate limiter
+  and another to the agent. A permission answer is recognized by its own shape
+  (`result.outcome`), not only against the pending request ids, so a reply
+  sent blind is still audited.
+- **Orphans linger, visibly.** A child whose tab vanished finishes its turn
+  (killing mid-turn would lose work) but stays listed in Settings › Remote
+  access with a stop button, and dies with the switch. The tab keeps the
+  child's name, so that conversation's next start replaces its orphan; an
+  exited child nobody comes back for frees its slot after a minute.
+- **Session records stay client-local** (the browser's storage), an
+  explicit exception to the "sync everything" rule: a session is driven by one
+  client at a time, and the desktop must not adopt a child it cannot stream.
+- **Config stays fail-safe.** The switch persists as one `acp` line in
+  `gateway.txt`; an older binary ignores the key and, on rewrite, drops it —
+  i.e. downgrade turns the feature *off*, never on.
+- **Mux streams got an owner.** Before this, any authenticated full-access
+  client could POST follows onto any mux id it learned. Streams are now bound
+  to the principal that opened them (403 otherwise) — strictly safer, and
+  required for the one-driver rule above.
 
 ### Permission model — one ladder, two resolutions
 
