@@ -57,6 +57,9 @@ struct Agent {
     child: Child,
     stdin: ChildStdin,
     logged_stdin: bool,
+    /// The `sessions/<pid>.json` record this start left in its account's
+    /// folder, removed when the child goes (see `start_blocking`).
+    session_marker: Option<std::path::PathBuf>,
 }
 
 /// A gateway-started child's line feed (#14, web client). The desktop window's
@@ -115,7 +118,10 @@ impl AcpState {
                     },
                 };
                 if let Some(how) = status {
-                    agents.remove(agent_id);
+                    let removed = agents.remove(agent_id);
+                    if let Some(marker) = removed.and_then(|a| a.session_marker) {
+                        let _ = std::fs::remove_file(marker);
+                    }
                     return Some(how);
                 }
             }
@@ -405,6 +411,31 @@ fn start_blocking(
             }
         });
     }
+    // The usage poller renews an added Claude account's login only while no
+    // Claude runs as it, reading the `sessions/<pid>.json` records the
+    // interactive CLI keeps (`plan_usage.rs::claude_running_in`). The ACP
+    // adapter runs the SDK, which keeps none — invisible, this child and the
+    // poller would race for the one rotating refresh token, and the loser's
+    // next refresh is refused. So the host keeps the record for it.
+    let session_marker = account
+        .as_ref()
+        .filter(|a| a.kind == "claude")
+        .and_then(|a| {
+            let data = crate::env_of(&app).data_dir().to_path_buf();
+            osd_core::agent_accounts::home_dir(&data, osd_core::agent_accounts::AgentKind::Claude, &a.id).ok()
+        })
+        .map(|home| home.join("sessions").join(format!("{pid}.json")));
+    if let Some(marker) = &session_marker {
+        let written = marker
+            .parent()
+            .map(std::fs::create_dir_all)
+            .unwrap_or(Ok(()))
+            .and_then(|()| std::fs::write(marker, "{}"));
+        if let Err(e) = written {
+            // Not fatal: the agent runs; only the poller's deference is lost.
+            crate::debug_log::append(&app, &format!("[acp] session record not written: {e}"));
+        }
+    }
     // Publish the child before its waiter starts. A process can exit immediately;
     // starting the waiter first would let it observe a missing map entry and leave
     // the frontend waiting for a response that can never arrive.
@@ -414,6 +445,7 @@ fn start_blocking(
             child,
             stdin,
             logged_stdin: false,
+            session_marker,
         },
     );
     crate::debug_log::append(&app, &format!("[acp] child started pid={pid}"));
@@ -489,6 +521,9 @@ pub fn acp_stop(app: AppHandle, agent_id: String) -> Result<(), String> {
     if let Some(mut agent) = removed {
         let _ = agent.child.kill();
         let _ = agent.child.wait();
+        if let Some(marker) = agent.session_marker.take() {
+            let _ = std::fs::remove_file(marker);
+        }
     }
     Ok(())
 }
