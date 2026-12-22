@@ -385,11 +385,20 @@ async function startWebLogin(kind: AccountKind, handlers: LoginHandlers, again?:
   };
 }
 
-/** A sign-in command's line without its terminal colors: Codex colors its
- *  links and codes, and an ANSI reset glued to a URL breaks it. */
+/** A sign-in command's line without its terminal dressing: Codex colors its
+ *  links and codes, Claude wraps its link in an OSC 8 hyperlink — and either
+ *  escape glued to a URL breaks it. */
 export function plainLine(line: string): string {
-  // eslint-disable-next-line no-control-regex
-  return line.replace(/\u001b\[[0-9;]*m/g, "").trim();
+  return (
+    line
+      // OSC sequences (e.g. \x1b]8;;url\x1b\\ hyperlinks), target and all.
+      // eslint-disable-next-line no-control-regex
+      .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "")
+      // CSI sequences: colors and the rest.
+      // eslint-disable-next-line no-control-regex
+      .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "")
+      .trim()
+  );
 }
 
 /** The first web link in a line the sign-in printed. */
