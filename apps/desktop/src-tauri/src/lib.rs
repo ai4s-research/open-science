@@ -342,6 +342,7 @@ pub fn run() {
             acp::acp_running,
             agent_accounts::agent_accounts,
             agent_accounts::agent_account_login,
+            agent_accounts::agent_account_relogin,
             agent_accounts::agent_account_login_input,
             agent_accounts::agent_account_login_cancel,
             agent_accounts::agent_account_remove,

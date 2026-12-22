@@ -668,12 +668,19 @@
     "verifying": "확인 중…",
     "codeRefused": "페이지에서 코드를 다시 복사해 붙여 넣으세요.",
     "retry": "다시 시작",
+    "againTitle": "{{account}} 다시 로그인",
+    "signInAgain": "다시 로그인",
+    "signedInAgain": "{{account}}(으)로 다시 로그인했습니다",
+    "webTitle": "에이전트 계정",
+    "webHint": "데스크톱의 에이전트가 사용할 수 있는 계정입니다. 로그인 명령은 데스크톱에서 실행되고 링크는 여기서 열리며, 로그인 정보는 데스크톱을 떠나지 않습니다.",
+    "webNone": "아직 추가된 계정이 없습니다.",
     "error": {
       "duplicateDefault": "{{account}} 계정은 이미 이 에이전트의 로그인입니다. 다른 계정으로 로그인하세요.",
       "duplicate": "{{account}} 계정은 이미 목록에 있습니다.",
       "notSignedIn": "로그인이 끝나지 않았습니다. 다시 시작해 브라우저에서 마치세요.",
       "notSignedInSaid": "로그인이 끝나지 않았습니다: {{said}}",
-      "failed": "로그인이 중단되었습니다: {{detail}}"
+      "failed": "로그인이 중단되었습니다: {{detail}}",
+      "wrongAccount": "해당 로그인은 {{account}}이며 이 계정이 아닙니다. 다시 시작해 같은 계정으로 로그인하세요."
     }
   },
   "request": {

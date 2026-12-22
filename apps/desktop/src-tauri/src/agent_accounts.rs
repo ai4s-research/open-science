@@ -33,23 +33,55 @@ struct LoginLine {
 
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-struct LoginDone {
+pub(crate) struct LoginDone {
     login_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    account: Option<Account>,
-    /// `duplicate-default`, `duplicate`, `not-signed-in` or `failed`; the UI
-    /// words it.
+    pub(crate) account: Option<Account>,
+    /// `duplicate-default`, `duplicate`, `not-signed-in`, `wrong-account` or
+    /// `failed`; the UI words it.
     #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<&'static str>,
-    /// The email of a duplicate, or the agent's own last words on a failure.
+    pub(crate) error: Option<&'static str>,
+    /// The email of a duplicate or of the wrong account, or the agent's own
+    /// last words on a failure.
     #[serde(skip_serializing_if = "Option::is_none")]
-    detail: Option<String>,
+    pub(crate) detail: Option<String>,
 }
 
 struct Login {
     kind: AgentKind,
     child: Child,
     stdin: Option<ChildStdin>,
+    /// The account this sign-in is for: the one being created, or the one
+    /// being signed in again.
+    account_id: String,
+    /// Whether this sign-in created its folder. A cancelled or failed FRESH
+    /// sign-in discards the folder; an existing account's folder is never
+    /// discarded — its login may be expired, but it is still the account.
+    fresh: bool,
+}
+
+/// Where a sign-in's output and outcome go. The window listens as Tauri
+/// events; the gateway relays them to the web client that asked
+/// (`acp.rs::GatewayAcp`). The engine is the same either way.
+pub(crate) trait LoginNotify: Send + Sync + 'static {
+    fn line(&self, line: &str);
+    fn done(&self, done: &LoginDone);
+}
+
+/// The window's sink: the events `lib/agentAccounts.ts` listens for, routed
+/// there by the login's id.
+struct EmitNotify {
+    app: AppHandle,
+    login_id: String,
+}
+
+impl LoginNotify for EmitNotify {
+    fn line(&self, line: &str) {
+        let _ = self.app.emit(LINE_EVENT, LoginLine { login_id: self.login_id.clone(), line: line.to_string() });
+    }
+    fn done(&self, done: &LoginDone) {
+        let _ = self.app.emit(DONE_EVENT, done);
+    }
 }
 
 #[derive(Default)]
@@ -161,9 +193,46 @@ pub async fn agent_accounts(app: AppHandle, kind: String) -> Result<AccountsView
 #[tauri::command]
 pub fn agent_account_login(app: AppHandle, kind: String) -> Result<String, String> {
     let kind = AgentKind::parse(&kind)?;
-    let data = data_dir(&app);
-    let (id, home) = agent_accounts::create(&data, kind)?;
-    let mut cmd = agent_command(&app, kind, Some(&home));
+    let login_id = format!("login-{}", osd_core::runtime::random_hex(5));
+    let notify = Arc::new(EmitNotify { app: app.clone(), login_id: login_id.clone() });
+    begin_login(&app, kind, login_id.clone(), None, notify)?;
+    Ok(login_id)
+}
+
+/// Sign an EXISTING account in again, in its own folder: what an expired or
+/// revoked login needs, where `agent_account_login` would refuse the same
+/// email as a duplicate. The outcome keeps the account's id, so everything
+/// keyed by it — conversations, defaults — carries on.
+#[tauri::command]
+pub fn agent_account_relogin(app: AppHandle, kind: String, id: String) -> Result<String, String> {
+    let kind = AgentKind::parse(&kind)?;
+    let login_id = format!("login-{}", osd_core::runtime::random_hex(5));
+    let notify = Arc::new(EmitNotify { app: app.clone(), login_id: login_id.clone() });
+    begin_login(&app, kind, login_id.clone(), Some(id), notify)?;
+    Ok(login_id)
+}
+
+/// The engine both commands and the gateway relay share: run the agent's own
+/// sign-in command, stream what it prints, and judge the outcome when it ends.
+pub(crate) fn begin_login(
+    app: &AppHandle,
+    kind: AgentKind,
+    login_id: String,
+    existing: Option<String>,
+    notify: Arc<dyn LoginNotify>,
+) -> Result<(), String> {
+    let data = data_dir(app);
+    let fresh = existing.is_none();
+    let (account_id, home) = match existing {
+        None => agent_accounts::create(&data, kind)?,
+        Some(id) => {
+            agent_accounts::find(&data, kind, &id)?;
+            let home = agent_accounts::home_dir(&data, kind, &id)?;
+            agent_accounts::prepare(kind, &home)?;
+            (id, home)
+        }
+    };
+    let mut cmd = agent_command(app, kind, Some(&home));
     match kind {
         // One way through, the same for every account: the user opens the
         // printed link (a private window for a second account) and pastes
@@ -185,7 +254,9 @@ pub fn agent_account_login(app: AppHandle, kind: String) -> Result<String, Strin
     {
         Ok(child) => child,
         Err(e) => {
-            let _ = agent_accounts::remove(&data, kind, &id);
+            if fresh {
+                let _ = agent_accounts::remove(&data, kind, &account_id);
+            }
             return Err(format!("could not start {}: {e}", kind.binary()));
         }
     };
@@ -196,28 +267,26 @@ pub fn agent_account_login(app: AppHandle, kind: String) -> Result<String, Strin
         .logins
         .lock()
         .unwrap()
-        .insert(id.clone(), Login { kind, child, stdin });
+        .insert(login_id.clone(), Login { kind, child, stdin, account_id: account_id.clone(), fresh });
 
     let last_said = Arc::new(Mutex::new(String::new()));
     for stream in [stdout.map(|s| Box::new(s) as Box<dyn Read + Send>), stderr.map(|s| Box::new(s) as Box<dyn Read + Send>)]
         .into_iter()
         .flatten()
     {
-        let app = app.clone();
-        let login_id = id.clone();
+        let notify = notify.clone();
         let last_said = last_said.clone();
-        std::thread::spawn(move || relay_lines(&app, &login_id, stream, &last_said));
+        std::thread::spawn(move || relay_lines(notify.as_ref(), stream, &last_said));
     }
 
     let app2 = app.clone();
-    let login_id = id.clone();
-    std::thread::spawn(move || finish_login(app2, login_id, kind, home, last_said));
-    Ok(id)
+    std::thread::spawn(move || finish_login(app2, login_id, kind, home, last_said, notify));
+    Ok(())
 }
 
 /// Relay output by line, and by prompt: "Paste code here if prompted >" has no
 /// newline and is exactly the line that matters.
-fn relay_lines(app: &AppHandle, login_id: &str, stream: Box<dyn Read + Send>, last_said: &Mutex<String>) {
+fn relay_lines(notify: &dyn LoginNotify, stream: Box<dyn Read + Send>, last_said: &Mutex<String>) {
     let mut reader = BufReader::new(stream);
     let mut buf = Vec::new();
     let mut byte = [0u8; 1];
@@ -230,7 +299,7 @@ fn relay_lines(app: &AppHandle, login_id: &str, stream: Box<dyn Read + Send>, la
             if !line.ends_with('>') && !line.contains("https://") {
                 *last_said.lock().unwrap() = line.clone();
             }
-            let _ = app.emit(LINE_EVENT, LoginLine { login_id: login_id.to_string(), line });
+            notify.line(&line);
         }
     };
     loop {
@@ -247,43 +316,54 @@ fn relay_lines(app: &AppHandle, login_id: &str, stream: Box<dyn Read + Send>, la
     emit(&mut buf);
 }
 
-/// Wait for the sign-in command, then keep the account only if someone new is
-/// signed in.
-fn finish_login(app: AppHandle, login_id: String, kind: AgentKind, home: PathBuf, last_said: Arc<Mutex<String>>) {
+/// Wait for the sign-in command, then keep the account only if the right
+/// someone is signed in: someone NEW for a fresh sign-in, and for an existing
+/// account the SAME one it was added as.
+fn finish_login(
+    app: AppHandle,
+    login_id: String,
+    kind: AgentKind,
+    home: PathBuf,
+    last_said: Arc<Mutex<String>>,
+    notify: Arc<dyn LoginNotify>,
+) {
     let started = Instant::now();
     let ended = loop {
         let state = app.state::<AccountsState>();
         let mut logins = state.logins.lock().unwrap();
         let Some(login) = logins.get_mut(&login_id) else {
-            break false; // cancelled: the canceller cleans up
+            break None; // cancelled: the canceller cleans up
         };
         match login.child.try_wait() {
             Ok(Some(_)) => {
-                logins.remove(&login_id);
-                break true;
+                let login = logins.remove(&login_id);
+                break login;
             }
             Ok(None) if started.elapsed() < LOGIN_TIMEOUT => {}
             _ => {
-                if let Some(mut login) = logins.remove(&login_id) {
+                let login = logins.remove(&login_id);
+                if let Some(mut login) = login {
                     let _ = login.child.kill();
                     let _ = login.child.wait();
+                    break Some(login);
                 }
-                break true;
+                break None;
             }
         }
         drop(logins);
         std::thread::sleep(Duration::from_millis(200));
     };
-    if !ended {
+    let Some(login) = ended else {
         return;
-    }
+    };
+    let (account_id, fresh) = (login.account_id, login.fresh);
     let data = data_dir(&app);
     let outcome: Result<Account, (&'static str, Option<String>)> = match identity(&app, kind, Some(&home)) {
         None => {
             let said = last_said.lock().unwrap().clone();
             Err(("not-signed-in", (!said.is_empty()).then_some(said)))
         }
-        Some(who) => {
+        Some(who) if fresh => {
             let others = agent_accounts::list(&data, kind);
             let default = identity(&app, kind, None);
             if default.as_ref().is_some_and(|d| d.same_account(&who)) {
@@ -291,19 +371,35 @@ fn finish_login(app: AppHandle, login_id: String, kind: AgentKind, home: PathBuf
             } else if others.iter().any(|a| a.identity.same_account(&who)) {
                 Err(("duplicate", who.email.clone()))
             } else {
-                let account = Account { id: login_id.clone(), kind, identity: who, added_at_ms: now_ms() };
+                let account = Account { id: account_id.clone(), kind, identity: who, added_at_ms: now_ms() };
                 agent_accounts::save(&data, &account).map(|()| account).map_err(|e| ("failed", Some(e)))
             }
         }
+        Some(who) => match agent_accounts::find(&data, kind, &account_id) {
+            Err(e) => Err(("failed", Some(e))),
+            // The same account again (or one that never had an email to
+            // compare): keep its id and age, refresh what the agent reports.
+            Ok(was) if who.same_account(&was.identity) || was.identity.email.is_none() => {
+                let account = Account { id: account_id.clone(), kind, identity: who, added_at_ms: was.added_at_ms };
+                agent_accounts::save(&data, &account).map(|()| account).map_err(|e| ("failed", Some(e)))
+            }
+            // Someone ELSE answered the link. The folder now holds their
+            // login; it is not discarded — it is still the user's account
+            // entry — and `launch_env`'s identity check keeps anything from
+            // running as the wrong person until a correct sign-in.
+            Ok(_) => Err(("wrong-account", who.email.clone())),
+        },
     };
     let done = match outcome {
         Ok(account) => LoginDone { login_id, account: Some(account), error: None, detail: None },
         Err((error, detail)) => {
-            discard(&app, kind, &login_id);
+            if fresh {
+                discard(&app, kind, &account_id);
+            }
             LoginDone { login_id, account: None, error: Some(error), detail }
         }
     };
-    let _ = app.emit(DONE_EVENT, done);
+    notify.done(&done);
 }
 
 /// Type into the sign-in command: the code a browser showed.
@@ -327,7 +423,9 @@ pub fn agent_account_login_cancel(app: AppHandle, login_id: String) -> Result<()
     if let Some(mut login) = removed {
         let _ = login.child.kill();
         let _ = login.child.wait();
-        discard(&app, login.kind, &login_id);
+        if login.fresh {
+            discard(&app, login.kind, &login.account_id);
+        }
     }
     Ok(())
 }
@@ -416,13 +514,20 @@ pub fn agent_account_home(app: AppHandle, kind: String, id: String) -> Result<St
     Ok(agent_accounts::home_dir(&data, kind, &id)?.display().to_string())
 }
 
+/// Whether a sign-in is still running, for the gateway's cap accounting.
+pub(crate) fn login_running(app: &AppHandle, login_id: &str) -> bool {
+    app.state::<AccountsState>().logins.lock().unwrap().contains_key(login_id)
+}
+
 /// Kill every sign-in still waiting when the app exits.
 pub fn shutdown(app: &AppHandle) {
     let logins: Vec<(String, Login)> = app.state::<AccountsState>().logins.lock().unwrap().drain().collect();
-    for (id, mut login) in logins {
+    for (_, mut login) in logins {
         let _ = login.child.kill();
         let _ = login.child.wait();
-        discard(app, login.kind, &id);
+        if login.fresh {
+            discard(app, login.kind, &login.account_id);
+        }
     }
 }
 

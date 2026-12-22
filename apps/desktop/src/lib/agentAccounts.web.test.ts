@@ -1,20 +1,29 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./tauri", () => ({ isTauri: false }));
-vi.mock("./webMode", () => ({ isGatewayWeb: true, gatewayGet: vi.fn() }));
+vi.mock("./webMode", () => ({
+  isGatewayWeb: true,
+  gatewayGet: vi.fn(),
+  gatewayOrigin: () => "http://gw.test",
+  gatewayToken: () => "tok",
+}));
+vi.mock("./gatewayMux", () => ({ follow: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: () => {
     throw new Error("the web client must not use Tauri IPC");
   },
 }));
 
-const { useAccountsStore } = await import("./agentAccounts");
+const { useAccountsStore, startLogin } = await import("./agentAccounts");
 const { gatewayGet } = await import("./webMode");
+const { follow } = await import("./gatewayMux");
 const { setWebAcpAgents } = await import("./acpAgents");
 const get = vi.mocked(gatewayGet);
+const muxFollow = vi.mocked(follow);
 
 beforeEach(() => {
   get.mockReset();
+  muxFollow.mockReset();
   useAccountsStore.setState({ byKind: {} });
   setWebAcpAgents([{ id: "cli-claude-code", name: "Claude Code" }]);
 });
@@ -60,5 +69,93 @@ describe("accounts in the web client", () => {
     get.mockRejectedValue(new Error("HTTP 403"));
     await expect(useAccountsStore.getState().load("claude")).resolves.toBeUndefined();
     expect(useAccountsStore.getState().byKind).toEqual({});
+  });
+});
+
+describe("a sign-in in the web client", () => {
+  /** One mocked fetch answer after another, recording every request. */
+  const wireFetch = (answers: Array<{ status: number; body?: unknown }>) => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    let i = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url, init });
+        const a = answers[Math.min(i++, answers.length - 1)];
+        return {
+          ok: a.status < 400,
+          status: a.status,
+          json: async () => a.body ?? {},
+        } as Response;
+      }),
+    );
+    return calls;
+  };
+  const handler = () => ({ onLine: vi.fn(), onDone: vi.fn() });
+  const muxEnd = () => {
+    const h = muxFollow.mock.calls[0][1];
+    const stop = vi.fn();
+    return { h, stop };
+  };
+
+  beforeEach(() => {
+    vi.unstubAllGlobals();
+    muxFollow.mockReturnValue(() => {});
+  });
+
+  it("runs on the desktop and relays: start, lines, outcome", async () => {
+    const calls = wireFetch([{ status: 200, body: { id: "wl0011223344556677" } }]);
+    const h = handler();
+    const session = await startLogin("claude", h);
+    expect(session.loginId).toBe("wl0011223344556677");
+    expect(calls[0].url).toBe("http://gw.test/v1/acp/login");
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ kind: "claude" });
+    expect((calls[0].init?.headers as Record<string, string>).Authorization).toBe("Bearer tok");
+    expect(muxFollow).toHaveBeenCalledWith({ kind: "login", id: "wl0011223344556677" }, expect.anything());
+
+    const { h: mux } = muxEnd();
+    mux.onData("Open https://claude.ai/login");
+    expect(h.onLine).toHaveBeenCalledWith("Open https://claude.ai/login");
+    mux.onEnd("exit", JSON.stringify({ account: { id: "acct-1", kind: "claude", email: "e@x.y", addedAtMs: 5 } }));
+    expect(h.onDone).toHaveBeenCalledWith({
+      account: { id: "acct-1", kind: "claude", email: "e@x.y", addedAtMs: 5 },
+      error: undefined,
+      detail: undefined,
+    });
+  });
+
+  it("signs an existing account in again by naming it", async () => {
+    const calls = wireFetch([{ status: 200, body: { id: "wl0011223344556677" } }]);
+    await startLogin("claude", handler(), "acct-9");
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ kind: "claude", account: "acct-9" });
+  });
+
+  it("types the code through the gateway and cancels with DELETE", async () => {
+    const calls = wireFetch([{ status: 200, body: { id: "wl0011223344556677" } }, { status: 200 }, { status: 200 }]);
+    const session = await startLogin("claude", handler());
+    await session.input("code-1");
+    expect(calls[1].url).toBe("http://gw.test/v1/acp/login/wl0011223344556677/input");
+    expect(JSON.parse(String(calls[1].init?.body))).toEqual({ text: "code-1" });
+    await session.cancel();
+    expect(calls[2].url).toBe("http://gw.test/v1/acp/login/wl0011223344556677");
+    expect(calls[2].init?.method).toBe("DELETE");
+  });
+
+  it("turns the host's error outcome, and a dropped stream, into results", async () => {
+    wireFetch([{ status: 200, body: { id: "wl0011223344556677" } }]);
+    const h = handler();
+    await startLogin("claude", h);
+    const { h: mux } = muxEnd();
+    mux.onEnd("exit", JSON.stringify({ error: "wrong-account", detail: "other@x.y" }));
+    expect(h.onDone).toHaveBeenCalledWith({ account: undefined, error: "wrong-account", detail: "other@x.y" });
+    // Done is done: a later frame must not call again.
+    mux.onEnd("drop");
+    expect(h.onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses to start when the gateway does", async () => {
+    wireFetch([{ status: 403, body: { error: "agents are off on the desktop" } }]);
+    await expect(startLogin("claude", handler())).rejects.toThrow("agents are off on the desktop");
+    expect(muxFollow).not.toHaveBeenCalled();
   });
 });

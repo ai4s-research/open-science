@@ -175,6 +175,10 @@ struct Shared {
     /// watch. Killed when the access that started them is withdrawn (see
     /// `close_remote_acp`).
     remote_acp: Mutex<HashMap<String, RemoteAgent>>,
+    /// Agent-account sign-ins this gateway is relaying, by their gateway-minted
+    /// id. Same ownership rule as `remote_acp`, and cancelled with it when
+    /// access is withdrawn.
+    remote_logins: Mutex<HashMap<String, RemoteLogin>>,
     /// Live file tickets: id → (issued, resolved absolute path). See `issue_ticket`.
     tickets: Mutex<HashMap<String, (Instant, PathBuf)>>,
     /// Open browser-tab streams (`GET /v1/mux`), by id. See `mux_open`.
@@ -198,10 +202,26 @@ struct RemoteAgent {
     pending_permissions: HashSet<String>,
 }
 
+/// One relayed agent-account sign-in: who is running it, for ownership and
+/// for the audit entry its outcome writes.
+struct RemoteLogin {
+    /// The principal that started it — the only one that may follow it, type
+    /// into it, or cancel it. Always the token principal today (`acp_login`),
+    /// kept per login so that rule is enforced where it is used.
+    actor: String,
+    /// The agent-account kind ("claude", "codex"), for audit.
+    kind: String,
+}
+
 /// How many ACP agent children one principal may run at once. Each is a full
 /// agent process holding model access; nobody drives five at a time from one
 /// browser, but a runaway script could start hundreds.
 const REMOTE_ACP_LIMIT: usize = 4;
+
+/// How many agent-account sign-ins one principal may run at once: one per
+/// agent kind is every legitimate use, and each is an interactive child
+/// process waiting minutes for a human.
+const REMOTE_LOGIN_LIMIT: usize = 2;
 
 /// How many messages one conversation may send to other sessions and
 /// terminals within `AGENT_SEND_WINDOW`. Two agents told to talk to each other
@@ -363,6 +383,32 @@ pub trait Acp: Send + Sync {
     /// child that exited unobserved, so dead entries never count against the
     /// per-principal cap.
     fn running(&self, id: &str) -> bool;
+
+    // ---- agent-account sign-ins ----
+    //
+    // The same sign-in Settings runs on the desktop (`claude auth login`,
+    // `codex login`), relayed: the command prints a link, the user opens it in
+    // their own browser — wherever they are — and types back the code it
+    // shows. Credentials never cross this wire in either direction: the
+    // command exchanges the code on the host, exactly as on the desktop.
+    // The relay has the children's shape: minted ids, lines buffered until
+    // one attach ever, and the outcome arrives as the feed's `Exit` — a JSON
+    // object the HOST builds (an account, or an error code), which the
+    // command's own output can therefore never counterfeit.
+
+    /// Start a sign-in as the fresh relay `id`. `kind` is an agent-account
+    /// kind ("claude", "codex"); `account` an existing account id to sign in
+    /// again, None to add a new one.
+    fn login_start(&self, id: &str, kind: &str, account: Option<&str>) -> Result<(), String>;
+    /// The sign-in's feed, once ever, like `attach`.
+    fn login_attach(&self, id: &str) -> Option<Receiver<AcpFeed>>;
+    /// One line the user typed back: the code the sign-in page showed.
+    fn login_input(&self, id: &str, text: &str) -> Result<(), String>;
+    /// End the sign-in and discard what it was creating.
+    fn login_cancel(&self, id: &str) -> Result<(), String>;
+    /// Is this sign-in still running (or its outcome still waiting to be
+    /// read)? Same job as `running`: dead entries come off the cap.
+    fn login_running(&self, id: &str) -> bool;
 }
 
 /// A build with no web client bundled. Serving still works — `/v1` is a
@@ -501,14 +547,18 @@ fn close_remote_terminals(shared: &Shared, terminals: Option<&Arc<dyn Terminals>
     }
 }
 
-/// Kill every ACP agent child a web client started. Called from the same
-/// places as `close_remote_terminals`: a revoked client leaves nothing
-/// running behind it.
+/// Kill every ACP agent child a web client started, and cancel every
+/// agent-account sign-in it was running. Called from the same places as
+/// `close_remote_terminals`: a revoked client leaves nothing running behind it.
 fn close_remote_acp(shared: &Shared, acp: Option<&Arc<dyn Acp>>) {
     let ids: Vec<String> = shared.remote_acp.lock().unwrap().drain().map(|(id, _)| id).collect();
+    let logins: Vec<String> = shared.remote_logins.lock().unwrap().drain().map(|(id, _)| id).collect();
     if let Some(a) = acp {
         for id in ids {
             let _ = a.stop(&id);
+        }
+        for id in logins {
+            let _ = a.login_cancel(&id);
         }
     }
 }
@@ -563,6 +613,7 @@ pub fn start_at(
         acp: AtomicBool::new(p.acp),
         remote_terminals: Mutex::new(HashSet::new()),
         remote_acp: Mutex::new(HashMap::new()),
+        remote_logins: Mutex::new(HashMap::new()),
         tickets: Mutex::new(HashMap::new()),
         muxes: Mutex::new(HashMap::new()),
         agent_sends: Mutex::new(HashMap::new()),
@@ -861,6 +912,15 @@ fn audit_call(req: &Request) -> Option<AuditCall> {
                 field("agent"),
                 body()["account"]["id"].as_str().map(|a| format!("account {a}")),
             ),
+            // The sign-in's start and cancel. Its `input` route is the code
+            // the sign-in page showed — a credential in flight — and is
+            // deliberately NOT recorded; the outcome is (`mux_login`).
+            ("POST", ["acp", "login"]) => call(
+                "acp.login",
+                field("kind"),
+                Some(field("account").map_or_else(|| "new account".into(), |a| format!("sign in again as {a}"))),
+            ),
+            ("DELETE", ["acp", "login", _]) => call("acp.login_stop", id(2), None),
             ("DELETE", ["acp", _]) => call("acp.stop", id(1), None),
             // A prompt is a prompt wherever it goes. Anything else a client
             // sends is protocol (responses, cancels); of those, only the reply
@@ -1628,6 +1688,8 @@ fn v1(stream: &mut TcpStream, req: &Request, ctx: &Ctx, rest: &str, who: &Princi
         // word "agents" can never be one, but the match must not depend on that.
         ("GET", ["acp", "agents"]) => acp_agents_list(stream, ctx, who),
         ("POST", ["acp"]) => acp_start(stream, req, ctx, who),
+        ("POST", ["acp", "login"]) => acp_login_start(stream, req, ctx, who),
+        (_, ["acp", "login", id, ..]) => acp_login_route(stream, req, ctx, id, &segs[3..], who),
         (_, ["acp", id, ..]) => acp_route(stream, req, ctx, id, &segs[2..], who),
         ("GET", ["mux"]) => mux_open(stream, ctx, who),
         ("POST", ["mux", id]) => mux_change(stream, req, ctx, id, who),
@@ -2620,6 +2682,108 @@ fn acp_route(stream: &mut TcpStream, req: &Request, ctx: &Ctx, id: &str, rest: &
     }
 }
 
+/// A gateway-minted sign-in relay id: `wl` + 16 hex, like `valid_acp_id`.
+fn valid_login_id(id: &str) -> bool {
+    id.len() == 18 && id.starts_with("wl") && id.as_bytes()[2..].iter().all(u8::is_ascii_hexdigit)
+}
+
+/// `POST /v1/acp/login {kind, account?}` — start an agent-account sign-in and
+/// relay it (see the trait's sign-in section). Signing in writes credentials
+/// the desktop will hold, so it is the desktop owner's act alone: the token
+/// principal, like naming an account on `POST /v1/acp`. The response carries
+/// the minted relay id; the client follows it over the mux
+/// (`{"kind":"login"}`) and types the code back with `input`.
+fn acp_login_start(stream: &mut TcpStream, req: &Request, ctx: &Ctx, who: &Principal) {
+    let Some(acp) = ctx.acp() else {
+        return respond_json(stream, 403, "{\"error\":\"agents are off on the desktop\"}");
+    };
+    if !matches!(who, Principal::Token) {
+        return respond_json(stream, 403, "{\"error\":\"only the desktop owner may sign accounts in\"}");
+    }
+    #[derive(serde::Deserialize)]
+    struct Body {
+        kind: String,
+        #[serde(default)]
+        account: Option<String>,
+    }
+    let Ok(body) = serde_json::from_slice::<Body>(&req.body) else {
+        return respond_json(stream, 400, "{\"error\":\"bad body\"}");
+    };
+    if crate::agent_accounts::AgentKind::parse(&body.kind).is_err() {
+        return respond_json(stream, 400, &err_json("no such agent kind"));
+    }
+    let actor = actor_of(who);
+    let id = format!("wl{}", random_hex(8));
+    {
+        // Reserve under the lock, as `acp_start` does; finished sign-ins come
+        // off the cap here rather than counting against it forever.
+        let mut owned = ctx.shared.remote_logins.lock().unwrap();
+        owned.retain(|lid, _| acp.login_running(lid));
+        if owned.values().filter(|l| l.actor == actor).count() >= REMOTE_LOGIN_LIMIT {
+            return respond_json(stream, 409, &err_json("a sign-in is already running; finish or cancel it first"));
+        }
+        owned.insert(id.clone(), RemoteLogin { actor, kind: body.kind.clone() });
+    }
+    match acp.login_start(&id, &body.kind, body.account.as_deref()) {
+        Ok(()) => {
+            // The switch can flip while the spawn runs, as in `acp_start`.
+            let revoked =
+                ctx.acp().is_none() || !ctx.shared.remote_logins.lock().unwrap().contains_key(&id);
+            if revoked {
+                ctx.shared.remote_logins.lock().unwrap().remove(&id);
+                let _ = acp.login_cancel(&id);
+                return respond_json(stream, 403, "{\"error\":\"agents are off on the desktop\"}");
+            }
+            respond_json(stream, 200, &serde_json::json!({ "id": id }).to_string())
+        }
+        Err(e) => {
+            ctx.shared.remote_logins.lock().unwrap().remove(&id);
+            respond_json(stream, 400, &err_json(&e))
+        }
+    }
+}
+
+/// `/v1/acp/login/:id/...` — one sign-in's input and cancel, owner-only like
+/// `acp_route`.
+fn acp_login_route(stream: &mut TcpStream, req: &Request, ctx: &Ctx, id: &str, rest: &[&str], who: &Principal) {
+    let Some(acp) = ctx.acp() else {
+        return respond_json(stream, 403, "{\"error\":\"agents are off on the desktop\"}");
+    };
+    if !valid_login_id(id) {
+        return respond_json(stream, 400, "{\"error\":\"bad sign-in id\"}");
+    }
+    let ours = ctx.shared.remote_logins.lock().unwrap().get(id).is_some_and(|l| l.actor == actor_of(who));
+    if !ours {
+        return respond_json(stream, 404, "{\"error\":\"no such sign-in\"}");
+    }
+    match (req.method.as_str(), rest) {
+        ("POST", ["input"]) => {
+            let Some(text) = json_str_field(&req.body, "text") else {
+                return respond_json(stream, 400, "{\"error\":\"bad body\"}");
+            };
+            // One typed line: the code a sign-in page showed. Anything else —
+            // an embedded newline smuggling a second line, or something far
+            // too long to be a code — is refused, not repaired.
+            let text = text.trim();
+            if text.is_empty() || text.len() > 512 || text.contains(['\n', '\r']) {
+                return respond_json(stream, 400, &err_json("one short line per input"));
+            }
+            match acp.login_input(id, text) {
+                Ok(()) => respond_json(stream, 200, "{\"ok\":true}"),
+                Err(e) => respond_json(stream, 400, &err_json(&e)),
+            }
+        }
+        ("DELETE", []) => {
+            ctx.shared.remote_logins.lock().unwrap().remove(id);
+            match acp.login_cancel(id) {
+                Ok(()) => respond_json(stream, 200, "{\"ok\":true}"),
+                Err(e) => respond_json(stream, 400, &err_json(&e)),
+            }
+        }
+        _ => respond_json(stream, 404, "{\"error\":\"not found\"}"),
+    }
+}
+
 /// Check a client's message and give back the form the child will see.
 ///
 /// One JSON object per send, and the child receives the object as THIS parse
@@ -2917,6 +3081,10 @@ enum MuxWhat {
     /// An ACP agent child's stdio lines. Start it with `POST /v1/acp` first;
     /// the host buffers lines from the start, so following after is race-free.
     Acp { id: String },
+    /// An agent-account sign-in's output. Start it with `POST /v1/acp/login`
+    /// first; buffered the same way. The `exit` frame's value is the outcome,
+    /// a JSON object the host built (never the command's own output).
+    Login { id: String },
 }
 
 /// One frame: `{"k": key, <field>: value}`. Fields: `open` (it is flowing),
@@ -3074,6 +3242,21 @@ fn mux_change(stream: &mut TcpStream, req: &Request, ctx: &Ctx, id: &str, who: &
                     }
                 }
             }
+            MuxWhat::Login { id: lid } => {
+                // Owner-bound and once ever, exactly like a child's feed.
+                let actor = actor_of(who);
+                let ours = valid_login_id(&lid)
+                    && ctx.shared.remote_logins.lock().unwrap().get(&lid).is_some_and(|l| l.actor == actor);
+                let rx = ctx.acp().filter(|_| ours).and_then(|a| a.login_attach(&lid));
+                match rx {
+                    Some(rx) => {
+                        std::thread::spawn(move || mux_login(&ctx, &sub.key, &lid, &actor, rx, &tx, &stop));
+                    }
+                    None => {
+                        let _ = tx.send(mux_frame(&sub.key, "gone", serde_json::Value::Bool(true)));
+                    }
+                }
+            }
         }
     }
     respond_json(stream, 200, "{\"ok\":true}");
@@ -3220,6 +3403,62 @@ fn mux_acp(ctx: &Ctx, key: &str, child: &str, rx: Receiver<AcpFeed>, tx: &Sender
             }
         }
         // Access withdrawn (switch off, read-only, gateway stopped).
+        if ctx.acp().is_none() {
+            send("gone", serde_json::Value::Bool(true));
+            return;
+        }
+    }
+}
+
+/// Forward an agent-account sign-in's output into a tab's stream, `mux_acp`'s
+/// shape. The `exit` frame carries the outcome the host built; because an
+/// account was (or was not) signed in — a change to what the desktop holds —
+/// the outcome is also written to the audit log here, where it is known.
+fn mux_login(ctx: &Ctx, key: &str, login: &str, actor: &str, rx: Receiver<AcpFeed>, tx: &Sender<String>, stop: &AtomicBool) {
+    let send = |field: &str, v: serde_json::Value| tx.send(mux_frame(key, field, v)).is_ok();
+    if !send("open", serde_json::Value::Bool(true)) {
+        return;
+    }
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(AcpFeed::Line(line)) => {
+                if !send("d", serde_json::Value::String(line)) {
+                    return;
+                }
+            }
+            Ok(AcpFeed::Exit(outcome)) => {
+                let kind = ctx.shared.remote_logins.lock().unwrap().remove(login).map(|l| l.kind);
+                let detail: serde_json::Value = serde_json::from_str(&outcome).unwrap_or_default();
+                let said = match detail["error"].as_str() {
+                    None => "signed in".to_string(),
+                    Some(error) => format!("not signed in ({error})"),
+                };
+                crate::audit::record(
+                    &ctx.env,
+                    &crate::audit::Entry {
+                        time: crate::audit::now(),
+                        actor: actor.to_string(),
+                        ip: None,
+                        via: None,
+                        action: "acp.login_done".into(),
+                        target: Some(kind.unwrap_or_default()),
+                        detail: Some(said),
+                        status: 200,
+                    },
+                );
+                send("exit", serde_json::Value::String(outcome));
+                return;
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => {
+                // Cancelled on purpose (DELETE, revocation).
+                send("gone", serde_json::Value::Bool(true));
+                return;
+            }
+        }
         if ctx.acp().is_none() {
             send("gone", serde_json::Value::Bool(true));
             return;
@@ -4635,6 +4874,9 @@ mod tests {
         sent: Mutex<HashMap<String, Vec<String>>>,
         feeds: Mutex<HashMap<String, FakeFeed>>,
         stopped: Mutex<Vec<String>>,
+        logins: Mutex<HashMap<String, (String, Option<String>)>>,
+        typed: Mutex<HashMap<String, Vec<String>>>,
+        cancelled: Mutex<Vec<String>>,
     }
 
     enum FakeFeed {
@@ -4694,6 +4936,37 @@ mod tests {
         }
         fn running(&self, id: &str) -> bool {
             self.started.lock().unwrap().contains_key(id)
+        }
+
+        // Sign-ins, the same feed shape under their own keys. `logins` records
+        // (kind, account) per id; `typed` what came back through `login_input`.
+        fn login_start(&self, id: &str, kind: &str, account: Option<&str>) -> Result<(), String> {
+            let mut logins = self.logins.lock().unwrap();
+            if logins.contains_key(id) {
+                return Err("that sign-in id is already in use".into());
+            }
+            logins.insert(id.to_string(), (kind.to_string(), account.map(str::to_string)));
+            self.feeds.lock().unwrap().insert(id.to_string(), FakeFeed::Buffering(Vec::new()));
+            Ok(())
+        }
+        fn login_attach(&self, id: &str) -> Option<Receiver<AcpFeed>> {
+            self.attach(id)
+        }
+        fn login_input(&self, id: &str, text: &str) -> Result<(), String> {
+            if !self.logins.lock().unwrap().contains_key(id) {
+                return Err("this sign-in has ended".into());
+            }
+            self.typed.lock().unwrap().entry(id.to_string()).or_default().push(text.to_string());
+            Ok(())
+        }
+        fn login_cancel(&self, id: &str) -> Result<(), String> {
+            self.logins.lock().unwrap().remove(id);
+            self.feeds.lock().unwrap().remove(id);
+            self.cancelled.lock().unwrap().push(id.to_string());
+            Ok(())
+        }
+        fn login_running(&self, id: &str) -> bool {
+            self.logins.lock().unwrap().contains_key(id)
         }
     }
 
@@ -4977,6 +5250,116 @@ mod tests {
     }
 
     #[test]
+    fn web_account_sign_ins_are_the_owners_and_relay_to_them_only() {
+        let (env, dir, fake, state, port, account) = acp_gateway("acplogin");
+        let new_claude = r#"{"kind":"claude"}"#;
+
+        // Off by default, like everything ACP.
+        assert_eq!(call(port, "POST", "/v1/acp/login", new_claude).0, 403);
+        set_gateway_config(&env, &state, true, false, "full".into(), None, false, true).unwrap();
+
+        // Signing in writes credentials the desktop holds: the owner's act
+        // alone. A web account is refused; so is an unknown kind.
+        assert_eq!(call_as(port, "POST", "/v1/acp/login", Some(&account), new_claude).0, 403);
+        assert_eq!(call(port, "POST", "/v1/acp/login", r#"{"kind":"bash"}"#).0, 400);
+
+        // The owner signs an existing account in again; the host gets the
+        // kind and the account, under a gateway-minted id.
+        let (status, body) = call(port, "POST", "/v1/acp/login", r#"{"kind":"claude","account":"acct-1"}"#);
+        assert_eq!(status, 200, "{body}");
+        let id = serde_json::from_str::<serde_json::Value>(&body).unwrap()["id"].as_str().unwrap().to_string();
+        assert!(valid_login_id(&id), "{id}");
+        assert_eq!(
+            fake.logins.lock().unwrap().get(&id).cloned(),
+            Some(("claude".to_string(), Some("acct-1".to_string())))
+        );
+
+        // What the user types back goes through whole; a second line smuggled
+        // into one input, an empty input and an essay are refused.
+        assert_eq!(call(port, "POST", &format!("/v1/acp/login/{id}/input"), r#"{"text":"code-123#xyz"}"#).0, 200);
+        assert_eq!(call(port, "POST", &format!("/v1/acp/login/{id}/input"), r#"{"text":"a\nb"}"#).0, 400);
+        assert_eq!(call(port, "POST", &format!("/v1/acp/login/{id}/input"), r#"{"text":"  "}"#).0, 400);
+        let essay = format!(r#"{{"text":"{}"}}"#, "x".repeat(600));
+        assert_eq!(call(port, "POST", &format!("/v1/acp/login/{id}/input"), &essay).0, 400);
+        assert_eq!(fake.typed.lock().unwrap().get(&id).unwrap().clone(), vec!["code-123#xyz".to_string()]);
+        // Another principal can neither type into it nor cancel it.
+        assert_eq!(call_as(port, "POST", &format!("/v1/acp/login/{id}/input"), Some(&account), r#"{"text":"c"}"#).0, 404);
+        assert_eq!(call_as(port, "DELETE", &format!("/v1/acp/login/{id}"), Some(&account), "").0, 404);
+
+        // The sign-in's lines stream to the owner's tab; the outcome arrives
+        // as the exit frame, and its audit entry says how it ended.
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.write_all(b"GET /v1/mux HTTP/1.1\r\nAuthorization: Bearer t\r\n\r\n").unwrap();
+        let frames = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+        {
+            let frames = frames.clone();
+            let reader = BufReader::new(s.try_clone().unwrap());
+            std::thread::spawn(move || {
+                for line in reader.lines().map_while(Result::ok) {
+                    if let Some(json) = line.strip_prefix("data: ") {
+                        frames.lock().unwrap().push(serde_json::from_str(json).unwrap());
+                    }
+                }
+            });
+        }
+        let wait_for = |pred: &dyn Fn(&serde_json::Value) -> bool| {
+            for _ in 0..100 {
+                if frames.lock().unwrap().iter().any(pred) {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            false
+        };
+        assert!(wait_for(&|f| f["mux"].is_string()));
+        let mux = frames.lock().unwrap()[0]["mux"].as_str().unwrap().to_string();
+        fake.emit(&id, AcpFeed::Line("Open https://example.test/login".into()));
+        let follow = format!(r#"{{"add":[{{"key":"l1","kind":"login","id":"{id}"}}]}}"#);
+        assert_eq!(call(port, "POST", &format!("/v1/mux/{mux}"), &follow).0, 200);
+        assert!(wait_for(&|f| f["k"] == "l1" && f["d"].as_str().is_some_and(|d| d.contains("example.test"))));
+        fake.emit(&id, AcpFeed::Exit(r#"{"account":{"id":"acct-1"}}"#.into()));
+        assert!(wait_for(&|f| f["k"] == "l1" && f["exit"].as_str().is_some_and(|e| e.contains("acct-1"))));
+
+        // The outcome freed the slot; a fresh one starts, and cancelling it
+        // reaches the host and frees it too.
+        let (status, body) = call(port, "POST", "/v1/acp/login", new_claude);
+        assert_eq!(status, 200, "{body}");
+        let id2 = serde_json::from_str::<serde_json::Value>(&body).unwrap()["id"].as_str().unwrap().to_string();
+        assert_eq!(call(port, "DELETE", &format!("/v1/acp/login/{id2}"), "").0, 200);
+        assert_eq!(*fake.cancelled.lock().unwrap(), vec![id2.clone()]);
+
+        // At most REMOTE_LOGIN_LIMIT at once per principal.
+        for _ in 0..REMOTE_LOGIN_LIMIT {
+            assert_eq!(call(port, "POST", "/v1/acp/login", new_claude).0, 200);
+        }
+        assert_eq!(call(port, "POST", "/v1/acp/login", new_claude).0, 409);
+
+        // Switching agents off cancels the sign-ins still running.
+        set_gateway_config(&env, &state, true, false, "full".into(), None, false, false).unwrap();
+        assert_eq!(fake.cancelled.lock().unwrap().len(), 1 + REMOTE_LOGIN_LIMIT);
+
+        let entries = crate::audit::query(&env, &crate::audit::Filter::default()).unwrap();
+        // Refused attempts land in the log too (status != 200), so the checks
+        // below read only the sign-ins that actually started.
+        let logins: Vec<_> = entries.iter().filter(|e| e.action == "acp.login" && e.status == 200).collect();
+        assert!(!logins.is_empty(), "sign-ins audited");
+        assert!(logins.iter().all(|e| e.target.as_deref() == Some("claude")));
+        assert!(logins.iter().any(|e| e.detail.as_deref() == Some("sign in again as acct-1")));
+        assert!(logins.iter().any(|e| e.detail.as_deref() == Some("new account")));
+        let done = entries.iter().find(|e| e.action == "acp.login_done").expect("outcome audited");
+        assert_eq!((done.target.as_deref(), done.detail.as_deref()), (Some("claude"), Some("signed in")));
+        assert!(entries.iter().any(|e| e.action == "acp.login_stop"), "cancel audited");
+        // The code typed back is a credential in flight: never recorded.
+        assert!(
+            !entries.iter().any(|e| format!("{:?}", e.detail).contains("code-123#xyz")),
+            "typed codes stay out of the audit log"
+        );
+
+        stop(&env, &state);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn the_token_shares_the_desktop_layout_and_an_account_does_not() {
         let (env, dir) = env_with_recorded_port("desklayout", None);
         crate::web_accounts::set_password(&env, "finn", "a long password").unwrap();
@@ -5144,6 +5527,7 @@ mod tests {
                 acp: AtomicBool::new(false),
                 remote_terminals: Mutex::new(HashSet::new()),
                 remote_acp: Mutex::new(HashMap::new()),
+                remote_logins: Mutex::new(HashMap::new()),
                 tickets: Mutex::new(HashMap::new()),
                 muxes: Mutex::new(HashMap::new()),
                 agent_sends: Mutex::new(HashMap::new()),

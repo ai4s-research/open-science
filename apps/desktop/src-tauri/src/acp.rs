@@ -89,6 +89,10 @@ const RELAY_LINGER: std::time::Duration = std::time::Duration::from_secs(60);
 pub struct AcpState {
     agents: Mutex<HashMap<String, Agent>>,
     relays: Mutex<HashMap<String, Relay>>,
+    /// Gateway-relayed agent-account sign-ins' feeds, by their gateway-minted
+    /// id: the same buffer-until-one-attach as `relays`, for the lines
+    /// `agent_accounts::begin_login` produces instead of a child's stdout.
+    login_relays: Mutex<HashMap<String, Relay>>,
 }
 
 impl AcpState {
@@ -123,8 +127,8 @@ impl AcpState {
 /// Feed one stdout line to the agent's relay, if it has one. False means the
 /// unattached buffer overflowed: the relay is gone and the caller should stop
 /// the child, because a JSON-RPC peer cannot survive missing lines.
-fn relay_line(state: &AcpState, agent_id: &str, line: &str) -> bool {
-    let mut relays = state.relays.lock().unwrap();
+fn relay_line(relays: &Mutex<HashMap<String, Relay>>, agent_id: &str, line: &str) -> bool {
+    let mut relays = relays.lock().unwrap();
     match relays.get_mut(agent_id) {
         None => true,
         Some(Relay::Buffering(held, bytes, _)) => {
@@ -149,8 +153,8 @@ fn relay_line(state: &AcpState, agent_id: &str, line: &str) -> bool {
 /// unattached buffer keeps it, so a client that attaches late still learns how
 /// the child ended. `acp_stop` never comes here — a stop on purpose closes the
 /// relay silently, which the reader sees as its channel ending without an exit.
-fn relay_exit(state: &AcpState, agent_id: &str, reason: String) {
-    let mut relays = state.relays.lock().unwrap();
+fn relay_exit(relays: &Mutex<HashMap<String, Relay>>, agent_id: &str, reason: String) {
+    let mut relays = relays.lock().unwrap();
     match relays.get_mut(agent_id) {
         None => {}
         Some(Relay::Buffering(held, _, exited)) => {
@@ -162,6 +166,28 @@ fn relay_exit(state: &AcpState, agent_id: &str, reason: String) {
             relays.remove(agent_id);
         }
     }
+}
+
+/// Hand a relay's feed to its one reader ever: the buffered lines first, then
+/// live. An Attached relay answers None, not a second feed; a feed whose end
+/// was already buffered is drained whole and let go.
+fn relay_attach(relays: &Mutex<HashMap<String, Relay>>, id: &str) -> Option<Receiver<AcpFeed>> {
+    let mut relays = relays.lock().unwrap();
+    let Relay::Buffering(held, _, _) = relays.get_mut(id)? else {
+        return None;
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut ended = false;
+    for feed in held.drain(..) {
+        ended = ended || matches!(feed, AcpFeed::Exit(_));
+        let _ = tx.send(feed);
+    }
+    if ended {
+        relays.remove(id);
+    } else {
+        relays.insert(id.to_string(), Relay::Attached(tx));
+    }
+    Some(rx)
 }
 
 fn exit_reason(command: &str, how: &str, detail: &str) -> String {
@@ -337,7 +363,7 @@ fn start_blocking(
                                 );
                                 saw_output = true;
                             }
-                            if !relay_line(&app.state::<AcpState>(), &id, &line) {
+                            if !relay_line(&app.state::<AcpState>().relays, &id, &line) {
                                 // The unattached relay overflowed: no client
                                 // will ever hear these lines, so end the child
                                 // rather than let it run against a void.
@@ -408,7 +434,7 @@ fn start_blocking(
             // The relay's copy carries the exit status alone: the stderr tail
             // — and the command word itself, which can be a path — can name
             // things that are the desktop's business, not the wire's.
-            relay_exit(&app.state::<AcpState>(), &id, exit_reason("the agent", &how, ""));
+            relay_exit(&app.state::<AcpState>().relays, &id, exit_reason("the agent", &how, ""));
             let _ = app.emit(
                 EXIT_EVENT,
                 AcpExit {
@@ -516,25 +542,7 @@ impl osd_core::gateway::Acp for GatewayAcp {
     }
 
     fn attach(&self, id: &str) -> Option<Receiver<AcpFeed>> {
-        let state = self.0.state::<AcpState>();
-        let mut relays = state.relays.lock().unwrap();
-        // One reader ever: an Attached relay answers None, not a second feed.
-        let Relay::Buffering(held, _, _) = relays.get_mut(id)? else {
-            return None;
-        };
-        let (tx, rx) = std::sync::mpsc::channel();
-        let mut ended = false;
-        for feed in held.drain(..) {
-            ended = ended || matches!(feed, AcpFeed::Exit(_));
-            let _ = tx.send(feed);
-        }
-        if ended {
-            // The child already ended; the drained feed is all there is.
-            relays.remove(id);
-        } else {
-            relays.insert(id.to_string(), Relay::Attached(tx));
-        }
-        Some(rx)
+        relay_attach(&self.0.state::<AcpState>().relays, id)
     }
 
     fn send(&self, id: &str, line: &str) -> Result<(), String> {
@@ -554,17 +562,88 @@ impl osd_core::gateway::Acp for GatewayAcp {
         // A child that exited but whose relay still holds its feed is not
         // done with: the client it buffered for may yet attach — for a while.
         // Past that the feed is let go, so the slot it holds comes free.
-        alive || {
-            let mut relays = state.relays.lock().unwrap();
-            match relays.get(id) {
-                Some(Relay::Buffering(_, _, Some(when))) if when.elapsed() > RELAY_LINGER => {
-                    relays.remove(id);
-                    false
-                }
-                Some(_) => true,
-                None => false,
+        alive || relay_live(&state.relays, id)
+    }
+
+    // Sign-ins: `agent_accounts::begin_login` is the engine (the same one the
+    // desktop Settings runs); here its output goes into a relay of its own
+    // instead of Tauri events, and its outcome becomes the feed's Exit — a
+    // JSON object this host builds, which the command's own output can never
+    // counterfeit (it arrives only as Lines).
+    fn login_start(&self, id: &str, kind: &str, account: Option<&str>) -> Result<(), String> {
+        let kind = osd_core::agent_accounts::AgentKind::parse(kind)?;
+        let state = self.0.state::<AcpState>();
+        {
+            let mut relays = state.login_relays.lock().unwrap();
+            if relays.contains_key(id) {
+                return Err("that sign-in id is already in use".into());
             }
+            // The relay exists BEFORE the command: its first line has
+            // somewhere to land.
+            relays.insert(id.to_string(), Relay::Buffering(Vec::new(), 0, None));
         }
+        let notify = std::sync::Arc::new(RelayNotify { app: self.0.clone(), id: id.to_string() });
+        let started = crate::agent_accounts::begin_login(&self.0, kind, id.to_string(), account.map(str::to_string), notify);
+        if started.is_err() {
+            state.login_relays.lock().unwrap().remove(id);
+        }
+        started
+    }
+
+    fn login_attach(&self, id: &str) -> Option<Receiver<AcpFeed>> {
+        relay_attach(&self.0.state::<AcpState>().login_relays, id)
+    }
+
+    fn login_input(&self, id: &str, text: &str) -> Result<(), String> {
+        crate::agent_accounts::agent_account_login_input(self.0.clone(), id.to_string(), text.to_string())
+    }
+
+    fn login_cancel(&self, id: &str) -> Result<(), String> {
+        // Closing the relay first reads as `gone` to an attached follower —
+        // ended on purpose, not an outcome.
+        self.0.state::<AcpState>().login_relays.lock().unwrap().remove(id);
+        crate::agent_accounts::agent_account_login_cancel(self.0.clone(), id.to_string())
+    }
+
+    fn login_running(&self, id: &str) -> bool {
+        crate::agent_accounts::login_running(&self.0, id) || relay_live(&self.0.state::<AcpState>().login_relays, id)
+    }
+}
+
+/// The gateway relay's sink for a sign-in's output (see `login_start`).
+struct RelayNotify {
+    app: AppHandle,
+    id: String,
+}
+
+impl crate::agent_accounts::LoginNotify for RelayNotify {
+    fn line(&self, line: &str) {
+        // A sign-in says a few short lines; one that floods its unattached
+        // buffer is broken, and past the cap its lines fall away with the
+        // relay — there is no process to stop here, the engine times it out.
+        let _ = relay_line(&self.app.state::<AcpState>().login_relays, &self.id, line);
+    }
+    fn done(&self, done: &crate::agent_accounts::LoginDone) {
+        let outcome = serde_json::json!({
+            "account": done.account,
+            "error": done.error,
+            "detail": done.detail,
+        });
+        relay_exit(&self.app.state::<AcpState>().login_relays, &self.id, outcome.to_string());
+    }
+}
+
+/// Is this relay still something: live, or holding a feed its reader may yet
+/// come for? Past `RELAY_LINGER` an exited, unattached feed is let go.
+fn relay_live(relays: &Mutex<HashMap<String, Relay>>, id: &str) -> bool {
+    let mut relays = relays.lock().unwrap();
+    match relays.get(id) {
+        Some(Relay::Buffering(_, _, Some(when))) if when.elapsed() > RELAY_LINGER => {
+            relays.remove(id);
+            false
+        }
+        Some(_) => true,
+        None => false,
     }
 }
 

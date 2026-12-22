@@ -134,6 +134,7 @@ bidirectional framing.)
 | | `GET /v1/layout/desktop[?since=rev]` → `{rev, layout}` (204 when unchanged), `PUT /v1/layout/desktop` (token only) | `publish_desktop_layout`, `gateway:desktop-layout` event | the window's Screens, shared LIVE with token clients (they poll `since`; a token write is pushed to the window at once; last write wins). A token client can switch to its own Screens (kept in the browser, first copied from the window's, own shells). An account never sees the window's (403) |
 | Terminals | `POST /v1/terminals/:id` `{cwd?, cols, rows}`, `POST …/input` `{data}`, `POST …/resize` `{cols, rows}`, `DELETE …`, `GET …/output` (SSE: `data:` JSON string per chunk, `event: exit`) | desktop PTYs (`src-tauri/src/terminal.rs`) | off unless Settings › Remote access › Allow terminals; full access only. The token shares the window's shells (same pane id = same shell; `open` answers `{created}` so a startup command is typed only into a new one) and what it opens belongs to the desktop. An account reaches only shells it opened (ids prefixed per browser), killed on switch-off, read-only, token rotation or stop; `/v1/whoami` reports `terminal` |
 | Agents (ACP) | `GET /v1/acp/agents` → `{agents: [{id, name}], accounts?}`, `POST /v1/acp` `{agent, account?}` → `{id}`, `POST /v1/acp/:id/send` `{line}`, `DELETE /v1/acp/:id`; output followed over the tab's mux stream (`{kind: "acp", id}` → `open`/`d` per JSON-RPC line/`exit`) | ACP children on the desktop (`src-tauri/src/acp.rs`) | off unless Settings › Remote access › Allow agents; full access only; `/v1/whoami` reports `acp`. The browser picks from the agents the desktop publishes (id + name — never the command line); the gateway resolves the command host-side and **mints the child id**, so a client can never name, send to or follow a child it did not start. One client drives one child (start → follow → send); at most 4 per principal; token rotation, read-only or switch-off kills them all. Audited as `acp.start` (with the resolved command), `acp.prompt` (the prompt text), `acp.permission` (the chosen option), `acp.stop` |
+| Agent-account sign-ins | `POST /v1/acp/login` `{kind, account?}` → `{id}` (`account` signs an existing one in again), `POST /v1/acp/login/:id/input` `{text}`, `DELETE /v1/acp/login/:id`; output over the mux (`{kind: "login", id}` → `d` per printed line, `exit` = the outcome the HOST builds) | The same sign-in Settings runs (`src-tauri/src/agent_accounts.rs`): `claude auth login` / `codex login` in the account's folder | behind the same Allow-agents switch, and the **token principal only** — signing in writes credentials the desktop holds. The command prints a link; the user opens it in their own browser (wherever they are) and types back the code; the OAuth exchange happens on the host and **credentials never cross the wire** in either direction. The typed code is relayed, never audited; the start and the outcome are (`acp.login`, `acp.login_done`, `acp.login_stop`). At most 2 per principal; switch-off and the 10-minute engine timeout cancel them |
 
 **Never over the wire:** API keys / secrets. They live in the OS keychain and
 must never appear in any endpoint, event, log, or export — regardless of client
@@ -188,6 +189,28 @@ Decisions worth recording:
   client could POST follows onto any mux id it learned. Streams are now bound
   to the principal that opened them (403 otherwise) — strictly safer, and
   required for the one-driver rule above.
+- **Sign-ins relay; credentials do not.** Enterprise accounts sign their users
+  out on a schedule, and the fix must not require the desktop's screen. The
+  web client runs the SAME sign-in Settings runs — the engine
+  (`agent_accounts.rs::begin_login`) took a sink instead of emitting Tauri
+  events, nothing else changed — and only the link and the typed-back code
+  cross the wire; the OAuth exchange, like the resulting login, stays on the
+  host. The outcome rides the relay's `exit` frame as a JSON object the host
+  builds, so the command's own output (which arrives only as `d` lines) can
+  never counterfeit it. Token principal only: a named web account may run
+  agents, but accounts are the owner's credentials. This also added "sign in
+  again" INTO an existing account's folder — desktop and web alike — which the
+  add-only flow refused as a duplicate; on a mismatch (someone else answered
+  the link) the account is kept and every start keeps failing loudly, exactly
+  as the existing identity check already ensured.
+- **The host leaves the session record the SDK does not.** The usage poller
+  renews an added Claude account's login only while no Claude runs as it,
+  reading the `sessions/<pid>.json` records the interactive CLI keeps. The ACP
+  adapter runs the SDK, which keeps none — so the poller and an adapter child
+  raced for the one rotating refresh token, and the loser's next refresh was
+  refused ("OAuth session expired and could not be refreshed"). The supervisor
+  now writes the record for the child it spawns and removes it when the child
+  goes, making adapter children visible to the poller's existing guard.
 
 ### Permission model — one ladder, two resolutions
 

@@ -668,12 +668,19 @@
     "verifying": "验证中…",
     "codeRefused": "请从页面重新复制授权码再粘贴。",
     "retry": "重新开始",
+    "againTitle": "重新登录 {{account}}",
+    "signInAgain": "重新登录",
+    "signedInAgain": "已重新登录为 {{account}}",
+    "webTitle": "智能体账号",
+    "webHint": "桌面端智能体可使用的账号。登录命令在桌面端运行，链接在此处打开，登录凭据绝不会离开桌面端。",
+    "webNone": "尚未添加账号。",
     "error": {
       "duplicateDefault": "{{account}} 已经是本机登录的账号，请换一个账号登录。",
       "duplicate": "{{account}} 已在列表里。",
       "notSignedIn": "登录尚未完成。请重新开始，并在浏览器里完成登录。",
       "notSignedInSaid": "登录尚未完成：{{said}}",
-      "failed": "登录中断：{{detail}}"
+      "failed": "登录中断：{{detail}}",
+      "wrongAccount": "这次登录的是 {{account}}，不是该账号。请重新开始，并用同一账号登录。"
     }
   },
   "request": {

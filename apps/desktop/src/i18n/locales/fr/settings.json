@@ -670,12 +670,19 @@
     "verifying": "Vérification…",
     "codeRefused": "Copiez à nouveau le code depuis la page, puis collez-le.",
     "retry": "Recommencer",
+    "againTitle": "Reconnecter {{account}}",
+    "signInAgain": "Se reconnecter",
+    "signedInAgain": "Reconnecté en tant que {{account}}",
+    "webTitle": "Comptes d'agents",
+    "webHint": "Les comptes sous lesquels les agents du bureau peuvent s'exécuter. La commande de connexion s'exécute sur le bureau ; son lien s'ouvre ici, et les identifiants ne quittent jamais le bureau.",
+    "webNone": "Aucun compte ajouté pour l'instant.",
     "error": {
       "duplicateDefault": "{{account}} est déjà la connexion propre à cet agent. Connectez-vous avec un autre compte.",
       "duplicate": "{{account}} figure déjà dans la liste.",
       "notSignedIn": "Connexion inachevée. Recommencez et terminez-la dans le navigateur.",
       "notSignedInSaid": "Connexion inachevée : {{said}}",
-      "failed": "Connexion interrompue : {{detail}}"
+      "failed": "Connexion interrompue : {{detail}}",
+      "wrongAccount": "Cette connexion était {{account}}, pas ce compte. Recommencez et connectez-vous avec le même compte."
     }
   },
   "request": {

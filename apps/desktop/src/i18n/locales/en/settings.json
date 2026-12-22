@@ -670,12 +670,19 @@
     "verifying": "Checking…",
     "codeRefused": "Paste the code again from the page.",
     "retry": "Start again",
+    "againTitle": "Sign {{account}} in again",
+    "signInAgain": "Sign in again",
+    "signedInAgain": "Signed in again as {{account}}",
+    "webTitle": "Agent accounts",
+    "webHint": "The accounts the desktop's agents can run as. The sign-in command runs on the desktop; its link opens here, and the login never leaves the desktop.",
+    "webNone": "No accounts added yet.",
     "error": {
       "duplicateDefault": "{{account}} is this agent's own sign-in already. Sign in with another account.",
       "duplicate": "{{account}} is already in the list.",
       "notSignedIn": "Sign-in incomplete. Start again and finish it in the browser.",
       "notSignedInSaid": "Sign-in incomplete: {{said}}",
-      "failed": "Sign-in stopped: {{detail}}"
+      "failed": "Sign-in stopped: {{detail}}",
+      "wrongAccount": "That sign-in was {{account}}, not this account. Start again and sign in as the same account."
     }
   },
   "request": {

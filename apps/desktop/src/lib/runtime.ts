@@ -81,7 +81,7 @@ import {
   setActiveAcpAgentId,
   type AcpSessionRecord,
 } from "./acpAgents";
-import { accountKindOf, splitAgentId, withDefaultAccount } from "./agentAccounts";
+import { accountKindOf, accountLabel, splitAgentId, useAccountsStore, withDefaultAccount } from "./agentAccounts";
 import { acpGatewayTransport } from "./acpGatewayTransport";
 import { acpTransport } from "./acpTransport";
 import { hasParkedDraft } from "./composerStash";
@@ -987,6 +987,15 @@ async function startAcpRuntime(agentId: string, cwd: string): Promise<AcpRuntime
       cwd,
       name: agent.name,
       onCommands: (commands) => rememberAgentCommands(agentId, commands),
+      // The account's label, for the one message that needs it: an
+      // `auth_required` refusal should send the user to the account's
+      // "Sign in again", not to a terminal.
+      account: runAs
+        ? accountLabel(
+            useAccountsStore.getState().byKind[runAs.kind]?.accounts.find((a) => a.id === runAs.id),
+            runAs.id,
+          )
+        : undefined,
     });
     try {
       if (sharedEventHandler) rt.onEvent(sharedEventHandler);

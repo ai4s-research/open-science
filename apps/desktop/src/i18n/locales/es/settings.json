@@ -670,12 +670,19 @@
     "verifying": "Comprobando…",
     "codeRefused": "Copia de nuevo el código de la página y pégalo.",
     "retry": "Empezar de nuevo",
+    "againTitle": "Volver a iniciar sesión con {{account}}",
+    "signInAgain": "Volver a iniciar sesión",
+    "signedInAgain": "Sesión iniciada de nuevo como {{account}}",
+    "webTitle": "Cuentas de agentes",
+    "webHint": "Las cuentas con las que pueden ejecutarse los agentes del escritorio. El comando de inicio de sesión se ejecuta en el escritorio; su enlace se abre aquí, y las credenciales nunca salen del escritorio.",
+    "webNone": "Aún no hay cuentas añadidas.",
     "error": {
       "duplicateDefault": "{{account}} ya es el inicio de sesión propio de este agente. Inicia sesión con otra cuenta.",
       "duplicate": "{{account}} ya está en la lista.",
       "notSignedIn": "Inicio de sesión incompleto. Empieza de nuevo y termínalo en el navegador.",
       "notSignedInSaid": "Inicio de sesión incompleto: {{said}}",
-      "failed": "Inicio de sesión interrumpido: {{detail}}"
+      "failed": "Inicio de sesión interrumpido: {{detail}}",
+      "wrongAccount": "Ese inicio de sesión fue {{account}}, no esta cuenta. Empieza de nuevo e inicia sesión con la misma cuenta."
     }
   },
   "request": {

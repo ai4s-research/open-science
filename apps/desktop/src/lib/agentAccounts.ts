@@ -9,7 +9,7 @@
 import { create } from "zustand";
 import { loadAcpAgents } from "./acpAgents";
 import { isTauri } from "./tauri";
-import { gatewayGet, isGatewayWeb } from "./webMode";
+import { gatewayGet, gatewayOrigin, gatewayToken, isGatewayWeb } from "./webMode";
 
 export type AccountKind = "claude" | "codex";
 
@@ -233,18 +233,28 @@ export interface LoginHandlers {
 }
 
 /** How a sign-in ended. `error` is a code the UI words (`settings:accounts.error.*`);
- *  `detail` is what the agent itself last said, or the email of a duplicate. */
+ *  `detail` is what the agent itself last said, or the email of a duplicate
+ *  or of the wrong account. */
 export interface LoginResult {
   account?: AgentAccount;
-  error?: "duplicate-default" | "duplicate" | "not-signed-in" | "failed";
+  error?: "duplicate-default" | "duplicate" | "not-signed-in" | "wrong-account" | "failed";
   detail?: string;
 }
 
-/** Start `claude auth login` / `codex login` in a new account's folder. */
-export async function startLogin(
-  kind: AccountKind,
-  handlers: LoginHandlers,
-): Promise<{ loginId: string; input: (text: string) => Promise<void>; cancel: () => Promise<void> }> {
+/** One sign-in, started: where to type the code, and how to walk away. */
+export interface LoginSession {
+  loginId: string;
+  input: (text: string) => Promise<void>;
+  cancel: () => Promise<void>;
+}
+
+/** Start `claude auth login` / `codex login`: in a new account's folder, or —
+ *  with `again` — in an existing account's, whose expired login needs signing
+ *  in again. In the gateway web client the same sign-in runs on the desktop
+ *  and is relayed here; the link still opens in THIS browser, and the
+ *  credentials it ends in never leave the desktop. */
+export async function startLogin(kind: AccountKind, handlers: LoginHandlers, again?: string): Promise<LoginSession> {
+  if (isGatewayWeb) return startWebLogin(kind, handlers, again);
   const { listen } = await import("@tauri-apps/api/event");
   let loginId: string | null = null;
   // Events can arrive before the id comes back; hold them until it does.
@@ -264,7 +274,9 @@ export async function startLogin(
     }),
   );
   try {
-    loginId = await call<string>("agent_account_login", { kind });
+    loginId = again
+      ? await call<string>("agent_account_relogin", { kind, id: again })
+      : await call<string>("agent_account_login", { kind });
   } catch (err) {
     unlistenLine();
     unlistenDone();
@@ -279,6 +291,81 @@ export async function startLogin(
       unlistenLine();
       unlistenDone();
       await call("agent_account_login_cancel", { loginId: id });
+    },
+  };
+}
+
+/** `startLogin` over the gateway: `POST /v1/acp/login` starts the sign-in on
+ *  the desktop, its lines arrive over this tab's mux (`{"kind":"login"}`), and
+ *  the outcome rides the stream's `exit` frame — a JSON object the host
+ *  builds, never the command's own output. */
+async function startWebLogin(kind: AccountKind, handlers: LoginHandlers, again?: string): Promise<LoginSession> {
+  const token = gatewayToken();
+  const auth: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+  const post = (path: string, body: unknown) =>
+    fetch(`${gatewayOrigin()}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...auth },
+      body: JSON.stringify(body),
+    });
+  const res = await post("/v1/acp/login", again ? { kind, account: again } : { kind });
+  if (!res.ok) {
+    const detail = await res
+      .json()
+      .then((j: { error?: string }) => j.error)
+      .catch(() => null);
+    throw new Error(detail ?? `HTTP ${res.status}`);
+  }
+  const id = ((await res.json()) as { id: string }).id;
+
+  let over = false;
+  const done = (result: LoginResult) => {
+    if (over) return;
+    over = true;
+    stopFollow();
+    handlers.onDone(result);
+  };
+  const { follow } = await import("./gatewayMux");
+  const stopFollow = follow(
+    { kind: "login", id },
+    {
+      onOpen: () => {},
+      onData: (line) => {
+        if (!over) handlers.onLine(line);
+      },
+      onEnd: (why, detail) => {
+        if (why === "exit" && detail) {
+          try {
+            const outcome = JSON.parse(detail) as LoginResult & { account?: AgentAccount | null };
+            done({ account: outcome.account ?? undefined, error: outcome.error ?? undefined, detail: outcome.detail ?? undefined });
+            return;
+          } catch {
+            /* an unreadable outcome falls through to the generic failure */
+          }
+        }
+        done({
+          error: "failed",
+          detail:
+            why === "drop"
+              ? "the connection to the desktop dropped"
+              : "the sign-in was ended on the desktop, or agents were turned off",
+        });
+      },
+    },
+  );
+  return {
+    loginId: id,
+    input: async (text) => {
+      const sent = await post(`/v1/acp/login/${encodeURIComponent(id)}/input`, { text });
+      if (!sent.ok) throw new Error(`HTTP ${sent.status}`);
+    },
+    cancel: async () => {
+      if (over) return;
+      over = true;
+      stopFollow();
+      await fetch(`${gatewayOrigin()}/v1/acp/login/${encodeURIComponent(id)}`, { method: "DELETE", headers: auth }).catch(
+        () => {},
+      );
     },
   };
 }

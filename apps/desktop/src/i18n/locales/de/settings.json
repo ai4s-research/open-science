@@ -670,12 +670,19 @@
     "verifying": "Wird geprüft…",
     "codeRefused": "Den Code bitte erneut von der Seite kopieren und einfügen.",
     "retry": "Neu beginnen",
+    "againTitle": "{{account}} erneut anmelden",
+    "signInAgain": "Erneut anmelden",
+    "signedInAgain": "Erneut angemeldet als {{account}}",
+    "webTitle": "Agent-Konten",
+    "webHint": "Die Konten, mit denen die Agents des Desktops laufen können. Der Anmeldebefehl läuft auf dem Desktop; sein Link öffnet sich hier, und die Anmeldung verlässt den Desktop nie.",
+    "webNone": "Noch keine Konten hinzugefügt.",
     "error": {
       "duplicateDefault": "{{account}} ist bereits die eigene Anmeldung dieses Agenten. Mit einem anderen Konto anmelden.",
       "duplicate": "{{account}} steht bereits in der Liste.",
       "notSignedIn": "Anmeldung unvollständig. Neu beginnen und im Browser abschließen.",
       "notSignedInSaid": "Anmeldung unvollständig: {{said}}",
-      "failed": "Anmeldung abgebrochen: {{detail}}"
+      "failed": "Anmeldung abgebrochen: {{detail}}",
+      "wrongAccount": "Diese Anmeldung war {{account}}, nicht dieses Konto. Neu beginnen und mit demselben Konto anmelden."
     }
   },
   "request": {

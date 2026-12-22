@@ -13,7 +13,8 @@ import type { TerminalControl, TerminalViewer } from "./terminalTransport";
 export type MuxSpec =
   | { kind: "events"; directory?: string }
   | { kind: "terminal"; id: string; viewer?: TerminalViewer }
-  | { kind: "acp"; id: string };
+  | { kind: "acp"; id: string }
+  | { kind: "login"; id: string };
 
 export interface MuxHandler {
   /** It is flowing. */
