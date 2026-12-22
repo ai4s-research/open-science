@@ -4,7 +4,10 @@
 // functions the Settings page calls — so `osd settings` asks it. A read is
 // answered at once. A change is a request the user approves in the window: an
 // agent may ask for several settings in one go, with its reason, and the user
-// sees each one and decides. Nothing here changes a setting itself.
+// sees each one and decides. Nothing here changes a setting itself — with one
+// exception: a change the gateway marked `owner` (the owner passphrase was
+// typed, `web_accounts::owner_elevated`) is the user deciding, from their
+// browser, so the window applies it without the dialog and answers here.
 //
 // A request lives until the window answers it or it expires. A new request
 // from the same conversation replaces its unanswered one, so an agent cannot

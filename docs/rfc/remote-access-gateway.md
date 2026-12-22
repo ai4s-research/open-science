@@ -136,6 +136,12 @@ bidirectional framing.)
 | Agents (ACP) | `GET /v1/acp/agents` → `{agents: [{id, name}], accounts?}`, `POST /v1/acp` `{agent, account?}` → `{id}`, `POST /v1/acp/:id/send` `{line}`, `DELETE /v1/acp/:id`; output followed over the tab's mux stream (`{kind: "acp", id}` → `open`/`d` per JSON-RPC line/`exit`) | ACP children on the desktop (`src-tauri/src/acp.rs`) | off unless Settings › Remote access › Allow agents; full access only; `/v1/whoami` reports `acp`. The browser picks from the agents the desktop publishes (id + name — never the command line); the gateway resolves the command host-side and **mints the child id**, so a client can never name, send to or follow a child it did not start. One client drives one child (start → follow → send); at most 4 per principal; token rotation, read-only or switch-off kills them all. Audited as `acp.start` (with the resolved command), `acp.prompt` (the prompt text), `acp.permission` (the chosen option), `acp.stop` |
 | Agent-account sign-ins | `POST /v1/acp/login` `{kind, account?}` → `{id}` (`account` signs an existing one in again), `POST /v1/acp/login/:id/input` `{text}`, `DELETE /v1/acp/login/:id`; output over the mux (`{kind: "login", id}` → `d` per printed line, `exit` = the outcome the HOST builds) | The same sign-in Settings runs (`src-tauri/src/agent_accounts.rs`): `claude auth login` / `codex login` in the account's folder | behind the same Allow-agents switch, and the **token principal only** — signing in writes credentials the desktop holds. The command prints a link; the user opens it in their own browser (wherever they are) and types back the code; the OAuth exchange happens on the host and **credentials never cross the wire** in either direction. The typed code is relayed, never audited; the start and the outcome are (`acp.login`, `acp.login_done`, `acp.login_stop`). At most 2 per principal; switch-off and the 10-minute engine timeout cancel them |
 
+| Owner elevation | `POST /v1/owner/elevate` `{passphrase}` → `{token, expires}` (401 wrong, 429 `{retryAfter}` after 5 misses, 409 none set) | `web_accounts.rs` `owner_*` | token principal only. The passphrase is set in desktop Settings › Remote access (argon2 beside the web accounts; an older binary rewriting the file drops the field — fail-safe). An elevation lives 15 minutes, in memory; setting, changing or clearing the passphrase revokes them all. Audited as `owner.elevate`, never with the passphrase |
+| Settings (web) | the existing relay, reached from the browser: `GET /v1/settings?keys=`, `POST /v1/settings/requests` `{changes, reason, apply: "owner"}` + `x-osd-elevation` header, `GET /v1/settings/requests/:id` | `settings_requests.rs`, answered by the window (`settingsBridge.ts`) | **reads need the token; writes need elevation.** The gateway computes `owner` server-side: elevated AND no conversation origin — a request speaking for an agent is never owner, however elevated the header. `apply:"owner"` without elevation is refused (`{elevate:true}`), not queued, so the browser never stacks desktop dialogs. An owner change is applied by the window without its dialog, shown as a toast, audited as `settings.owner_<status>`. The web client offers only what survives a lockout: of the remote section, just `remote.terminal` and `remote.acp` — enable/LAN/mode stay desktop-only one-way doors |
+| Memory | `GET\|PUT /v1/memory?scope=&dir=` | `runtime::memory_path` | owner reads with the token, writes elevated; 256 KB cap (413); a project dir must resolve inside the workspace and a symlinked target is refused either way. Audited as `memory.write` with scope, byte count and a sha-256 prefix — never the content |
+| Agent models | `GET /v1/agent-models`, `PUT /v1/agent-models/:agent` `{model?, variant?}` | `runtime::set_agent_model` / `set_agent_variant` | elevated writes; names validated (≤200 chars, no control characters); applied without a restart (OpenCode 2 reads the edit) |
+| Account select / remove | `POST /v1/acp/accounts/select` `{kind, id?}` (no id = the agent's own sign-in), `DELETE /v1/acp/accounts/:kind/:id` | the host `Acp` trait → `agent_accounts::select` / `remove_checked` | behind Allow agents, elevated. Remove is refused (409) while a sign-in, a running agent child or a CLI still runs as the account, and on the desktop also deletes the account's keychain entry — removing the folder alone would orphan a live credential. Audited as `acp.account_select` / `acp.account_remove` |
+
 **Never over the wire:** API keys / secrets. They live in the OS keychain and
 must never appear in any endpoint, event, log, or export — regardless of client
 or claimed purpose. Provider/MCP *key* configuration stays desktop-only.
@@ -220,6 +226,37 @@ Decisions worth recording:
   found by inspection, not an observed failure). The supervisor now writes
   the record for the child it spawns and removes it when the child goes,
   making adapter children visible to the poller's existing guard.
+
+### Owner settings over the web — why a passphrase and not a client marker
+
+The browser's Settings page writes through the same relay `osd settings`
+uses, and that is exactly the problem: **every local process holds the
+gateway token** (`gateway.txt` is how the CLI authenticates), and `osd` runs
+inside agent conversations. The Settings dialog in the window is the only
+thing standing between an agent and `osd settings set approval.mode=full`
+(the comment at `commands.rs` says as much). So "the owner's browser" cannot
+be recognized by anything a client *sends* — an SPA marker, a header, an IP:
+a local process can forge each of them with the token it already has.
+
+The design therefore asks for a second secret only a human types: an **owner
+passphrase**, set in desktop Settings beside the web accounts (argon2, same
+file, same lockout curve as their logins; an older binary rewriting the file
+simply drops the field, which fails safe — no passphrase, no elevation).
+`POST /v1/owner/elevate` exchanges it for a 15-minute elevation the browser
+sends as a header. The gateway computes `owner` **server-side**: elevated,
+and carrying no conversation origin — a request made on behalf of an agent is
+never owner. Reads stay token-only (they disclose configuration, not
+control); every write needs the elevation; and `apply:"owner"` without one is
+refused outright rather than queued, so a browser can never use refusals to
+stack approval dialogs on the desktop.
+
+This is a *convenience* boundary, honestly framed: the owner could always
+walk to the desktop (or VNC) and flip the switch. What the passphrase buys is
+that the browser's shortcut — applying without the desktop dialog — is
+available only to the person who knows it, not to everything that holds the
+token. The web client also exposes only settings that cannot lock the owner
+out: of the remote section, `remote.terminal` and `remote.acp` — never
+enable/LAN/mode, whose wrong value from afar is a one-way door.
 
 ### Permission model — one ladder, two resolutions
 
