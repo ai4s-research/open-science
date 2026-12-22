@@ -4,6 +4,8 @@ import { Check, Loader2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
 import { useRuntimeStore } from "@/lib/runtime";
+import { isGatewayWeb } from "@/lib/webMode";
+import { needsElevation } from "@/lib/webSettings";
 import { samePath } from "@/lib/workspacePath";
 import {
   getMemoryEnabled,
@@ -38,10 +40,16 @@ export function MemoryCard() {
 
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
+  // The enable switch goes through the settings relay, which only a desktop
+  // window answers: on a headless `osd server` the layers below still read
+  // and write (their own routes), but the switch would only ever fail.
+  const relay = useRuntimeStore((s) => s.webSettingsRelay);
+  const switchable = !isGatewayWeb || relay;
 
   useEffect(() => {
+    if (!switchable) return;
     void getMemoryEnabled().then(setEnabled);
-  }, []);
+  }, [switchable]);
 
   const toggle = async () => {
     if (enabled == null || busy) return;
@@ -52,9 +60,9 @@ export function MemoryCard() {
       // The sidecar restarts to reload its instruction list.
       await reconnect();
     } catch (e) {
-      // Over the gateway this needs the owner passphrase; say so instead of
-      // leaving the switch stuck.
-      toast.error(String(e instanceof Error ? e.message : e));
+      // Over the gateway this needs the owner passphrase; point at the
+      // unlock bar instead of leaving the switch stuck.
+      toast.error(needsElevation(e) ? t("web.needsUnlock") : String(e instanceof Error ? e.message : e));
     } finally {
       setBusy(false);
     }
@@ -62,6 +70,7 @@ export function MemoryCard() {
 
   return (
     <>
+      {switchable && (
       <Section title={t("memory.title")} hint={t("memory.hint")}>
         <label className="flex cursor-pointer items-start gap-3">
           <input
@@ -80,6 +89,7 @@ export function MemoryCard() {
           {busy && <Loader2 size={14} className="ml-auto mt-0.5 shrink-0 animate-spin text-muted" />}
         </label>
       </Section>
+      )}
 
       <MemoryEditor
         // eslint-disable-next-line i18next/no-literal-string -- MemoryScope enum, not UI copy
@@ -158,7 +168,7 @@ function MemoryEditor({
       setTimeout(() => setState("idle"), 2000);
     } catch (e) {
       setState("idle");
-      toast.error(String(e instanceof Error ? e.message : e));
+      toast.error(needsElevation(e) ? t("web.needsUnlock") : String(e instanceof Error ? e.message : e));
     }
   };
 

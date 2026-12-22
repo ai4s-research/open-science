@@ -45,6 +45,18 @@ export const useElevationStore = create<{ until: number }>(() => ({
   until: storedElevation()?.expires ?? 0,
 }));
 
+/** Relock the UI when the elevation lapses: nothing re-renders at the quarter
+ *  hour on its own, and controls must not sit enabled over a dead token. */
+function armRelock(expires: number): void {
+  const left = expires * 1000 - Date.now();
+  setTimeout(() => {
+    if (!elevationLive()) useElevationStore.setState({ until: 0 });
+  }, Math.max(left, 0) + 1000);
+}
+
+// A tab reloaded mid-elevation re-arms from what it stored.
+if (useElevationStore.getState().until > 0) armRelock(useElevationStore.getState().until);
+
 export function elevationLive(): boolean {
   return storedElevation() !== null;
 }
@@ -72,11 +84,26 @@ async function gateway(method: string, path: string, body?: unknown): Promise<Re
 
 async function refuse(res: Response): Promise<Error> {
   const detail = (await res.json().catch(() => ({}))) as { error?: string; elevate?: boolean; retryAfter?: number };
-  if (detail.elevate) return new Error(NEEDS_ELEVATION_MESSAGE);
+  if (detail.elevate) {
+    // The host no longer honors what this tab holds — it expired, or the
+    // desktop revoked it (a restart, a passphrase change). Drop it so the
+    // unlock bar the error points at actually reappears.
+    dropElevation();
+    return new Error(NEEDS_ELEVATION_MESSAGE);
+  }
   if (res.status === 429 && detail.retryAfter) {
     return new Error(`${detail.error ?? "locked"} (${detail.retryAfter}s)`);
   }
   return new Error(detail.error ?? `HTTP ${res.status}`);
+}
+
+function dropElevation(): void {
+  try {
+    sessionStorage.removeItem(LIFT_KEY);
+  } catch {
+    /* nothing held */
+  }
+  useElevationStore.setState({ until: 0 });
 }
 
 /** Type the passphrase, hold the elevation. Throws with the gateway's message
@@ -91,6 +118,7 @@ export async function elevate(passphrase: string): Promise<void> {
     /* a browser refusing sessionStorage still elevates for this load */
   }
   useElevationStore.setState({ until: lift.expires });
+  armRelock(lift.expires);
 }
 
 /** Every setting's current value, by key, as the desktop window answers. */

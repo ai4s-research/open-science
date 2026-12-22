@@ -198,6 +198,10 @@ function SettingsPageContent() {
   // Web client: null for the owner (token); a named account's settings stay
   // desktop-only, and the gateway refuses them the sections' routes anyway.
   const webUser = useRuntimeStore((s) => s.webUser);
+  // The registry sections write through the settings relay, which only a
+  // desktop window answers: a headless `osd server` gets no unlock bar over
+  // registry cards that could not render.
+  const webRelay = useRuntimeStore((s) => s.webSettingsRelay);
   const switching = useRuntimeStore((s) => s.switching);
   const serverUrl = useRuntimeStore((s) => s.serverUrl);
   const setServerUrl = useRuntimeStore((s) => s.setServerUrl);
@@ -966,7 +970,7 @@ function SettingsPageContent() {
         <h1 className="font-serif text-2xl text-text">{t(`nav.${section}`)}</h1>
 
         {/* ---- Network and environment (proxy + mirrors) ---- */}
-        {section === "network" && isGatewayWeb && (
+        {section === "network" && isGatewayWeb && webRelay && (
           <>
             <OwnerUnlock />
             {/* eslint-disable-next-line i18next/no-literal-string -- a SettingsSection key, not UI copy */}
@@ -2168,7 +2172,7 @@ function SettingsPageContent() {
         {section === "computer" && <ComputerUseCard />}
 
         {/* ---- Remote access (API gateway: CLI / LAN web / tunnel) ---- */}
-        {section === "remote" && isGatewayWeb && (
+        {section === "remote" && isGatewayWeb && webRelay && (
           <>
             <OwnerUnlock />
             {/* Only the two agent switches: enabling remote access, LAN

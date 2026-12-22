@@ -441,7 +441,7 @@
     "accounts": "Konten",
     "accountsHint": "Namen, mit denen sich ein Browser anmelden kann. Die Screens eines Kontos werden hier gespeichert und sind an jeder Adresse gleich. Gleiche Rechte wie das Token.",
     "ownerPass": "Inhaber-Passphrase",
-    "ownerPassHint": "Erlaubt, Einstellungen aus einem Browser zu ändern: Der Browser fragt danach, und die Änderung gilt ohne den Dialog dieses Fensters. Skripte und Agenten auf diesem Rechner haben das Zugriffstoken, aber nicht diese Passphrase — ohne sie bleiben Einstellungen nur hier änderbar.",
+    "ownerPassHint": "Erlaubt, Einstellungen aus einem Browser zu ändern: Der Browser fragt danach, und die Änderung gilt ohne den Dialog dieses Fensters. Agenten auf diesem Rechner haben das Zugriffstoken, aber nicht diese Passphrase — ohne sie bleiben Einstellungen nur hier änderbar.",
     "ownerPassSet": "Eine Passphrase ist gesetzt.",
     "ownerPassNone": "Keine Passphrase gesetzt — Einstellungen sind nur in diesem Fenster änderbar.",
     "ownerPassSetAction": "Passphrase setzen",

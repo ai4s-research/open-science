@@ -465,7 +465,7 @@
     "accounts": "Accounts",
     "accountsHint": "Names a browser can sign in with. An account's Screens are kept here, so they are the same at any address it signs in from. Same rights as the token.",
     "ownerPass": "Owner passphrase",
-    "ownerPassHint": "Lets you change settings from a browser: the browser asks for it, and the change applies without this window's dialog. Scripts and agents on this machine hold the access token, but not this passphrase — without one, settings stay changeable only here.",
+    "ownerPassHint": "Lets you change settings from a browser: the browser asks for it, and the change applies without this window's dialog. Agents on this machine hold the access token, but not this passphrase — without one, settings stay changeable only here.",
     "ownerPassSet": "A passphrase is set.",
     "ownerPassNone": "No passphrase set — settings can only be changed in this window.",
     "ownerPassSetAction": "Set passphrase",

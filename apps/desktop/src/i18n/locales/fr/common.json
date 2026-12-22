@@ -3,7 +3,8 @@
     "save": "Enregistrer",
     "cancel": "Annuler",
     "remove": "Supprimer",
-    "close": "Fermer"
+    "close": "Fermer",
+    "retry": "Réessayer"
   },
   "runtime": {
     "compact": {

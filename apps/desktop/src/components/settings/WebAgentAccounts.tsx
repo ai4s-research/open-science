@@ -38,6 +38,9 @@ export function WebAgentAccounts() {
   /** The sign-in open right now: for which kind, and — signing an existing
    *  account in again — which one. */
   const [signin, setSignin] = useState<{ kind: AccountKind; again?: { id: string; label: string } } | null>(null);
+  /** A choose or remove in flight: the rows wait for it — overlapping picks
+   *  would leave the optimistic value and its revert racing each other. */
+  const [busy, setBusy] = useState(false);
 
   // Changing the choice or removing an account needs a live elevation; the
   // subscription re-renders this panel when one is won (`OwnerUnlock`).
@@ -69,11 +72,17 @@ export function WebAgentAccounts() {
 
   const refused = (err: unknown) => toast.error(needsElevation(err) ? t("web.needsUnlock") : String(err));
   const choose = (baseId: string, id: string | null) => {
-    void setDefault(baseId, id).catch(refused);
+    setBusy(true);
+    setDefault(baseId, id)
+      .catch(refused)
+      .finally(() => setBusy(false));
   };
   const removeOne = (kind: AccountKind, id: string, label: string) => {
     if (!window.confirm(t("accounts.removeConfirm", { account: label }))) return;
-    void remove(kind, id).catch(refused);
+    setBusy(true);
+    remove(kind, id)
+      .catch(refused)
+      .finally(() => setBusy(false));
   };
 
   return (
@@ -107,7 +116,7 @@ export function WebAgentAccounts() {
                           type="button"
                           role="radio"
                           aria-checked={selected}
-                          disabled={!unlocked}
+                          disabled={!unlocked || busy}
                           onClick={() => choose(baseId, row.id)}
                           className="flex min-w-0 flex-1 items-center gap-2.5 text-left disabled:cursor-default"
                         >
@@ -125,7 +134,7 @@ export function WebAgentAccounts() {
                         {row.id && (
                           <>
                             <button
-                              className="flex h-7 items-center gap-1.5 rounded-input border border-border px-2.5 text-xs text-text hover:bg-surface-2"
+                              className="flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-input border border-border px-2.5 text-xs text-text hover:bg-surface-2"
                               onClick={() => setSignin({ kind, again: { id: row.id!, label: row.label } })}
                             >
                               <RotateCw size={12} />
@@ -135,7 +144,7 @@ export function WebAgentAccounts() {
                               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-input text-muted hover:text-error disabled:opacity-40"
                               aria-label={t("accounts.remove")}
                               title={t("accounts.remove")}
-                              disabled={!unlocked}
+                              disabled={!unlocked || busy}
                               onClick={() => removeOne(kind, row.id!, row.label)}
                             >
                               <X size={13} />

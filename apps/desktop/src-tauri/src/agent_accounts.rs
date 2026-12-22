@@ -412,7 +412,7 @@ fn finish_login(
         Ok(account) => LoginDone { login_id, account: Some(account), error: None, detail: None },
         Err((error, detail)) => {
             if fresh {
-                discard(&app, kind, &account_id);
+                let _ = discard(&app, kind, &account_id);
             }
             LoginDone { login_id, account: None, error: Some(error), detail }
         }
@@ -452,7 +452,7 @@ pub fn agent_account_login_cancel(app: AppHandle, login_id: String) -> Result<()
         let _ = login.child.kill();
         let _ = login.child.wait();
         if login.fresh {
-            discard(&app, login.kind, &login.account_id);
+            let _ = discard(&app, login.kind, &login.account_id);
         }
     }
     Ok(())
@@ -461,8 +461,7 @@ pub fn agent_account_login_cancel(app: AppHandle, login_id: String) -> Result<()
 #[tauri::command]
 pub fn agent_account_remove(app: AppHandle, kind: String, id: String) -> Result<(), String> {
     let kind = AgentKind::parse(&kind)?;
-    discard(&app, kind, &id);
-    Ok(())
+    discard(&app, kind, &id)
 }
 
 /// Remove only the LOGIN a folder holds — the keychain entry (Claude, macOS),
@@ -490,7 +489,7 @@ fn wipe_login(kind: AgentKind, home: &Path) {
 
 /// Delete an account's folder and, on macOS, Claude Code's keychain entry for
 /// it: the login lives there, not in the folder.
-fn discard(app: &AppHandle, kind: AgentKind, id: &str) {
+fn discard(app: &AppHandle, kind: AgentKind, id: &str) -> Result<(), String> {
     let data = data_dir(app);
     #[cfg(target_os = "macos")]
     if kind == AgentKind::Claude {
@@ -502,7 +501,9 @@ fn discard(app: &AppHandle, kind: AgentKind, id: &str) {
                 .status();
         }
     }
-    let _ = agent_accounts::remove(&data, kind, id);
+    // The folder's fate is the answer: a caller must not report a removal
+    // that left the credential on disk.
+    agent_accounts::remove(&data, kind, id)
 }
 
 /// The environment that starts an agent as this account, after checking the
@@ -546,7 +547,19 @@ pub fn agent_account_select(app: AppHandle, kind: String, id: Option<String>) ->
 
 /// The selection itself, shared with the gateway relay: verify the id, make
 /// sure the folder stands, persist the choice.
+/// One gateway account mutation at a time: a select must not write a
+/// selection for an account a concurrent remove is deleting, and a remove's
+/// liveness checks must not interleave with its discard. A start that has
+/// resolved its launch environment but not yet registered its child can still
+/// slip past `child_running_as`; that window is accepted — such a child fails
+/// on its missing folder instead of running as the wrong login.
+fn accounts_guard() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap()
+}
+
 pub(crate) fn select(app: &AppHandle, kind: AgentKind, id: Option<&str>) -> Result<Option<String>, String> {
+    let _accounts = accounts_guard();
     let data = data_dir(app);
     let home = match id {
         Some(id) => {
@@ -574,6 +587,7 @@ fn login_in_flight(app: &AppHandle, kind: AgentKind, id: &str) -> bool {
 /// deleting the folder and keychain login out from under a live child would
 /// strand it, and a finishing sign-in would recreate an unlisted ghost folder.
 pub(crate) fn remove_checked(app: &AppHandle, kind: AgentKind, id: &str) -> Result<(), String> {
+    let _accounts = accounts_guard();
     let data = data_dir(app);
     agent_accounts::find(&data, kind, id)?;
     if login_in_flight(app, kind, id) {
@@ -591,7 +605,12 @@ pub(crate) fn remove_checked(app: &AppHandle, kind: AgentKind, id: &str) -> Resu
             return Err("a CLI is still running as this account — close it first".into());
         }
     }
-    discard(app, kind, id);
+    discard(app, kind, id)?;
+    // The selection must not outlive the account: a terminal reading it at
+    // its next start would try to run as a folder that is gone.
+    if agent_accounts::selected_id(&data, kind).as_deref() == Some(id) {
+        osd_core::runtime::write_atomic(&agent_accounts::selection_file(&data, kind), "")?;
+    }
     Ok(())
 }
 

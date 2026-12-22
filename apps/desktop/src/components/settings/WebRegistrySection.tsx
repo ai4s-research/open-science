@@ -136,7 +136,7 @@ export function WebRegistrySection({
         <div className="px-4 py-3 text-[13px] text-muted">
           {error}
           <button type="button" className="ml-2 text-accent hover:underline" onClick={load}>
-            {t("common:actions.retry", "Retry")}
+            {t("common:actions.retry")}
           </button>
         </div>
       ) : (

@@ -52,7 +52,7 @@ describe("accounts in the web client", () => {
     });
   });
 
-  it("seed the desktop's chosen account as the default, without overriding a pick made here", async () => {
+  it("adopt the desktop's chosen account as the default, replacing a stale pick made here", async () => {
     get.mockResolvedValue({
       accounts: { claude: [{ id: "acct-1", label: "erin@example.com" }] },
       defaults: { claude: "acct-1" },
@@ -61,10 +61,28 @@ describe("accounts in the web client", () => {
     // A web conversation started without a pick runs as the desktop would.
     expect(useAccountsStore.getState().defaults["cli-claude-code"]).toBe("acct-1");
 
-    // A pick made in this browser wins over the desktop's choice.
+    // A pick this browser stored earlier yields: picks travel to the desktop
+    // through the gateway's select, so a disagreement means the desktop moved
+    // on, and the radio must not show a choice the desktop no longer holds.
     useAccountsStore.setState({ defaults: { "cli-claude-code": "acct-9" } });
     await useAccountsStore.getState().load("claude");
-    expect(useAccountsStore.getState().defaults["cli-claude-code"]).toBe("acct-9");
+    expect(useAccountsStore.getState().defaults["cli-claude-code"]).toBe("acct-1");
+
+    // No chosen account on the desktop clears a stale local one — even one
+    // pointing at an account that no longer exists.
+    get.mockResolvedValue({ accounts: { claude: [] }, defaults: {} });
+    await useAccountsStore.getState().load("claude");
+    expect(useAccountsStore.getState().defaults["cli-claude-code"]).toBeUndefined();
+  });
+
+  it("never push this browser's stored picks back at the desktop on load", async () => {
+    // AppShell runs syncTerminalAccounts at mount in web mode too; it must
+    // not turn this browser's map into gateway selects — a kind this browser
+    // never picked would overwrite the desktop's choice with null.
+    useAccountsStore.setState({ defaults: { "cli-claude-code": "acct-1" } });
+    const { syncTerminalAccounts } = await import("./agentAccounts");
+    await syncTerminalAccounts();
+    expect(select).not.toHaveBeenCalled();
   });
 
   it("leave the store alone when the gateway lists no accounts", async () => {
@@ -121,7 +139,10 @@ describe("choosing and removing accounts in the web client", () => {
     useAccountsStore.setState({ defaults: { "cli-claude-code": "acct-1" } });
     await useAccountsStore.getState().remove("claude", "acct-1");
     expect(del).toHaveBeenCalledWith("claude", "acct-1");
-    expect(select).toHaveBeenCalledWith("claude", null);
+    // Cleared locally, with no select: the host clears its own selection
+    // file when it removes the chosen account, and a second gateway call
+    // could be refused (elevation lapsing) and strand a stale pick.
+    expect(select).not.toHaveBeenCalled();
     expect(useAccountsStore.getState().defaults["cli-claude-code"]).toBeUndefined();
     // The list is read again, so the row disappears.
     expect(get).toHaveBeenCalledWith("/v1/acp/agents");

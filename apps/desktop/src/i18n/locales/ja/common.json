@@ -3,7 +3,8 @@
     "save": "保存",
     "cancel": "キャンセル",
     "remove": "削除",
-    "close": "閉じる"
+    "close": "閉じる",
+    "retry": "再試行"
   },
   "runtime": {
     "compact": {

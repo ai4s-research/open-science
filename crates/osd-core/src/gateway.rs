@@ -1107,8 +1107,11 @@ fn audit_record(ctx: &Ctx, req: &Request, stream: &TcpStream, mut call: AuditCal
             ip: stream.peer_addr().ok().map(|a| a.ip().to_string()),
             via: req.header("x-osd-origin-session").filter(|v| !v.is_empty()).map(str::to_string),
             action: call.action,
-            target: call.target,
-            detail: call.detail,
+            // Clipped here, centrally: `audit_call` runs before
+            // authentication, and a field lifted from an unauthenticated
+            // body must not become an unbounded log line.
+            target: call.target.map(|t| crate::audit::clip(&t, 500)),
+            detail: call.detail.map(|d| crate::audit::clip(&d, 2048)),
             status,
         },
     );
@@ -1416,8 +1419,12 @@ fn redact_userinfo(text: &str) -> String {
     while let Some(i) = rest.find("://") {
         let (head, tail) = rest.split_at(i + 3);
         out.push_str(head);
+        // Where the authority part can end. NOT `'`: an apostrophe is legal
+        // in userinfo, and stopping there would end the scan inside the very
+        // credential this exists to remove. `\\` stops at a JSON escape (a
+        // `\"` closing the string value this URL sits in).
         let stop = tail
-            .find(|c: char| c == '/' || c == '"' || c == '\'' || c.is_whitespace())
+            .find(|c: char| matches!(c, '/' | '?' | '#' | '"' | '\\') || c.is_whitespace())
             .unwrap_or(tail.len());
         match tail[..stop].rfind('@') {
             Some(at) => {
@@ -1436,7 +1443,7 @@ fn settings_read(stream: &mut TcpStream, ctx: &Ctx) {
     let Some(emit) = &ctx.on_settings else {
         return respond_json(stream, 409, &err_json(NO_WINDOW));
     };
-    let (id, _) = crate::settings_requests::open(false, None);
+    let (id, _) = crate::settings_requests::open(false, None, false);
     emit(&serde_json::json!({ "id": id, "kind": "read" }).to_string());
     match crate::settings_requests::wait(&id, crate::settings_requests::READ_TIMEOUT) {
         Some(v) => respond_json(stream, 200, &v.to_string()),
@@ -1474,7 +1481,7 @@ fn settings_request(stream: &mut TcpStream, req: &Request, ctx: &Ctx) {
     if body["apply"].as_str() == Some("owner") && !owner {
         return respond_json(stream, 403, NEEDS_ELEVATION);
     }
-    let (id, replaces) = crate::settings_requests::open(true, origin.clone());
+    let (id, replaces) = crate::settings_requests::open(true, origin.clone(), owner);
     let event = serde_json::json!({
         "id": id,
         "kind": "change",
@@ -1492,13 +1499,15 @@ fn settings_request(stream: &mut TcpStream, req: &Request, ctx: &Ctx) {
 /// the audit log as the owner's.
 pub fn settings_answer(env: &Env, id: &str, answer: serde_json::Value) -> bool {
     let decided = answer["status"].as_str().map(str::to_string);
-    if !crate::settings_requests::answer(id, answer.clone()) {
+    let Some(owner) = crate::settings_requests::answer(id, answer.clone()) else {
         return false;
-    }
+    };
     if let Some(status) = decided {
         // An owner-elevated change is applied by the window without its
         // dialog; the audit names it apart from a decision the user clicked.
-        let status = if answer["owner_applied"] == serde_json::Value::Bool(true) {
+        // From the request the GATEWAY opened, not the answer: the label of
+        // who skipped the dialog must not rest on a frontend claim.
+        let status = if owner && answer["owner_applied"] == serde_json::Value::Bool(true) {
             format!("owner_{status}")
         } else {
             status
@@ -4795,6 +4804,22 @@ mod tests {
         crate::web_accounts::owner_set(&env, "open sesame now").unwrap();
         assert!(call(port, "GET", "/v1/whoami", "").1.contains("\"owner\":true"));
         assert_eq!(call(port, "POST", "/v1/owner/elevate", r#"{"passphrase":"wrong wrong"}"#).0, 401);
+        // Guessing locks out over HTTP like a sign-in does — and in parallel:
+        // the guesses are serialized against the counter, so a burst cannot
+        // all slip past the check before the first failure is written.
+        let burst: Vec<_> = (0..6)
+            .map(|_| {
+                std::thread::spawn(move || call(port, "POST", "/v1/owner/elevate", r#"{"passphrase":"still wrong"}"#).0)
+            })
+            .collect();
+        let statuses: Vec<u16> = burst.into_iter().map(|t| t.join().unwrap()).collect();
+        assert!(statuses.contains(&429), "the burst hits the lockout: {statuses:?}");
+        let (status, body) = call(port, "POST", "/v1/owner/elevate", r#"{"passphrase":"open sesame now"}"#);
+        assert_eq!(status, 429, "locked out even for the right passphrase: {body}");
+        assert!(body.contains("retryAfter"), "{body}");
+        // The lockout is the owner's own tripwire; the test clears it the way
+        // a passphrase change would.
+        crate::web_accounts::owner_set(&env, "open sesame now").unwrap();
         let (status, body) = call(port, "POST", "/v1/owner/elevate", r#"{"passphrase":"open sesame now"}"#);
         assert_eq!(status, 200, "{body}");
         let lift = serde_json::from_str::<serde_json::Value>(&body).unwrap()["token"].as_str().unwrap().to_string();
@@ -4891,6 +4916,14 @@ mod tests {
         );
         assert_eq!(redact_userinfo("https://plain.example/x"), "https://plain.example/x");
         assert_eq!(redact_userinfo("no urls at all"), "no urls at all");
+        // An apostrophe is legal in userinfo and must not end the scan early.
+        assert_eq!(redact_userinfo("http://user:it's.secret@proxy:3128/x"), "http://@proxy:3128/x");
+        // In a JSON body the closing quote is escaped; the scan stops at the
+        // escape and the password stays out of the log either way.
+        assert_eq!(
+            redact_userinfo(r#"{"u":"http://a:o'clock@h:1/"}"#),
+            r#"{"u":"http://@h:1/"}"#
+        );
     }
 
     /// The app's own agents need `osd`, so the desktop serves this machine with

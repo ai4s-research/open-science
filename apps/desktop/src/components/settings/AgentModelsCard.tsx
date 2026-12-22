@@ -9,6 +9,7 @@ import { Row, Section } from "./Section";
 import { chipCls } from "./inputCls";
 import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
+import { needsElevation } from "@/lib/webSettings";
 
 /** Utility agents the runtime runs on its own behalf — titling a session,
  *  summarizing, compacting context. They do short mechanical work, so a fast
@@ -157,7 +158,7 @@ export function AgentModelsCard({ providers }: { providers: ProviderInfo[] }) {
     } catch (e) {
       // Over the gateway this needs the owner passphrase; surface it rather
       // than leave the row spinning on a silent refusal.
-      toast.error(String(e instanceof Error ? e.message : e));
+      toast.error(needsElevation(e) ? t("web.needsUnlock") : String(e instanceof Error ? e.message : e));
     }
     setBusyAgent(null);
   };
@@ -175,7 +176,7 @@ export function AgentModelsCard({ providers }: { providers: ProviderInfo[] }) {
         });
       });
     } catch (e) {
-      toast.error(String(e instanceof Error ? e.message : e));
+      toast.error(needsElevation(e) ? t("web.needsUnlock") : String(e instanceof Error ? e.message : e));
     }
     setBusyAgent(null);
   };

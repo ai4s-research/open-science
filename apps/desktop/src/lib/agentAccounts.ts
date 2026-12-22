@@ -143,7 +143,7 @@ export const useAccountsStore = create<AccountsStore>((set, get) => ({
       const listed = await webAccountsView(kind).catch(() => null);
       if (!listed) return;
       set({ byKind: { ...get().byKind, [kind]: listed.view } });
-      if (listed.chosen) seedWebAccountDefaults({ [kind]: listed.chosen });
+      adoptWebAccountDefaults({ [kind]: listed.chosen });
       return;
     }
     if (!isTauri) return;
@@ -151,8 +151,25 @@ export const useAccountsStore = create<AccountsStore>((set, get) => ({
     set({ byKind: { ...get().byKind, [kind]: view } });
   },
   remove: async (kind, id) => {
-    if (isGatewayWeb) await deleteAccount(kind, id);
-    else await call("agent_account_remove", { kind, id });
+    if (isGatewayWeb) {
+      await deleteAccount(kind, id);
+      // The host clears its own selection file when it removes the chosen
+      // account; only this browser's map is left to clean — locally, so an
+      // elevation lapsing between the two calls cannot strand a stale pick,
+      // and with the list re-read whatever happens.
+      try {
+        const defaults = { ...get().defaults };
+        for (const [base, account] of Object.entries(defaults)) {
+          if (account === id && accountKindOf(base) === kind) delete defaults[base];
+        }
+        writeDefaults(defaults);
+        set({ defaults });
+      } finally {
+        await get().load(kind);
+      }
+      return;
+    }
+    await call("agent_account_remove", { kind, id });
     // A removed account cannot stay the default.
     for (const [base, account] of Object.entries(get().defaults)) {
       if (account === id && accountKindOf(base) === kind) await get().setDefault(base, null);
@@ -173,9 +190,18 @@ export const useAccountsStore = create<AccountsStore>((set, get) => ({
       // The desktop refused the switch (over the gateway: no live elevation,
       // or the account is busy). The local pick must not outlive it, or this
       // client would quietly start conversations on an account the desktop
-      // never switched to.
-      writeDefaults(previous);
-      set({ defaults: previous });
+      // never switched to. Only this key goes back, and only while it still
+      // holds this call's value — a later pick or an adopted desktop choice
+      // must not be undone by an older failure.
+      const current = get().defaults;
+      const undone = account ? current[baseAgentId] === account : current[baseAgentId] === undefined;
+      if (undone) {
+        const reverted = { ...current };
+        if (previous[baseAgentId] !== undefined) reverted[baseAgentId] = previous[baseAgentId];
+        else delete reverted[baseAgentId];
+        writeDefaults(reverted);
+        set({ defaults: reverted });
+      }
       throw err;
     }
     const kind = accountKindOf(baseAgentId);
@@ -187,25 +213,34 @@ export const useAccountsStore = create<AccountsStore>((set, get) => ({
 /**
  * A conversation this web client starts without an account pick runs as the
  * desktop would run it: the account chosen in Settings, which the desktop
- * keeps and the gateway serves as `defaults` (owner only). Seeded in memory
- * at connect — BEFORE the first pick composes a draft id — and never over a
- * key already set, so a pick made in this browser (persisted) keeps winning
- * and a desktop change reaches the next connect.
+ * keeps and the gateway serves as `defaults` (owner only). Adopted at connect
+ * — BEFORE the first pick composes a draft id — and on every account list
+ * read. The desktop's choice WINS over one stored here: a pick made in this
+ * browser reaches the desktop through the gateway's select, so when the two
+ * disagree it is the desktop that moved on (its own Settings, or another
+ * browser), and a radio showing a choice the desktop no longer holds would
+ * lie. Only the kinds the payload names are touched; an empty choice clears.
  */
-export function seedWebAccountDefaults(byKind: Partial<Record<string, unknown>> | undefined): void {
+export function adoptWebAccountDefaults(byKind: Partial<Record<string, unknown>> | undefined): void {
   if (!isGatewayWeb || !byKind) return;
   const { defaults } = useAccountsStore.getState();
-  const seeded = { ...defaults };
+  const adopted = { ...defaults };
   let changed = false;
   for (const a of loadAcpAgents()) {
     const kind = accountKindOf(a.id);
-    const chosen = kind ? byKind[kind] : undefined;
-    if (kind && typeof chosen === "string" && chosen && !(a.id in seeded)) {
-      seeded[a.id] = chosen;
+    if (!kind || !(kind in byKind)) continue;
+    const chosen = byKind[kind];
+    const want = typeof chosen === "string" && chosen ? chosen : undefined;
+    if (adopted[a.id] !== want) {
+      if (want) adopted[a.id] = want;
+      else delete adopted[a.id];
       changed = true;
     }
   }
-  if (changed) useAccountsStore.setState({ defaults: seeded });
+  if (changed) {
+    writeDefaults(adopted);
+    useAccountsStore.setState({ defaults: adopted });
+  }
 }
 
 /** What the gateway lists for the owner's token (`GET /v1/acp/agents`),
@@ -256,6 +291,11 @@ async function selectTerminalAccount(baseAgentId: string, account: string | null
  *  app that kept it may not have had terminals follow it yet. A choice whose
  *  account is gone falls back to the agent's own sign-in. */
 export async function syncTerminalAccounts(): Promise<void> {
+  // Desktop only. On the web the desktop IS the keeper of the choice (its
+  // gateway serves it; `load` adopts it) — pushing this browser's stored map
+  // back at it on every page load would overwrite the desktop's selection
+  // with nulls for every kind this browser never picked.
+  if (isGatewayWeb || !isTauri) return;
   const { defaults, setDefault } = useAccountsStore.getState();
   for (const base of Object.keys(KIND_OF)) {
     const account = defaults[base] ?? null;

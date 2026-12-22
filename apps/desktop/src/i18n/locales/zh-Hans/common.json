@@ -3,7 +3,8 @@
     "save": "保存",
     "cancel": "取消",
     "remove": "移除",
-    "close": "关闭"
+    "close": "关闭",
+    "retry": "重试"
   },
   "runtime": {
     "compact": {

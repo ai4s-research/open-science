@@ -101,6 +101,18 @@ fn load(env: &Env) -> Result<Store, String> {
     Ok(store)
 }
 
+/// One writer at a time. Every load→modify→save holds this, so a sign-in
+/// cannot save its stale copy of the store over a concurrent passphrase (or
+/// password) change and quietly bring the old secret back. Every
+/// verify-then-count holds it too, so parallel connections cannot slip N
+/// guesses past the lockout counter before the first failure is written —
+/// without it, the counter only limits sequential guessing. Serializing
+/// argon2 also keeps a burst of guesses from multiplying its memory cost.
+fn store_guard() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap()
+}
+
 fn save(env: &Env, mut store: Store) -> Result<(), String> {
     let t = now();
     store.sessions.retain(|s| s.expires > t);
@@ -156,6 +168,7 @@ pub fn list(env: &Env) -> Result<Vec<String>, String> {
 /// Create an account, or give an existing one a new password. A new password
 /// signs the account out everywhere: that is usually why it is being changed.
 pub fn set_password(env: &Env, name: &str, password: &str) -> Result<(), String> {
+    let _store = store_guard();
     let name = name.trim();
     if !valid_name(name) {
         return Err(format!("a name is 1–{MAX_NAME} letters, digits, - _ or ."));
@@ -182,6 +195,7 @@ pub fn set_password(env: &Env, name: &str, password: &str) -> Result<(), String>
 
 /// Remove an account, its sessions and its layout.
 pub fn delete(env: &Env, name: &str) -> Result<(), String> {
+    let _store = store_guard();
     let mut store = load(env)?;
     let Some(i) = store.users.iter().position(|u| same_name(&u.name, name)) else {
         return Ok(());
@@ -219,6 +233,7 @@ fn lockout(failures: u32) -> Duration {
 /// Check a name and password; on success, a new session token (shown once,
 /// never stored) and its expiry in Unix seconds.
 pub fn login(env: &Env, name: &str, password: &str) -> Result<(String, u64, String), LoginError> {
+    let _store = store_guard();
     let key = name.trim().to_lowercase();
     {
         let mut guard = FAILURES.lock().unwrap();
@@ -284,6 +299,7 @@ pub fn session_user(env: &Env, token: &str) -> Option<String> {
 }
 
 pub fn logout(env: &Env, token: &str) -> Result<(), String> {
+    let _store = store_guard();
     let hash = sha256_hex(token);
     let mut store = load(env)?;
     store.sessions.retain(|s| s.hash != hash);
@@ -304,9 +320,12 @@ pub fn logout(env: &Env, token: &str) -> Result<(), String> {
 pub const ELEVATION_MINUTES: u64 = 15;
 
 /// Live elevations, per store file (one per runtime root): sha-256 of each
-/// elevation token and when it lapses. In memory only — elevation never
-/// survives the process, and nothing about it is ever written to disk.
-static ELEVATIONS: Mutex<Option<HashMap<PathBuf, Vec<(String, Instant)>>>> = Mutex::new(None);
+/// elevation token and when it lapses, in Unix seconds — wall-clock, like the
+/// sessions, because a monotonic clock stops while the machine sleeps and
+/// would stretch the 15 minutes across a lid-close. In memory only —
+/// elevation never survives the process, and nothing about it is ever
+/// written to disk.
+static ELEVATIONS: Mutex<Option<HashMap<PathBuf, Vec<(String, u64)>>>> = Mutex::new(None);
 
 /// The lockout key for owner-passphrase tries: `\0` cannot appear in an
 /// account name, so this never collides with one.
@@ -330,6 +349,7 @@ pub fn owner_set(env: &Env, passphrase: &str) -> Result<(), String> {
         return Err("that passphrase is too long".into());
     }
     let hash = hash_password(passphrase)?;
+    let _store = store_guard();
     let mut store = load(env)?;
     store.owner = Some(hash);
     save(env, store)?;
@@ -340,6 +360,7 @@ pub fn owner_set(env: &Env, passphrase: &str) -> Result<(), String> {
 /// Clear the owner passphrase; elevation is then impossible until a new one
 /// is set. Revokes every live elevation.
 pub fn owner_clear(env: &Env) -> Result<(), String> {
+    let _store = store_guard();
     let mut store = load(env)?;
     store.owner = None;
     save(env, store)?;
@@ -360,6 +381,7 @@ fn owner_revoke_all(env: &Env) {
 /// in memory as its hash) and its expiry in Unix seconds. Wrong tries lock
 /// out exactly like account sign-ins.
 pub fn owner_elevate(env: &Env, passphrase: &str) -> Result<(String, u64), LoginError> {
+    let _store = store_guard();
     let key = owner_failure_key(env);
     {
         let mut guard = FAILURES.lock().unwrap();
@@ -389,13 +411,13 @@ pub fn owner_elevate(env: &Env, passphrase: &str) -> Result<(String, u64), Login
     map.remove(&key);
     drop(guard);
     let token = random_hex(32);
-    let until = Instant::now() + Duration::from_secs(ELEVATION_MINUTES * 60);
+    let until = now() + ELEVATION_MINUTES * 60;
     let file = store_file(env).map_err(LoginError::Other)?;
     let mut guard = ELEVATIONS.lock().unwrap();
     let list = guard.get_or_insert_with(HashMap::new).entry(file).or_default();
-    list.retain(|(_, t)| *t > Instant::now());
+    list.retain(|(_, t)| *t > now());
     list.push((sha256_hex(&token), until));
-    Ok((token, now() + ELEVATION_MINUTES * 60))
+    Ok((token, until))
 }
 
 /// Is this a live elevation token?
@@ -410,7 +432,7 @@ pub fn owner_elevated(env: &Env, token: &str) -> bool {
         .unwrap()
         .as_ref()
         .and_then(|m| m.get(&file))
-        .is_some_and(|list| list.iter().any(|(h, t)| *h == hash && *t > Instant::now()))
+        .is_some_and(|list| list.iter().any(|(h, t)| *h == hash && *t > now()))
 }
 
 // ---- layouts ------------------------------------------------------------------

@@ -126,7 +126,11 @@ export async function handle(req: Incoming): Promise<void> {
     const r: SettingsRequest = { id: req.id, from: null, reason: req.reason ?? "", changes: checked };
     const decision = await decide(r, new Set(checked.map((c) => c.def.key)));
     if (decision.status !== "approved") return answer(req.id, decision);
-    toast.info(i18n.t("remote.ownerApplied", { ns: "settings", keys: decision.applied.join(", ") }));
+    // Only what actually changed is announced: when every key failed, the
+    // browser shows the failure and a toast naming nothing would just puzzle.
+    if (decision.applied.length > 0) {
+      toast.info(i18n.t("remote.ownerApplied", { ns: "settings", keys: decision.applied.join(", ") }));
+    }
     return answer(req.id, { ...decision, owner_applied: true });
   }
   if (req.replaces) useSettingsRequests.getState().drop(req.replaces);

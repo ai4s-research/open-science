@@ -81,7 +81,7 @@ import {
   setActiveAcpAgentId,
   type AcpSessionRecord,
 } from "./acpAgents";
-import { accountKindOf, accountLabel, seedWebAccountDefaults, splitAgentId, useAccountsStore, withDefaultAccount } from "./agentAccounts";
+import { accountKindOf, accountLabel, adoptWebAccountDefaults, splitAgentId, useAccountsStore, withDefaultAccount } from "./agentAccounts";
 import { acpGatewayTransport } from "./acpGatewayTransport";
 import { acpTransport } from "./acpTransport";
 import { hasParkedDraft } from "./composerStash";
@@ -3713,7 +3713,7 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
             setWebAcpAgents(payload.agents ?? []);
             // Before the first pick composes a draft id: a conversation
             // started here without an account pick runs as the desktop would.
-            seedWebAccountDefaults(payload.defaults);
+            adoptWebAccountDefaults(payload.defaults);
           } catch {
             setWebAcpAgents([]);
           }

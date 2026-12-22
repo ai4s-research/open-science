@@ -80,10 +80,21 @@ describe("owner elevation in the web client", () => {
     expect(elevationLive()).toBe(false);
   });
 
-  it("a write refused for want of elevation is recognizable", async () => {
+  it("a write refused for want of elevation is recognizable, and drops the dead elevation", async () => {
+    // The tab still holds one — but the host no longer honors it (expired
+    // there, or the desktop restarted or changed the passphrase).
+    reply("POST", "/v1/owner/elevate", {
+      status: 200,
+      body: { token: "lift9", expires: Date.now() / 1000 + 900 },
+    });
+    await elevate("open sesame now");
+    expect(elevationLive()).toBe(true);
     reply("PUT", "/v1/memory", { status: 403, body: { error: "needs the owner passphrase", elevate: true } });
     const err = await putMemory("global", null, "x").catch((e: unknown) => e);
     expect(needsElevation(err)).toBe(true);
+    // Dropped, so the unlock bar the error points at actually reappears.
+    expect(elevationLive()).toBe(false);
+    expect(sessionStorage.getItem("osd.owner.elevation")).toBeNull();
   });
 
   it("a write the window failed carries the window's message", async () => {

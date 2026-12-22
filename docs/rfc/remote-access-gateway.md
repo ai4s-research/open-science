@@ -250,6 +250,14 @@ control); every write needs the elevation; and `apply:"owner"` without one is
 refused outright rather than queued, so a browser can never use refusals to
 stack approval dialogs on the desktop.
 
+Two limits, stated plainly: the gateway speaks plain HTTP, so on LAN the
+passphrase crosses the network in cleartext like the token does — it is meant
+for the loopback/tunnel setup, and the desktop hint should keep saying so.
+And a same-user process with file access can rewrite the stored hash itself;
+the passphrase is a boundary against *agents* (which hold the token and reach
+the gateway through `osd`), not against arbitrary local malware, which could
+already edit the runtime config directly.
+
 This is a *convenience* boundary, honestly framed: the owner could always
 walk to the desktop (or VNC) and flip the switch. What the passphrase buys is
 that the browser's shortcut — applying without the desktop dialog — is
