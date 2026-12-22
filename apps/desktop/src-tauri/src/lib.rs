@@ -209,6 +209,8 @@ pub fn run() {
             gateway::web_account_delete,
             gateway::audit_query,
             gateway::publish_desktop_layout,
+            gateway::publish_acp_agents,
+            gateway::gateway_stop_agent,
             gateway::regenerate_gateway_token,
             runtime::stop_runtime,
             runtime::workspace_path,

@@ -56,6 +56,11 @@ pub struct Persisted {
     /// off by default: a full-access token is otherwise a token to run agent
     /// turns, and a shell is a step past that the user has to take on purpose.
     pub terminal: bool,
+    /// Whether a web client may run the desktop's configured ACP agents
+    /// (Claude Code, Codex, …) on this machine. Its own switch, off by
+    /// default, for the same reason as `terminal`: a driving client approves
+    /// the agent's own permission requests, so this is shell-equivalent power.
+    pub acp: bool,
 }
 
 impl Default for Persisted {
@@ -68,6 +73,7 @@ impl Default for Persisted {
             port: None,
             preferred_port: None,
             terminal: false,
+            acp: false,
         }
     }
 }
@@ -90,6 +96,9 @@ pub fn read_persisted(env: &Env) -> Persisted {
                         "port" => p.port = v.parse().ok(),
                         "preferredPort" => p.preferred_port = v.parse().ok(),
                         "terminal" => p.terminal = v == "1",
+                        // An older binary rewriting this file drops the key and
+                        // the switch reverts to off — the fail-safe direction.
+                        "acp" => p.acp = v == "1",
                         _ => {}
                     }
                 }
@@ -105,14 +114,15 @@ fn write_persisted(env: &Env, p: &Persisted) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let body = format!(
-        "enabled {}\nlan {}\nmode {}\ntoken {}\nport {}\npreferredPort {}\nterminal {}\n",
+        "enabled {}\nlan {}\nmode {}\ntoken {}\nport {}\npreferredPort {}\nterminal {}\nacp {}\n",
         if p.enabled { 1 } else { 0 },
         if p.lan { 1 } else { 0 },
         p.mode,
         p.token,
         p.port.map(|v| v.to_string()).unwrap_or_default(),
         p.preferred_port.map(|v| v.to_string()).unwrap_or_default(),
-        if p.terminal { 1 } else { 0 }
+        if p.terminal { 1 } else { 0 },
+        if p.acp { 1 } else { 0 }
     );
     std::fs::write(&f, body).map_err(|e| e.to_string())?;
     tighten_private(&f); // token is a secret — owner-only, never in git
@@ -152,10 +162,19 @@ struct Shared {
     read_only: AtomicBool,
     /// The user's "allow terminal" switch, read per request like the mode.
     terminal: AtomicBool,
+    /// The user's "allow agents" switch, read per request like the mode.
+    acp: AtomicBool,
     /// Shells this gateway opened. A web client reaches only these — never a
     /// terminal of the desktop window — and they are killed when access to
     /// them is withdrawn (see `close_remote_terminals`).
     remote_terminals: Mutex<HashSet<String>>,
+    /// ACP agent children this gateway started, by their gateway-minted id.
+    /// A web client reaches only these — never an agent of the desktop window
+    /// — and only its own: a JSON-RPC peer owns its request ids, so an ACP
+    /// child has exactly ONE driver, unlike a shell any number of viewers can
+    /// watch. Killed when the access that started them is withdrawn (see
+    /// `close_remote_acp`).
+    remote_acp: Mutex<HashMap<String, RemoteAgent>>,
     /// Live file tickets: id → (issued, resolved absolute path). See `issue_ticket`.
     tickets: Mutex<HashMap<String, (Instant, PathBuf)>>,
     /// Open browser-tab streams (`GET /v1/mux`), by id. See `mux_open`.
@@ -164,6 +183,25 @@ struct Shared {
     /// `agent_send_limited`).
     agent_sends: Mutex<HashMap<String, Vec<Instant>>>,
 }
+
+/// One web-started ACP agent child: who drives it, and what it asked.
+struct RemoteAgent {
+    /// The principal that started it ("admin", or "account:<name>") — the only
+    /// one that may send to it, follow it, or stop it.
+    actor: String,
+    /// The published agent id it was resolved from, for status and audit.
+    agent: String,
+    /// JSON-RPC ids of the child's own `session/request_permission` requests
+    /// that no reply has answered yet. The relay records them as the lines
+    /// stream out (see `mux_acp`), so the send route can recognize — and
+    /// audit — the reply that approves or denies an action.
+    pending_permissions: HashSet<String>,
+}
+
+/// How many ACP agent children one principal may run at once. Each is a full
+/// agent process holding model access; nobody drives five at a time from one
+/// browser, but a runaway script could start hundreds.
+const REMOTE_ACP_LIMIT: usize = 4;
 
 /// How many messages one conversation may send to other sessions and
 /// terminals within `AGENT_SEND_WINDOW`. Two agents told to talk to each other
@@ -253,7 +291,8 @@ pub trait Assets: Send + Sync {
 }
 
 /// Shells for web clients, supplied by a host that has them (the desktop app;
-/// `osd server` has none, and its gateway answers terminal requests with 404).
+/// `osd server` has none, and its gateway answers terminal requests with 403,
+/// the same answer the switch being off gives).
 ///
 /// `id` is the client's own handle — its pane's id — so a page reload reattaches
 /// to the same shell instead of starting another.
@@ -284,6 +323,46 @@ pub trait Terminals: Send + Sync {
     fn size(&self, id: &str) -> Option<(u16, u16)>;
 }
 
+/// What an ACP agent child says: one stdout line (the protocol), or that it
+/// ended. Exit reasons handed to web clients carry the exit status only —
+/// the stderr tail the desktop keeps may name paths and headers that have no
+/// business crossing the wire.
+pub enum AcpFeed {
+    Line(String),
+    Exit(String),
+}
+
+/// ACP agent children for web clients, supplied by a host that has them (the
+/// desktop app; `osd server` supplies none, and its gateway answers every ACP
+/// request with 403). The host owns the processes — starting one is command
+/// execution, so the gateway resolves WHAT to start from the host's own
+/// published list (`acp_agents`) and mints every child id itself: a web
+/// client can neither name a command nor adopt a child it did not start,
+/// which keeps the desktop window's own agents out of reach by construction.
+pub trait Acp: Send + Sync {
+    /// Start `command args…` as the fresh child `id`, running as `account`
+    /// (an agent-account kind + id the host resolves to credentials; they
+    /// never cross the wire). Refuses an id that already exists — the minted
+    /// id is new by construction, so an existing child means a bug or a replay.
+    /// Lines are buffered host-side until `attach`, so the client may follow
+    /// after starting without losing the handshake.
+    fn start(&self, id: &str, command: &str, args: &[String], account: Option<(String, String)>) -> Result<(), String>;
+    /// The child's feed: every line since it started, then live. One
+    /// attachment ever per child — a JSON-RPC peer owns its request ids, and
+    /// a second reader would tear the conversation in half. None when the
+    /// child is unknown or was already attached. The channel closes without
+    /// an `Exit` when the child is stopped on purpose.
+    fn attach(&self, id: &str) -> Option<Receiver<AcpFeed>>;
+    /// Write one framed JSON-RPC line (no embedded newlines) to its stdin.
+    fn send(&self, id: &str, line: &str) -> Result<(), String>;
+    /// Kill the child and drop its relay state.
+    fn stop(&self, id: &str) -> Result<(), String>;
+    /// Is this child still running? Lets the gateway drop its record of a
+    /// child that exited unobserved, so dead entries never count against the
+    /// per-principal cap.
+    fn running(&self, id: &str) -> bool;
+}
+
 /// A build with no web client bundled. Serving still works — `/v1` is a
 /// complete API on its own — but `/` says so instead of returning nothing.
 pub struct NoAssets;
@@ -298,6 +377,7 @@ pub struct GatewayState {
     running: Mutex<Option<Running>>,
     assets: Arc<dyn Assets>,
     terminals: Option<Arc<dyn Terminals>>,
+    acp: Option<Arc<dyn Acp>>,
     /// Called with a layout a token client wrote, so the desktop window shows
     /// it at once (the window and token clients share one set of Screens).
     on_desktop_layout: Option<Arc<dyn Fn(&str) + Send + Sync>>,
@@ -322,6 +402,7 @@ impl GatewayState {
             running: Mutex::new(None),
             assets,
             terminals: None,
+            acp: None,
             on_desktop_layout: None,
             on_show_screen: None,
             on_sessions_changed,
@@ -352,6 +433,12 @@ impl GatewayState {
         self.terminals = Some(terminals);
         self
     }
+
+    /// Offer this host's ACP agents to web clients (still behind the user's switch).
+    pub fn with_acp(mut self, acp: Arc<dyn Acp>) -> Self {
+        self.acp = Some(acp);
+        self
+    }
 }
 
 impl Default for GatewayState {
@@ -366,6 +453,7 @@ struct Ctx {
     shared: Arc<Shared>,
     assets: Arc<dyn Assets>,
     terminals: Option<Arc<dyn Terminals>>,
+    acp: Option<Arc<dyn Acp>>,
     on_desktop_layout: Option<Arc<dyn Fn(&str) + Send + Sync>>,
     on_show_screen: Option<Arc<dyn Fn(&str) + Send + Sync>>,
     on_sessions_changed: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -391,6 +479,12 @@ impl Ctx {
         let allowed = self.shared.terminal.load(Ordering::Relaxed) && !self.read_only();
         self.terminals.as_ref().filter(|_| allowed)
     }
+    /// The ACP agents, under the same rule as `terminals`: a host that has
+    /// them, the user's switch on, and a full-access token.
+    fn acp(&self) -> Option<&Arc<dyn Acp>> {
+        let allowed = self.shared.acp.load(Ordering::Relaxed) && !self.read_only();
+        self.acp.as_ref().filter(|_| allowed)
+    }
 }
 
 /// Kill every shell a web client opened. Called whenever the access that let
@@ -401,6 +495,18 @@ fn close_remote_terminals(shared: &Shared, terminals: Option<&Arc<dyn Terminals>
     if let Some(t) = terminals {
         for id in ids {
             let _ = t.close(&id);
+        }
+    }
+}
+
+/// Kill every ACP agent child a web client started. Called from the same
+/// places as `close_remote_terminals`: a revoked client leaves nothing
+/// running behind it.
+fn close_remote_acp(shared: &Shared, acp: Option<&Arc<dyn Acp>>) {
+    let ids: Vec<String> = shared.remote_acp.lock().unwrap().drain().map(|(id, _)| id).collect();
+    if let Some(a) = acp {
+        for id in ids {
+            let _ = a.stop(&id);
         }
     }
 }
@@ -452,7 +558,9 @@ pub fn start_at(
         token: Mutex::new(p.token.clone()),
         read_only: AtomicBool::new(p.mode == "read-only"),
         terminal: AtomicBool::new(p.terminal),
+        acp: AtomicBool::new(p.acp),
         remote_terminals: Mutex::new(HashSet::new()),
+        remote_acp: Mutex::new(HashMap::new()),
         tickets: Mutex::new(HashMap::new()),
         muxes: Mutex::new(HashMap::new()),
         agent_sends: Mutex::new(HashMap::new()),
@@ -462,6 +570,7 @@ pub fn start_at(
         shared: shared.clone(),
         assets: state.assets.clone(),
         terminals: state.terminals.clone(),
+        acp: state.acp.clone(),
         on_desktop_layout: state.on_desktop_layout.clone(),
         on_show_screen: state.on_show_screen.clone(),
         on_sessions_changed: state.on_sessions_changed.clone(),
@@ -533,6 +642,7 @@ pub fn stop(env: &Env, state: &GatewayState) {
     };
     r.stop.store(true, Ordering::Relaxed);
     close_remote_terminals(&r.shared, state.terminals.as_ref());
+    close_remote_acp(&r.shared, state.acp.as_ref());
     // A recorded port that nothing is listening on would send `osd` to a dead
     // address, so clear it — but ONLY if it is still ours. The desktop app and
     // an `osd server` share this file: whichever bound last owns the record, and
@@ -744,6 +854,41 @@ fn audit_call(req: &Request) -> Option<AuditCall> {
             ("POST", ["terminals", _]) => call("terminal.open", id(1), None),
             ("DELETE", ["terminals", _]) => call("terminal.close", id(1), None),
             ("POST", ["terminals", _, "input"]) => call("terminal.input", id(1), field("data")),
+            ("POST", ["acp"]) => call(
+                "acp.start",
+                field("agent"),
+                body()["account"]["id"].as_str().map(|a| format!("account {a}")),
+            ),
+            ("DELETE", ["acp", _]) => call("acp.stop", id(1), None),
+            // A prompt is a prompt wherever it goes. Anything else a client
+            // sends is protocol (responses, cancels); of those, only the reply
+            // to a permission request is worth a record — `audit_record` picks
+            // it out of `acp.reply` against the child's pending requests, and
+            // drops the rest unrecorded.
+            ("POST", ["acp", _, "send"]) => {
+                let line: serde_json::Value =
+                    serde_json::from_str(&field("line").unwrap_or_default()).unwrap_or_default();
+                match line["method"].as_str() {
+                    Some("session/prompt") => {
+                        let text: String = line["params"]["prompt"]
+                            .as_array()
+                            .map(|blocks| {
+                                blocks
+                                    .iter()
+                                    .filter_map(|b| b["text"].as_str())
+                                    .collect::<Vec<_>>()
+                                    .join(" ")
+                            })
+                            .unwrap_or_default();
+                        call("acp.prompt", id(1), words(text))
+                    }
+                    Some(_) => None,
+                    None if !line["id"].is_null() => {
+                        call("acp.reply", id(1), words(field("line").unwrap_or_default()))
+                    }
+                    None => None,
+                }
+            }
             ("PATCH", ["opencode-config"]) => call("config.model", None, field("model")),
             _ => None,
         };
@@ -804,6 +949,43 @@ fn audit_record(ctx: &Ctx, req: &Request, stream: &TcpStream, mut call: AuditCal
     }
     if call.action == "login" && status != 200 {
         call.action = "login.failed".into();
+    }
+    // `acp.start` names an agent id; the command it resolved to is what was
+    // actually run, so the record carries both.
+    if call.action == "acp.start" {
+        if let Some(agent) = call.target.as_deref().and_then(|t| {
+            crate::acp_agents::read_acp_agents(&ctx.env).into_iter().find(|a| a.id == t)
+        }) {
+            let command = format!("{} {}", agent.command, agent.args.join(" "));
+            let detail = call.detail.take().map(|d| format!("{d}; ")).unwrap_or_default();
+            call.detail = Some(crate::audit::clip(&format!("{detail}{}", command.trim_end()), 500));
+        }
+    }
+    // A client's reply to its agent is protocol, not news — except the one
+    // that answers a permission request, which approves or denies an action.
+    if call.action == "acp.reply" {
+        if status != 200 {
+            return;
+        }
+        let line: serde_json::Value =
+            serde_json::from_str(call.detail.as_deref().unwrap_or_default()).unwrap_or_default();
+        let answered = rpc_id_key(&line["id"]).is_some_and(|key| {
+            let mut owned = ctx.shared.remote_acp.lock().unwrap();
+            call.target
+                .as_deref()
+                .and_then(|child| owned.get_mut(child))
+                .is_some_and(|agent| agent.pending_permissions.remove(&key))
+        });
+        if !answered {
+            return;
+        }
+        call.action = "acp.permission".into();
+        let outcome = &line["result"]["outcome"];
+        call.detail = Some(match outcome["outcome"].as_str() {
+            Some("selected") => format!("selected {}", outcome["optionId"].as_str().unwrap_or("?")),
+            Some(other) => other.to_string(),
+            None => "answered".to_string(),
+        });
     }
     crate::audit::record(
         &ctx.env,
@@ -952,6 +1134,9 @@ fn agent_send_limited(req: &Request, ctx: &Ctx, rest: &str) -> bool {
         && match segs.as_slice() {
             ["sessions", _, "prompt"] => true,
             ["terminals", _, "input"] => json_str_field(&req.body, "data").is_some_and(|d| d.contains('\r') || d.contains('\n')),
+            ["acp", _, "send"] => json_str_field(&req.body, "line")
+                .and_then(|l| serde_json::from_str::<serde_json::Value>(&l).ok())
+                .is_some_and(|m| m["method"].as_str() == Some("session/prompt")),
             _ => false,
         };
     if !sends {
@@ -1188,6 +1373,7 @@ fn v1(stream: &mut TcpStream, req: &Request, ctx: &Ctx, rest: &str, who: &Princi
                 // way the Files tree does (base-relative), e.g. for links.
                 "base": crate::runtime::base_workspace_dir(&ctx.env).ok().map(|p| p.to_string_lossy().into_owned()),
                 "terminal": ctx.terminals().is_some(),
+                "acp": ctx.acp().is_some(),
                 "user": user,
             });
             respond_json(stream, 200, &payload.to_string());
@@ -1432,7 +1618,12 @@ fn v1(stream: &mut TcpStream, req: &Request, ctx: &Ctx, rest: &str, who: &Princi
         // gets the identical list the desktop picker filters by. Carries no
         // credentials in either direction.
         (_, ["terminals", id, ..]) => terminal_route(stream, req, ctx, id, &segs[2..], who),
-        ("GET", ["mux"]) => mux_open(stream, ctx),
+        // The collection route first: minted child ids are `wa<hex>`, so the
+        // word "agents" can never be one, but the match must not depend on that.
+        ("GET", ["acp", "agents"]) => acp_agents_list(stream, ctx, who),
+        ("POST", ["acp"]) => acp_start(stream, req, ctx, who),
+        (_, ["acp", id, ..]) => acp_route(stream, req, ctx, id, &segs[2..], who),
+        ("GET", ["mux"]) => mux_open(stream, ctx, who),
         ("POST", ["mux", id]) => mux_change(stream, req, ctx, id, who),
         ("POST", ["logout"]) => match who {
             Principal::User { session, .. } => match crate::web_accounts::logout(&ctx.env, session) {
@@ -2249,6 +2440,211 @@ fn terminal_route(stream: &mut TcpStream, req: &Request, ctx: &Ctx, id: &str, re
     }
 }
 
+/// The principal's name, as audit entries and ownership records spell it.
+fn actor_of(who: &Principal) -> String {
+    match who {
+        Principal::Token => "admin".to_string(),
+        Principal::User { name, .. } => format!("account:{name}"),
+    }
+}
+
+/// A gateway-minted ACP child id: `wa` + 16 hex. The ACP routes accept nothing
+/// else, so a desktop window's own agent — whose id is the configured agent id
+/// — cannot even be named from the web, let alone adopted.
+fn valid_acp_id(id: &str) -> bool {
+    id.len() == 18 && id.starts_with("wa") && id.as_bytes()[2..].iter().all(u8::is_ascii_hexdigit)
+}
+
+/// `GET /v1/acp/agents` — what a web client may start: the published agents
+/// (ids and display names only — the command lines they stand for stay on
+/// this host), and, for the token principal, the agent accounts a start may
+/// run as (ids and a human label only — never the identity itself: emails and
+/// org ids have no business in a browser that only needs to pick one).
+fn acp_agents_list(stream: &mut TcpStream, ctx: &Ctx, who: &Principal) {
+    if ctx.acp().is_none() {
+        return respond_json(stream, 403, "{\"error\":\"agents are off on the desktop\"}");
+    }
+    let agents: Vec<serde_json::Value> = crate::acp_agents::read_acp_agents(&ctx.env)
+        .iter()
+        .map(|a| serde_json::json!({ "id": a.id, "name": a.name }))
+        .collect();
+    let mut payload = serde_json::json!({ "agents": agents });
+    if matches!(who, Principal::Token) {
+        let mut accounts = serde_json::Map::new();
+        for kind in [crate::agent_accounts::AgentKind::Claude, crate::agent_accounts::AgentKind::Codex] {
+            let list: Vec<serde_json::Value> = crate::agent_accounts::list(ctx.env.data_dir(), kind)
+                .iter()
+                .map(|a| {
+                    let label = a
+                        .identity
+                        .org_name
+                        .clone()
+                        .or_else(|| a.identity.plan.clone())
+                        .unwrap_or_else(|| "account".to_string());
+                    serde_json::json!({ "id": a.id, "label": label })
+                })
+                .collect();
+            let key = serde_json::to_value(kind).ok().and_then(|v| v.as_str().map(str::to_string));
+            if let Some(key) = key {
+                accounts.insert(key, serde_json::Value::Array(list));
+            }
+        }
+        payload["accounts"] = serde_json::Value::Object(accounts);
+    }
+    respond_json(stream, 200, &payload.to_string());
+}
+
+/// `POST /v1/acp {agent, account?}` — start a fresh child of the published
+/// agent for this principal. The response carries the minted child id; the
+/// client follows its lines over the mux (`{"kind":"acp"}`) — safely AFTER
+/// this returns, because the host buffers every line until the attach.
+fn acp_start(stream: &mut TcpStream, req: &Request, ctx: &Ctx, who: &Principal) {
+    let Some(acp) = ctx.acp() else {
+        return respond_json(stream, 403, "{\"error\":\"agents are off on the desktop\"}");
+    };
+    #[derive(serde::Deserialize)]
+    struct AccountBody {
+        kind: String,
+        id: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct Body {
+        agent: String,
+        #[serde(default)]
+        account: Option<AccountBody>,
+    }
+    let Ok(body) = serde_json::from_slice::<Body>(&req.body) else {
+        return respond_json(stream, 400, "{\"error\":\"bad body\"}");
+    };
+    // Running as a configured agent account spends that account: the token is
+    // the desktop's owner and may; a named web account is a guest and may not.
+    if body.account.is_some() && !matches!(who, Principal::Token) {
+        return respond_json(stream, 403, "{\"error\":\"only the desktop owner may name an account\"}");
+    }
+    let Some(agent) = crate::acp_agents::read_acp_agents(&ctx.env).into_iter().find(|a| a.id == body.agent) else {
+        return respond_json(stream, 404, "{\"error\":\"no such agent\"}");
+    };
+    let actor = actor_of(who);
+    let id = format!("wa{}", random_hex(8));
+    {
+        // Reserve under the lock, so two racing starts both see the cap. Dead
+        // children drop off here rather than counting against it forever.
+        let mut owned = ctx.shared.remote_acp.lock().unwrap();
+        owned.retain(|cid, _| acp.running(cid));
+        if owned.values().filter(|r| r.actor == actor).count() >= REMOTE_ACP_LIMIT {
+            return respond_json(stream, 409, &err_json("too many running agents; stop one first"));
+        }
+        owned.insert(
+            id.clone(),
+            RemoteAgent {
+                actor,
+                agent: agent.id.clone(),
+                pending_permissions: HashSet::new(),
+            },
+        );
+    }
+    match acp.start(&id, &agent.command, &agent.args, body.account.map(|a| (a.kind, a.id))) {
+        Ok(()) => respond_json(stream, 200, &serde_json::json!({ "id": id }).to_string()),
+        Err(e) => {
+            ctx.shared.remote_acp.lock().unwrap().remove(&id);
+            respond_json(stream, 400, &err_json(&e));
+        }
+    }
+}
+
+/// `/v1/acp/:id/...` — one child's send and stop. Only the principal that
+/// started a child may reach it (one JSON-RPC driver), and an unknown id and
+/// someone else's answer alike, so ids are not probeable.
+fn acp_route(stream: &mut TcpStream, req: &Request, ctx: &Ctx, id: &str, rest: &[&str], who: &Principal) {
+    let Some(acp) = ctx.acp() else {
+        return respond_json(stream, 403, "{\"error\":\"agents are off on the desktop\"}");
+    };
+    if !valid_acp_id(id) {
+        return respond_json(stream, 400, "{\"error\":\"bad agent id\"}");
+    }
+    let ours = ctx.shared.remote_acp.lock().unwrap().get(id).is_some_and(|r| r.actor == actor_of(who));
+    if !ours {
+        return respond_json(stream, 404, "{\"error\":\"no such agent\"}");
+    }
+    match (req.method.as_str(), rest) {
+        ("POST", ["send"]) => {
+            let Some(line) = json_str_field(&req.body, "line") else {
+                return respond_json(stream, 400, "{\"error\":\"bad body\"}");
+            };
+            // One framed message per call: an embedded newline would smuggle a
+            // second, unaudited message past every check below.
+            if line.contains('\n') || line.contains('\r') {
+                return respond_json(stream, 400, &err_json("one message per send"));
+            }
+            if let Err(e) = acp_send_checks(ctx, &line) {
+                return respond_json(stream, 400, &err_json(&e));
+            }
+            match acp.send(id, &line) {
+                Ok(()) => respond_json(stream, 200, "{\"ok\":true}"),
+                Err(e) => respond_json(stream, 400, &err_json(&e)),
+            }
+        }
+        ("DELETE", []) => {
+            ctx.shared.remote_acp.lock().unwrap().remove(id);
+            match acp.stop(id) {
+                Ok(()) => respond_json(stream, 200, "{\"ok\":true}"),
+                Err(e) => respond_json(stream, 400, &err_json(&e)),
+            }
+        }
+        _ => respond_json(stream, 404, "{\"error\":\"not found\"}"),
+    }
+}
+
+/// The one thing the relay inspects in a client's message: a session opened by
+/// a web client must sit inside the workspace, the same rule every other
+/// caller-supplied directory in this file follows. Everything else is passed
+/// through untouched — the wire format belongs to the SDK — and an unparseable
+/// line is the peer's problem, not ours to reject.
+fn acp_send_checks(ctx: &Ctx, line: &str) -> Result<(), String> {
+    let Ok(msg) = serde_json::from_str::<serde_json::Value>(line) else {
+        return Ok(());
+    };
+    let method = msg["method"].as_str().unwrap_or_default();
+    if method == "session/new" || method == "session/load" {
+        let Some(cwd) = msg["params"]["cwd"].as_str().filter(|c| !c.is_empty()) else {
+            return Err("the session names no folder".into());
+        };
+        session_dir(ctx, cwd).map(|_| ()).map_err(|e| e)?;
+    }
+    Ok(())
+}
+
+/// Record a child's own `session/request_permission` request ids as its lines
+/// stream out, so the send route can recognize — and audit — the reply that
+/// approves or denies an action (see `audit_record`).
+fn note_permission_request(ctx: &Ctx, child: &str, line: &str) {
+    let Ok(msg) = serde_json::from_str::<serde_json::Value>(line) else {
+        return;
+    };
+    if msg["method"].as_str() != Some("session/request_permission") {
+        return;
+    }
+    let Some(id) = rpc_id_key(&msg["id"]) else {
+        return;
+    };
+    if let Some(agent) = ctx.shared.remote_acp.lock().unwrap().get_mut(child) {
+        // Bounded: an agent with hundreds unanswered is stuck, not busy.
+        if agent.pending_permissions.len() < 256 {
+            agent.pending_permissions.insert(id);
+        }
+    }
+}
+
+/// A JSON-RPC id as a map key. Numbers and strings only — the protocol allows
+/// nothing else, and two spellings of one number must collide.
+fn rpc_id_key(id: &serde_json::Value) -> Option<String> {
+    match id {
+        serde_json::Value::Number(n) => Some(format!("n{n}")),
+        serde_json::Value::String(s) => Some(format!("s{s}")),
+        _ => None,
+    }
+}
+
 /// A file pasted into a web terminal. The browser holds the bytes and the shell
 /// runs here, so the file is saved on this host and its path is what gets typed,
 /// as the desktop pastes a copied file's path. Each paste gets its own folder in
@@ -2441,6 +2837,9 @@ fn events(stream: &mut TcpStream, ctx: &Ctx) {
 struct Mux {
     tx: Sender<String>,
     subs: HashMap<String, Arc<AtomicBool>>,
+    /// The principal that opened it. Only that principal may change what flows
+    /// down it: the id is unguessable, but it travels in URLs and is no secret.
+    owner: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -2470,6 +2869,9 @@ enum MuxWhat {
         #[serde(default)]
         viewer: Option<Viewer>,
     },
+    /// An ACP agent child's stdio lines. Start it with `POST /v1/acp` first;
+    /// the host buffers lines from the start, so following after is race-free.
+    Acp { id: String },
 }
 
 /// One frame: `{"k": key, <field>: value}`. Fields: `open` (it is flowing),
@@ -2491,10 +2893,14 @@ fn valid_mux_key(key: &str) -> bool {
 /// `GET /v1/mux`: the first frame names the stream (`{"mux": id}`), then every
 /// subscription's frames follow. Holds this connection until the tab goes;
 /// then every subscription stops with it.
-fn mux_open(stream: &mut TcpStream, ctx: &Ctx) {
+fn mux_open(stream: &mut TcpStream, ctx: &Ctx, who: &Principal) {
     let id = random_hex(16);
     let (tx, rx) = std::sync::mpsc::channel::<String>();
-    ctx.shared.muxes.lock().unwrap().insert(id.clone(), Mux { tx, subs: HashMap::new() });
+    ctx.shared
+        .muxes
+        .lock()
+        .unwrap()
+        .insert(id.clone(), Mux { tx, subs: HashMap::new(), owner: actor_of(who) });
     let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
     let hello = format!("data: {}\n\n", serde_json::json!({ "mux": id }));
     if stream.write_all(head.as_bytes()).is_ok() && stream.write_all(hello.as_bytes()).is_ok() {
@@ -2561,6 +2967,9 @@ fn mux_change(stream: &mut TcpStream, req: &Request, ctx: &Ctx, id: &str, who: &
     let Some(mux) = muxes.get_mut(id) else {
         return respond_json(stream, 404, "{\"error\":\"no such stream\"}");
     };
+    if mux.owner != actor_of(who) {
+        return respond_json(stream, 403, "{\"error\":\"not your stream\"}");
+    }
     for key in &change.remove {
         if let Some(stop) = mux.subs.remove(key) {
             stop.store(true, Ordering::Relaxed);
@@ -2599,6 +3008,21 @@ fn mux_change(stream: &mut TcpStream, req: &Request, ctx: &Ctx, id: &str, who: &
                                 t.release(&tid, &v.id);
                             }
                         });
+                    }
+                    None => {
+                        let _ = tx.send(mux_frame(&sub.key, "gone", serde_json::Value::Bool(true)));
+                    }
+                }
+            }
+            MuxWhat::Acp { id: aid } => {
+                // One driver: only the principal that started a child follows
+                // it, and only once — `attach` refuses a second reader.
+                let ours = valid_acp_id(&aid)
+                    && ctx.shared.remote_acp.lock().unwrap().get(&aid).is_some_and(|r| r.actor == actor_of(who));
+                let rx = ctx.acp().filter(|_| ours).and_then(|a| a.attach(&aid));
+                match rx {
+                    Some(rx) => {
+                        std::thread::spawn(move || mux_acp(&ctx, &sub.key, &aid, rx, &tx, &stop));
                     }
                     None => {
                         let _ = tx.send(mux_frame(&sub.key, "gone", serde_json::Value::Bool(true)));
@@ -2706,6 +3130,52 @@ fn mux_terminal(
         }
         // Access withdrawn (switch off, read-only, gateway stopped).
         if ctx.terminals().is_none() {
+            send("gone", serde_json::Value::Bool(true));
+            return;
+        }
+    }
+}
+
+/// Forward an ACP agent child's lines into a tab's stream: the buffered
+/// handshake first (sent by `attach` itself), then live. On the way through it
+/// records the child's own permission requests, so the send route can audit
+/// the reply that answers them. The `exit` frame carries the child's exit
+/// status as its value — the one line of diagnosis a remote client gets.
+fn mux_acp(ctx: &Ctx, key: &str, child: &str, rx: Receiver<AcpFeed>, tx: &Sender<String>, stop: &AtomicBool) {
+    let send = |field: &str, v: serde_json::Value| tx.send(mux_frame(key, field, v)).is_ok();
+    if !send("open", serde_json::Value::Bool(true)) {
+        return;
+    }
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(AcpFeed::Line(line)) => {
+                // Cheap pre-filter: full parsing is for the lines that matter.
+                if line.contains("session/request_permission") {
+                    note_permission_request(ctx, child, &line);
+                }
+                if !send("d", serde_json::Value::String(line)) {
+                    return;
+                }
+            }
+            Ok(AcpFeed::Exit(reason)) => {
+                // The child is gone; drop its record so it stops counting
+                // against the cap of a client that never says DELETE.
+                ctx.shared.remote_acp.lock().unwrap().remove(child);
+                send("exit", serde_json::Value::String(reason));
+                return;
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => {
+                // Stopped on purpose (DELETE, revocation): nothing to come back to.
+                send("gone", serde_json::Value::Bool(true));
+                return;
+            }
+        }
+        // Access withdrawn (switch off, read-only, gateway stopped).
+        if ctx.acp().is_none() {
             send("gone", serde_json::Value::Bool(true));
             return;
         }
@@ -3143,6 +3613,20 @@ pub struct GatewayStatus {
     pub lan_url: Option<String>,
     pub token: String,
     pub terminal: bool,
+    pub acp: bool,
+    /// Web-started ACP agent children running right now, so the desktop can
+    /// show them (Settings › Remote access) and stop one: a child whose
+    /// browser vanished keeps running to finish its turn, and a process
+    /// holding model access must never be invisible to the machine's owner.
+    pub remote_agents: Vec<RemoteAgentInfo>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteAgentInfo {
+    pub id: String,
+    pub agent: String,
+    pub actor: String,
 }
 
 /// The LAN IP the machine would use to reach the internet — found without
@@ -3155,9 +3639,19 @@ fn local_ip() -> Option<String> {
 
 pub fn status_of(env: &Env, state: &GatewayState) -> GatewayStatus {
     let p = read_persisted(env);
-    let (running, port) = match state.running.lock().unwrap().as_ref() {
-        Some(r) => (true, Some(r.port)),
-        None => (false, None),
+    let (running, port, remote_agents) = match state.running.lock().unwrap().as_ref() {
+        Some(r) => {
+            let mut owned = r.shared.remote_acp.lock().unwrap();
+            if let Some(acp) = state.acp.as_ref() {
+                owned.retain(|id, _| acp.running(id));
+            }
+            let agents = owned
+                .iter()
+                .map(|(id, a)| RemoteAgentInfo { id: id.clone(), agent: a.agent.clone(), actor: a.actor.clone() })
+                .collect();
+            (true, Some(r.port), agents)
+        }
+        None => (false, None, Vec::new()),
     };
     let loopback_url = port.map(|pt| format!("http://127.0.0.1:{pt}"));
     let lan_url = if p.lan {
@@ -3176,6 +3670,20 @@ pub fn status_of(env: &Env, state: &GatewayState) -> GatewayStatus {
         lan_url,
         token: p.token,
         terminal: p.terminal,
+        acp: p.acp,
+        remote_agents,
+    }
+}
+
+/// Stop one web-started agent from the desktop (Settings › Remote access): the
+/// owner's answer to a child whose browser is gone.
+pub fn stop_remote_agent(state: &GatewayState, id: &str) -> Result<(), String> {
+    if let Some(r) = state.running.lock().unwrap().as_ref() {
+        r.shared.remote_acp.lock().unwrap().remove(id);
+    }
+    match state.acp.as_ref() {
+        Some(a) => a.stop(id),
+        None => Ok(()),
     }
 }
 
@@ -3196,6 +3704,7 @@ pub fn acp_server_script(env: &Env) -> Option<String> {
 /// it lands" — every caller passes the current value, so an ordinary mode or
 /// LAN toggle carries the pin through rather than clearing it. Port 0 is not a
 /// pin (it means "any" to the OS) and is stored as None.
+#[allow(clippy::too_many_arguments)]
 pub fn set_gateway_config(
     env: &Env,
     state: &GatewayState,
@@ -3204,6 +3713,7 @@ pub fn set_gateway_config(
     mode: String,
     port: Option<u16>,
     terminal: bool,
+    acp: bool,
 ) -> Result<GatewayStatus, String> {
     let mut p = read_persisted(env);
     p.enabled = enabled;
@@ -3211,6 +3721,7 @@ pub fn set_gateway_config(
     p.mode = normalize_mode(&mode);
     p.preferred_port = port.filter(|&n| n > 0);
     p.terminal = terminal;
+    p.acp = acp;
     if p.token.is_empty() {
         p.token = random_hex(24);
     }
@@ -3229,8 +3740,12 @@ pub fn set_gateway_config(
                 *r.shared.token.lock().unwrap() = run.token.clone();
                 r.shared.read_only.store(run.mode == "read-only", Ordering::Relaxed);
                 r.shared.terminal.store(run.terminal, Ordering::Relaxed);
+                r.shared.acp.store(run.acp, Ordering::Relaxed);
                 if !p.enabled || !run.terminal || run.mode == "read-only" {
                     close_remote_terminals(&r.shared, state.terminals.as_ref());
+                }
+                if !p.enabled || !run.acp || run.mode == "read-only" {
+                    close_remote_acp(&r.shared, state.acp.as_ref());
                 }
                 true
             }
@@ -3255,9 +3770,10 @@ pub fn regenerate_gateway_token(env: &Env, state: &GatewayState) -> Result<Gatew
     // port (no rebind), so the URL a client bookmarked stays valid.
     if let Some(r) = state.running.lock().unwrap().as_ref() {
         *r.shared.token.lock().unwrap() = p.token.clone();
-        // A new token is how a leaked one is revoked; the shells opened with
-        // the old one go with it.
+        // A new token is how a leaked one is revoked; the shells and agents
+        // opened with the old one go with it.
         close_remote_terminals(&r.shared, state.terminals.as_ref());
+        close_remote_acp(&r.shared, state.acp.as_ref());
     }
     Ok(status_of(env, state))
 }
@@ -3704,9 +4220,9 @@ mod tests {
         assert!(s.running && !s.enabled && !s.token.is_empty(), "started, with a token minted");
         assert!(!state.running.lock().unwrap().as_ref().unwrap().lan, "loopback only although LAN is on record");
         assert!(!state.running.lock().unwrap().as_ref().unwrap().shared.read_only.load(Ordering::Relaxed));
-        set_gateway_config(&env, &state, true, true, "full".into(), None, false).unwrap();
+        set_gateway_config(&env, &state, true, true, "full".into(), None, false, false).unwrap();
         assert!(state.running.lock().unwrap().as_ref().unwrap().lan);
-        set_gateway_config(&env, &state, false, true, "full".into(), None, false).unwrap();
+        set_gateway_config(&env, &state, false, true, "full".into(), None, false, false).unwrap();
         let r = state.running.lock().unwrap();
         assert!(r.as_ref().is_some_and(|r| !r.lan), "off: back to loopback, still up");
         drop(r);
@@ -3727,7 +4243,7 @@ mod tests {
         p.enabled = true;
         write_persisted(&env, &p).unwrap();
         let port = start_at(&env, &state, &p, None).unwrap();
-        set_gateway_config(&env, &state, true, false, "full".into(), None, true).unwrap();
+        set_gateway_config(&env, &state, true, false, "full".into(), None, true, false).unwrap();
         assert_eq!(call(port, "POST", "/v1/terminals/t1", r#"{"cwd":null,"cols":80,"rows":24}"#).0, 200);
         let from = |origin: &str| format!("Bearer t\r\nX-OSD-Origin-Session: {origin}");
         let a = from("ses_a");
@@ -3760,7 +4276,7 @@ mod tests {
         p.enabled = true;
         write_persisted(&env, &p).unwrap();
         let port = start_at(&env, &state, &p, None).unwrap();
-        set_gateway_config(&env, &state, true, false, "full".into(), None, true).unwrap();
+        set_gateway_config(&env, &state, true, false, "full".into(), None, true, false).unwrap();
 
         assert_eq!(call_as(port, "POST", "/v1/login", None, r#"{"name":"hana","password":"wrong one here"}"#).0, 401);
         let (_, login) = call_as(port, "POST", "/v1/login", None, r#"{"name":"hana","password":"a long password"}"#);
@@ -4003,7 +4519,7 @@ mod tests {
         assert_eq!(call_as(port, "POST", "/v1/terminals/web1", Some(&account), open).0, 403);
         assert!(call(port, "GET", "/v1/whoami", "").1.contains("\"terminal\":false"));
 
-        set_gateway_config(&env, &state, true, false, "full".into(), None, true).unwrap();
+        set_gateway_config(&env, &state, true, false, "full".into(), None, true, false).unwrap();
         assert!(call(port, "GET", "/v1/whoami", "").1.contains("\"terminal\":true"));
         assert_eq!(call(port, "POST", "/v1/terminals/bad$id", open).0, 400);
 
@@ -4050,7 +4566,7 @@ mod tests {
 
         // Read-only: no more shells; the account's are killed, the desktop's
         // (including the one the token opened) are not.
-        set_gateway_config(&env, &state, true, false, "read-only".into(), None, true).unwrap();
+        set_gateway_config(&env, &state, true, false, "read-only".into(), None, true, false).unwrap();
         let mut out = String::new();
         stream.read_to_string(&mut out).unwrap();
         assert!(out.contains("text/event-stream"), "{out}");
@@ -4061,6 +4577,338 @@ mod tests {
         let live = fake.live.lock().unwrap();
         assert!(live.contains_key("desktop-pane") && live.contains_key("tok1"));
         drop(live);
+        stop(&env, &state);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// ACP children as the gateway sees them: started, fed lines by the test,
+    /// attached once. The feed semantics mirror the desktop's relay
+    /// (`apps/desktop/src-tauri/src/acp.rs`): buffer until attach, exit kept.
+    #[derive(Default)]
+    struct FakeAcp {
+        started: Mutex<HashMap<String, (String, Vec<String>, Option<(String, String)>)>>,
+        sent: Mutex<HashMap<String, Vec<String>>>,
+        feeds: Mutex<HashMap<String, FakeFeed>>,
+        stopped: Mutex<Vec<String>>,
+    }
+
+    enum FakeFeed {
+        Buffering(Vec<AcpFeed>),
+        Attached(Sender<AcpFeed>),
+    }
+
+    impl FakeAcp {
+        /// The child says something (a test stands in for its stdout).
+        fn emit(&self, id: &str, feed: AcpFeed) {
+            let mut feeds = self.feeds.lock().unwrap();
+            match feeds.get_mut(id) {
+                None => {}
+                Some(FakeFeed::Buffering(held)) => held.push(feed),
+                Some(FakeFeed::Attached(tx)) => {
+                    let _ = tx.send(feed);
+                }
+            }
+        }
+    }
+
+    impl Acp for FakeAcp {
+        fn start(&self, id: &str, command: &str, args: &[String], account: Option<(String, String)>) -> Result<(), String> {
+            let mut started = self.started.lock().unwrap();
+            if started.contains_key(id) {
+                return Err("that agent id is already in use".into());
+            }
+            started.insert(id.to_string(), (command.to_string(), args.to_vec(), account));
+            self.feeds.lock().unwrap().insert(id.to_string(), FakeFeed::Buffering(Vec::new()));
+            Ok(())
+        }
+        fn attach(&self, id: &str) -> Option<Receiver<AcpFeed>> {
+            let mut feeds = self.feeds.lock().unwrap();
+            let FakeFeed::Buffering(held) = feeds.get_mut(id)? else {
+                return None;
+            };
+            let (tx, rx) = std::sync::mpsc::channel();
+            for feed in held.drain(..) {
+                let _ = tx.send(feed);
+            }
+            feeds.insert(id.to_string(), FakeFeed::Attached(tx));
+            Some(rx)
+        }
+        fn send(&self, id: &str, line: &str) -> Result<(), String> {
+            let mut sent = self.sent.lock().unwrap();
+            if !self.started.lock().unwrap().contains_key(id) {
+                return Err("that agent is not running".into());
+            }
+            sent.entry(id.to_string()).or_default().push(line.to_string());
+            Ok(())
+        }
+        fn stop(&self, id: &str) -> Result<(), String> {
+            self.started.lock().unwrap().remove(id);
+            self.feeds.lock().unwrap().remove(id); // drops the sender: the stream ends
+            self.stopped.lock().unwrap().push(id.to_string());
+            Ok(())
+        }
+        fn running(&self, id: &str) -> bool {
+            self.started.lock().unwrap().contains_key(id)
+        }
+    }
+
+    /// A gateway with ACP on, a published agent, a signed-in account and a
+    /// workspace base, ready for the ACP tests.
+    fn acp_gateway(name: &str) -> (Env, PathBuf, Arc<FakeAcp>, GatewayState, u16, String) {
+        let (env, dir) = env_with_recorded_port(name, None);
+        std::fs::create_dir_all(dir.join("base")).unwrap();
+        crate::runtime::set_workspace_base(&env, dir.join("base").to_string_lossy().to_string()).unwrap();
+        crate::web_accounts::set_password(&env, "erin", "a long password").unwrap();
+        crate::acp_agents::write_acp_agents(
+            &env,
+            r#"[{"id":"cli-claude-code","name":"Claude Code","command":"claude-acp","args":["--stdio"]}]"#,
+        )
+        .unwrap();
+        let fake = Arc::new(FakeAcp::default());
+        let state = GatewayState::default().with_acp(fake.clone());
+        let mut p = read_persisted(&env);
+        p.enabled = true;
+        write_persisted(&env, &p).unwrap();
+        let port = start_at(&env, &state, &p, None).unwrap();
+        let (_, login) = call_as(port, "POST", "/v1/login", None, r#"{"name":"erin","password":"a long password"}"#);
+        let session = serde_json::from_str::<serde_json::Value>(&login).unwrap()["token"].as_str().unwrap().to_string();
+        (env, dir, fake, state, port, format!("Bearer {session}"))
+    }
+
+    #[test]
+    fn web_acp_needs_the_switch_and_runs_only_published_commands() {
+        let (env, dir, fake, state, port, account) = acp_gateway("acp");
+        let token = Some("Bearer t");
+        let start_claude = r#"{"agent":"cli-claude-code"}"#;
+
+        // Off by default: nobody starts an agent, and whoami says so.
+        assert_eq!(call(port, "POST", "/v1/acp", start_claude).0, 403);
+        assert_eq!(call_as(port, "POST", "/v1/acp", Some(&account), start_claude).0, 403);
+        assert_eq!(call(port, "GET", "/v1/acp/agents", "").0, 403);
+        assert!(call(port, "GET", "/v1/whoami", "").1.contains("\"acp\":false"));
+
+        set_gateway_config(&env, &state, true, false, "full".into(), None, false, true).unwrap();
+        assert!(call(port, "GET", "/v1/whoami", "").1.contains("\"acp\":true"));
+
+        // The list names agents; the commands they stand for stay on this host.
+        let (status, body) = call(port, "GET", "/v1/acp/agents", "");
+        assert_eq!(status, 200, "{body}");
+        assert!(body.contains("\"cli-claude-code\"") && body.contains("Claude Code"));
+        assert!(!body.contains("claude-acp") && !body.contains("--stdio"), "{body}");
+        assert!(body.contains("\"accounts\""));
+        // An account gets the agents but no account list.
+        let (_, for_account) = call_as(port, "GET", "/v1/acp/agents", Some(&account), "");
+        assert!(!for_account.contains("\"accounts\""), "{for_account}");
+
+        // Only published ids start, only the owner names an account, and the
+        // child runs the published command — never one the client sent.
+        assert_eq!(call(port, "POST", "/v1/acp", r#"{"agent":"rm -rf /"}"#).0, 404);
+        assert_eq!(
+            call_as(port, "POST", "/v1/acp", Some(&account), r#"{"agent":"cli-claude-code","account":{"kind":"claude","id":"a"}}"#).0,
+            403
+        );
+        let (status, body) = call(port, "POST", "/v1/acp", start_claude);
+        assert_eq!(status, 200, "{body}");
+        let id = serde_json::from_str::<serde_json::Value>(&body).unwrap()["id"].as_str().unwrap().to_string();
+        assert!(valid_acp_id(&id), "{id}");
+        let (command, args, run_as) = fake.started.lock().unwrap().get(&id).unwrap().clone();
+        assert_eq!((command.as_str(), args, run_as), ("claude-acp", vec!["--stdio".to_string()], None));
+
+        // One framed message per send; a session must sit inside the workspace.
+        assert_eq!(call(port, "POST", &format!("/v1/acp/{id}/send"), r#"{"line":"{\"method\":\"ping\"}"}"#).0, 200);
+        assert_eq!(call(port, "POST", &format!("/v1/acp/{id}/send"), "{\"line\":\"a\\nb\"}").0, 400);
+        let inside = dir.join("base").to_string_lossy().replace('\\', "\\\\");
+        let outside = std::env::temp_dir().to_string_lossy().replace('\\', "\\\\");
+        let new_session = |cwd: &str| format!(r#"{{"line":"{{\"method\":\"session/new\",\"params\":{{\"cwd\":\"{cwd}\"}}}}"}}"#);
+        assert_eq!(call(port, "POST", &format!("/v1/acp/{id}/send"), &new_session(&inside)).0, 200);
+        assert_eq!(call(port, "POST", &format!("/v1/acp/{id}/send"), &new_session(&outside)).0, 400);
+        assert_eq!(fake.sent.lock().unwrap().get(&id).unwrap().len(), 2);
+
+        // One driver: another principal's send, stop or follow answers as if
+        // the child did not exist.
+        assert_eq!(call_as(port, "POST", &format!("/v1/acp/{id}/send"), Some(&account), r#"{"line":"{}"}"#).0, 404);
+        assert_eq!(call_as(port, "DELETE", &format!("/v1/acp/{id}"), Some(&account), "").0, 404);
+
+        // The owner stops it; the record goes with it.
+        assert_eq!(call(port, "DELETE", &format!("/v1/acp/{id}"), "").0, 200);
+        assert_eq!(*fake.stopped.lock().unwrap(), vec![id.clone()]);
+        assert_eq!(call(port, "POST", &format!("/v1/acp/{id}/send"), r#"{"line":"{}"}"#).0, 404);
+
+        // A principal runs at most REMOTE_ACP_LIMIT children at once.
+        for _ in 0..REMOTE_ACP_LIMIT {
+            assert_eq!(call(port, "POST", "/v1/acp", start_claude).0, 200);
+        }
+        assert_eq!(call(port, "POST", "/v1/acp", start_claude).0, 409);
+        // Status shows them to the desktop, so the owner can stop strays.
+        let status = status_of(&env, &state);
+        assert_eq!(status.remote_agents.len(), REMOTE_ACP_LIMIT);
+        assert!(status.remote_agents.iter().all(|a| a.agent == "cli-claude-code" && a.actor == "admin"));
+
+        // Read-only kills every web child and closes the door.
+        set_gateway_config(&env, &state, true, false, "read-only".into(), None, false, true).unwrap();
+        assert_eq!(fake.stopped.lock().unwrap().len(), 1 + REMOTE_ACP_LIMIT);
+        assert_eq!(call(port, "POST", "/v1/acp", start_claude).0, 403);
+        assert!(call(port, "GET", "/v1/whoami", "").1.contains("\"acp\":false"));
+
+        stop(&env, &state);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_acp_child_streams_over_the_mux_to_its_starter_only() {
+        let (env, dir, fake, state, port, account) = acp_gateway("acpmux");
+        set_gateway_config(&env, &state, true, false, "full".into(), None, false, true).unwrap();
+
+        let (_, body) = call(port, "POST", "/v1/acp", r#"{"agent":"cli-claude-code"}"#);
+        let id = serde_json::from_str::<serde_json::Value>(&body).unwrap()["id"].as_str().unwrap().to_string();
+        // The child speaks BEFORE anyone follows: the host buffers it.
+        fake.emit(&id, AcpFeed::Line(r#"{"jsonrpc":"2.0","id":0,"result":{}}"#.into()));
+
+        // The token's tab follows over its one stream.
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.write_all(b"GET /v1/mux HTTP/1.1\r\nAuthorization: Bearer t\r\n\r\n").unwrap();
+        let frames = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+        {
+            let frames = frames.clone();
+            let reader = BufReader::new(s.try_clone().unwrap());
+            std::thread::spawn(move || {
+                for line in reader.lines().map_while(Result::ok) {
+                    if let Some(json) = line.strip_prefix("data: ") {
+                        frames.lock().unwrap().push(serde_json::from_str(json).unwrap());
+                    }
+                }
+            });
+        }
+        let wait_for = |pred: &dyn Fn(&serde_json::Value) -> bool| {
+            for _ in 0..100 {
+                if frames.lock().unwrap().iter().any(pred) {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            false
+        };
+        assert!(wait_for(&|f| f["mux"].is_string()));
+        let mux = frames.lock().unwrap()[0]["mux"].as_str().unwrap().to_string();
+        let follow = format!(r#"{{"add":[{{"key":"a1","kind":"acp","id":"{id}"}}]}}"#);
+        assert_eq!(call(port, "POST", &format!("/v1/mux/{mux}"), &follow).0, 200);
+        assert!(wait_for(&|f| f["k"] == "a1" && f["open"] == true));
+        // The buffered line arrives although it was written before the follow,
+        // then live lines, then the exit with its reason as the value.
+        assert!(wait_for(&|f| f["k"] == "a1" && f["d"].as_str().is_some_and(|d| d.contains("\"id\":0"))));
+        fake.emit(&id, AcpFeed::Line(r#"{"live":true}"#.into()));
+        assert!(wait_for(&|f| f["k"] == "a1" && f["d"].as_str().is_some_and(|d| d.contains("live"))));
+        // A second attach is refused: one JSON-RPC driver, ever.
+        let again = format!(r#"{{"add":[{{"key":"a2","kind":"acp","id":"{id}"}}]}}"#);
+        assert_eq!(call(port, "POST", &format!("/v1/mux/{mux}"), &again).0, 200);
+        assert!(wait_for(&|f| f["k"] == "a2" && f["gone"] == true));
+        fake.emit(&id, AcpFeed::Exit("claude-acp exited (code 0)".into()));
+        assert!(wait_for(&|f| f["k"] == "a1" && f["exit"].as_str() == Some("claude-acp exited (code 0)")));
+        // The exit freed the child's slot without a DELETE.
+        assert!(status_of(&env, &state).remote_agents.is_empty());
+
+        // Another principal's stream never carries this child: `gone`.
+        let mut s2 = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s2.write_all(format!("GET /v1/mux HTTP/1.1\r\nAuthorization: {account}\r\n\r\n").as_bytes()).unwrap();
+        let frames2 = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+        {
+            let frames2 = frames2.clone();
+            let reader = BufReader::new(s2.try_clone().unwrap());
+            std::thread::spawn(move || {
+                for line in reader.lines().map_while(Result::ok) {
+                    if let Some(json) = line.strip_prefix("data: ") {
+                        frames2.lock().unwrap().push(serde_json::from_str(json).unwrap());
+                    }
+                }
+            });
+        }
+        let wait_for2 = |pred: &dyn Fn(&serde_json::Value) -> bool| {
+            for _ in 0..100 {
+                if frames2.lock().unwrap().iter().any(pred) {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            false
+        };
+        assert!(wait_for2(&|f| f["mux"].is_string()));
+        let mux2 = frames2.lock().unwrap()[0]["mux"].as_str().unwrap().to_string();
+        let (_, body) = call(port, "POST", "/v1/acp", r#"{"agent":"cli-claude-code"}"#);
+        let id2 = serde_json::from_str::<serde_json::Value>(&body).unwrap()["id"].as_str().unwrap().to_string();
+        let steal = format!(r#"{{"add":[{{"key":"x1","kind":"acp","id":"{id2}"}}]}}"#);
+        assert_eq!(call_as(port, "POST", &format!("/v1/mux/{mux2}"), Some(&account), &steal).0, 200);
+        assert!(wait_for2(&|f| f["k"] == "x1" && f["gone"] == true));
+
+        stop(&env, &state);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn acp_starts_prompts_and_permission_replies_are_audited() {
+        let (env, dir, fake, state, port, _account) = acp_gateway("acpaudit");
+        set_gateway_config(&env, &state, true, false, "full".into(), None, false, true).unwrap();
+
+        let (_, body) = call(port, "POST", "/v1/acp", r#"{"agent":"cli-claude-code"}"#);
+        let id = serde_json::from_str::<serde_json::Value>(&body).unwrap()["id"].as_str().unwrap().to_string();
+
+        // A prompt is audited with its words; other protocol lines are not.
+        let prompt = r#"{"line":"{\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"s\",\"prompt\":[{\"type\":\"text\",\"text\":\"fit the SAXS data\"}]}}"}"#;
+        assert_eq!(call(port, "POST", &format!("/v1/acp/{id}/send"), prompt).0, 200);
+        assert_eq!(call(port, "POST", &format!("/v1/acp/{id}/send"), r#"{"line":"{\"method\":\"session/cancel\"}"}"#).0, 200);
+
+        // The child asks permission; the mux relay notes the request id…
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.write_all(b"GET /v1/mux HTTP/1.1\r\nAuthorization: Bearer t\r\n\r\n").unwrap();
+        let frames = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+        {
+            let frames = frames.clone();
+            let reader = BufReader::new(s.try_clone().unwrap());
+            std::thread::spawn(move || {
+                for line in reader.lines().map_while(Result::ok) {
+                    if let Some(json) = line.strip_prefix("data: ") {
+                        frames.lock().unwrap().push(serde_json::from_str(json).unwrap());
+                    }
+                }
+            });
+        }
+        let wait_for = |pred: &dyn Fn(&serde_json::Value) -> bool| {
+            for _ in 0..100 {
+                if frames.lock().unwrap().iter().any(pred) {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            false
+        };
+        assert!(wait_for(&|f| f["mux"].is_string()));
+        let mux = frames.lock().unwrap()[0]["mux"].as_str().unwrap().to_string();
+        let follow = format!(r#"{{"add":[{{"key":"a1","kind":"acp","id":"{id}"}}]}}"#);
+        assert_eq!(call(port, "POST", &format!("/v1/mux/{mux}"), &follow).0, 200);
+        fake.emit(
+            &id,
+            AcpFeed::Line(r#"{"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{}}"#.into()),
+        );
+        assert!(wait_for(&|f| f["k"] == "a1" && f["d"].as_str().is_some_and(|d| d.contains("request_permission"))));
+
+        // …so the reply that grants it is recognized and audited.
+        let reply = r#"{"line":"{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"outcome\":{\"outcome\":\"selected\",\"optionId\":\"allow\"}}}"}"#;
+        assert_eq!(call(port, "POST", &format!("/v1/acp/{id}/send"), reply).0, 200);
+        // The same reply again answers nothing pending: delivered, not audited.
+        assert_eq!(call(port, "POST", &format!("/v1/acp/{id}/send"), reply).0, 200);
+
+        let entries = crate::audit::query(&env, &crate::audit::Filter::default()).unwrap();
+        let find = |action: &str| entries.iter().find(|e| e.action == action);
+        let started = find("acp.start").expect("start audited");
+        assert_eq!(started.target.as_deref(), Some("cli-claude-code"));
+        // The record carries what actually ran, not just the id it ran as.
+        assert!(started.detail.as_deref().unwrap_or_default().contains("claude-acp --stdio"));
+        let prompted = find("acp.prompt").expect("prompt audited");
+        assert_eq!(prompted.detail.as_deref(), Some("fit the SAXS data"));
+        let granted = find("acp.permission").expect("permission reply audited");
+        assert_eq!(granted.detail.as_deref(), Some("selected allow"));
+        assert_eq!(entries.iter().filter(|e| e.action == "acp.permission").count(), 1);
+        assert!(find("acp.reply").is_none(), "raw protocol replies are not recorded");
+
         stop(&env, &state);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -4146,7 +4994,7 @@ mod tests {
         let layout = r#"{"groups":[],"activeGroupId":""}"#;
         assert_eq!(call_as(port, "PUT", "/v1/me/layout", Some(&bearer), layout).0, 200);
         // Read-only stops workspace writes, not an account keeping its Screens.
-        set_gateway_config(&env, &state, true, false, "read-only".into(), None, false).unwrap();
+        set_gateway_config(&env, &state, true, false, "read-only".into(), None, false, false).unwrap();
         assert_eq!(call_as(port, "PUT", "/v1/me/layout", Some(&bearer), layout).0, 200);
         assert_eq!(call_as(port, "GET", "/v1/me/layout", Some(&bearer), "").1, layout);
         assert_eq!(call_as(port, "PUT", "/v1/me/layout", Some("Bearer t"), layout).0, 400, "the token has no layout");
@@ -4230,13 +5078,16 @@ mod tests {
                 token: Mutex::new("t".into()),
                 read_only: AtomicBool::new(false),
                 terminal: AtomicBool::new(false),
+                acp: AtomicBool::new(false),
                 remote_terminals: Mutex::new(HashSet::new()),
+                remote_acp: Mutex::new(HashMap::new()),
                 tickets: Mutex::new(HashMap::new()),
                 muxes: Mutex::new(HashMap::new()),
                 agent_sends: Mutex::new(HashMap::new()),
             }),
             assets: Arc::new(NoAssets),
             terminals: None,
+            acp: None,
             on_desktop_layout: None,
             on_show_screen: None,
             on_sessions_changed: None,
@@ -4392,7 +5243,7 @@ mod tests {
         assert_eq!(call(port, "GET", &format!("/v1/fs/locate?path=a.txt&dir={outside}"), "").0, 400);
 
         // A read-only token cannot write.
-        set_gateway_config(&env, &state, true, false, "read-only".into(), None, false).unwrap();
+        set_gateway_config(&env, &state, true, false, "read-only".into(), None, false, false).unwrap();
         assert_eq!(call(port, "POST", &up, "x").0, 403);
         assert_eq!(call(port, "POST", &format!("/v1/fs/discard?name=fig.png&dir={ses_q}"), "").0, 403);
         assert!(ses.join("fig.png").exists());
@@ -4414,7 +5265,7 @@ mod tests {
         p.enabled = true;
         write_persisted(&env, &p).unwrap();
         let port = start_at(&env, &state, &p, None).unwrap();
-        set_gateway_config(&env, &state, true, false, "full".into(), None, true).unwrap();
+        set_gateway_config(&env, &state, true, false, "full".into(), None, true, false).unwrap();
         crate::web_accounts::set_password(&env, "erin", "a long password").unwrap();
         let (_, login) = call_as(port, "POST", "/v1/login", None, r#"{"name":"erin","password":"a long password"}"#);
         let account = format!(
@@ -4456,12 +5307,45 @@ mod tests {
         fake.write("desktop-pane", "ls").unwrap();
         assert!(wait_for(&|f| f["k"] == "t1" && f["d"] == "echo:ls"));
 
-        // An account does not reach the window's shell: `gone`, nothing else.
+        // A stream belongs to the principal that opened it: the id travels in
+        // URLs, so knowing it must not let another principal change what flows.
         assert_eq!(
             call_as(port, "POST", &format!("/v1/mux/{id}"), Some(&account), r#"{"add":[{"key":"t2","kind":"terminal","id":"desktop-pane"}]}"#).0,
+            403
+        );
+
+        // On its OWN stream, an account still does not reach the window's
+        // shell: `gone`, nothing else.
+        let mut s2 = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s2.write_all(format!("GET /v1/mux HTTP/1.1\r\nAuthorization: {account}\r\n\r\n").as_bytes()).unwrap();
+        let frames2 = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+        {
+            let frames2 = frames2.clone();
+            let reader = BufReader::new(s2.try_clone().unwrap());
+            std::thread::spawn(move || {
+                for line in reader.lines().map_while(Result::ok) {
+                    if let Some(json) = line.strip_prefix("data: ") {
+                        frames2.lock().unwrap().push(serde_json::from_str(json).unwrap());
+                    }
+                }
+            });
+        }
+        let wait_for2 = |pred: &dyn Fn(&serde_json::Value) -> bool| {
+            for _ in 0..100 {
+                if frames2.lock().unwrap().iter().any(pred) {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            false
+        };
+        assert!(wait_for2(&|f| f["mux"].is_string()));
+        let id2 = frames2.lock().unwrap()[0]["mux"].as_str().unwrap().to_string();
+        assert_eq!(
+            call_as(port, "POST", &format!("/v1/mux/{id2}"), Some(&account), r#"{"add":[{"key":"t2","kind":"terminal","id":"desktop-pane"}]}"#).0,
             200
         );
-        assert!(wait_for(&|f| f["k"] == "t2" && f["gone"] == true));
+        assert!(wait_for2(&|f| f["k"] == "t2" && f["gone"] == true));
 
         // No runtime here, so a folder's events cannot be followed: `gone`.
         assert_eq!(change(r#"{"add":[{"key":"e1","kind":"events","directory":"/tmp"}]}"#), 200);
@@ -4479,7 +5363,7 @@ mod tests {
         assert_eq!(call(port, "POST", "/v1/mux/nope", r#"{"add":[]}"#).0, 404);
 
         // A read-only token can still change what it follows.
-        set_gateway_config(&env, &state, true, false, "read-only".into(), None, true).unwrap();
+        set_gateway_config(&env, &state, true, false, "read-only".into(), None, true, false).unwrap();
         assert_eq!(change(r#"{"remove":[]}"#), 200);
 
         // The tab goes (the reader holds a clone, so close it outright): its
