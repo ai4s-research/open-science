@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { Plus, RotateCw, UserRound } from "lucide-react";
 import { Section } from "./Section";
 import { SignIn } from "./AgentAccounts";
-import { loadAcpAgents } from "@/lib/acpAgents";
+import { loadAcpAgents, subscribeWebAcpAgents } from "@/lib/acpAgents";
 import { accountKindOf, accountLabel, useAccountsStore, type AccountKind } from "@/lib/agentAccounts";
 import { signedInAccount } from "@/lib/webMode";
 import { toast } from "@/lib/toast";
@@ -32,17 +32,21 @@ export function WebAgentAccounts() {
   const owner = !signedInAccount();
 
   // The kinds the desktop published an agent for, with the agent's name.
-  const kinds = loadAcpAgents().flatMap((a) => {
+  // Subscribed, not just read: the list arrives from the gateway AFTER this
+  // panel's first render, and a one-time read would leave it empty for good.
+  const published = useSyncExternalStore(subscribeWebAcpAgents, loadAcpAgents);
+  const kinds = published.flatMap((a) => {
     const kind = accountKindOf(a.id);
     return kind ? [{ kind, agentName: a.name }] : [];
   });
 
   useEffect(() => {
     if (!owner) return;
-    for (const { kind } of kinds) void load(kind).catch(() => {});
-    // The published list is read once per render pass; its kinds are stable.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [load, owner]);
+    for (const a of published) {
+      const kind = accountKindOf(a.id);
+      if (kind) void load(kind).catch(() => {});
+    }
+  }, [load, owner, published]);
 
   if (!owner || kinds.length === 0) return null;
 

@@ -74,11 +74,23 @@ function sanitize(raw: unknown): AcpAgentConfig[] {
  *  transport sends the gateway an id, never a command. In memory on purpose:
  *  a cached copy would keep offering agents the desktop no longer has. */
 let webAgents: AcpAgentConfig[] = [];
+/** Who re-reads when the list lands: it arrives from `/v1/acp/agents` AFTER
+ *  the first render of whatever is open, so a view of it must subscribe
+ *  (`useSyncExternalStore`) or it shows the empty before forever. */
+const webAgentsListeners = new Set<() => void>();
 
 export function setWebAcpAgents(agents: Array<{ id?: unknown; name?: unknown }>): void {
   webAgents = agents
     .filter((a): a is { id: string; name?: unknown } => typeof a.id === "string" && !!a.id)
     .map((a) => ({ id: a.id, name: typeof a.name === "string" && a.name ? a.name : a.id, command: "", args: [] }));
+  webAgentsListeners.forEach((l) => l());
+}
+
+export function subscribeWebAcpAgents(listener: () => void): () => void {
+  webAgentsListeners.add(listener);
+  return () => {
+    webAgentsListeners.delete(listener);
+  };
 }
 
 export function loadAcpAgents(): AcpAgentConfig[] {
