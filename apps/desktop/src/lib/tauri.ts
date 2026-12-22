@@ -511,6 +511,27 @@ export async function listWebAccounts(): Promise<string[]> {
   return await invoke<string[]>("web_accounts_list");
 }
 
+/** The owner passphrase: typed in a browser, it elevates the token so settings
+ *  changes apply without this window's dialog. Setting or clearing it revokes
+ *  every live elevation. */
+export async function setOwnerPass(passphrase: string): Promise<void> {
+  if (!isTauri) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("owner_pass_set", { passphrase });
+}
+
+export async function clearOwnerPass(): Promise<void> {
+  if (!isTauri) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("owner_pass_clear");
+}
+
+export async function ownerPassIsSet(): Promise<boolean> {
+  if (!isTauri) return false;
+  const { invoke } = await import("@tauri-apps/api/core");
+  return await invoke<boolean>("owner_pass_is_set");
+}
+
 /** Create an account, or give it a new password — which signs it out everywhere. */
 export async function setWebAccount(name: string, password: string): Promise<void> {
   if (!isTauri) return;

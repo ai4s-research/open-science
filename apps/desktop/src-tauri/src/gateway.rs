@@ -128,6 +128,24 @@ pub fn web_account_delete(app: AppHandle, name: String) -> Result<(), String> {
     osd_core::web_accounts::delete(&env_of(&app), &name)
 }
 
+/// The owner passphrase (Settings › Remote access): typed in a browser, it
+/// elevates the token so settings changes apply without the window's dialog.
+/// Setting or clearing it revokes every live elevation.
+#[tauri::command(async)]
+pub fn owner_pass_set(app: AppHandle, passphrase: String) -> Result<(), String> {
+    osd_core::web_accounts::owner_set(&env_of(&app), &passphrase)
+}
+
+#[tauri::command]
+pub fn owner_pass_clear(app: AppHandle) -> Result<(), String> {
+    osd_core::web_accounts::owner_clear(&env_of(&app))
+}
+
+#[tauri::command]
+pub fn owner_pass_is_set(app: AppHandle) -> bool {
+    osd_core::web_accounts::owner_is_set(&env_of(&app))
+}
+
 /// Who did what through the gateway (Settings › Remote access › Audit), newest first.
 #[tauri::command(async)]
 pub fn audit_query(app: AppHandle, filter: osd_core::audit::Filter) -> Result<Vec<osd_core::audit::Entry>, String> {

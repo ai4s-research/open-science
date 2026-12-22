@@ -1,10 +1,15 @@
 // The window's side of `osd settings`. The gateway hands it each request
 // (`gateway:settings`): a read is answered at once from the registry; a change
 // is checked, then waits in `useSettingsRequests` for the user to decide in
-// SettingsRequestDialog. Every answer goes back through `settings_answer`.
+// SettingsRequestDialog — unless the gateway marked it `owner` (the browser
+// typed the owner passphrase; the flag is computed host-side, never claimed),
+// in which case it is the owner deciding and is applied as an approved dialog
+// would be, with a toast in the window saying so. Every answer goes back
+// through `settings_answer`.
 import { create } from "zustand";
 import i18n from "@/i18n";
 import { isTauri } from "./tauri";
+import { toast } from "./toast";
 import { parseValue, settingDef, SETTINGS, type SettingDef, type SettingValue } from "./settingsRegistry";
 
 export interface SettingChange {
@@ -34,7 +39,14 @@ export const useSettingsRequests = create<RequestsState>((set) => ({
 }));
 
 export type Decision =
-  | { status: "approved"; applied: string[]; declined: string[]; failed: Record<string, string> }
+  | {
+      status: "approved";
+      applied: string[];
+      declined: string[];
+      failed: Record<string, string>;
+      /** The window applied it on the gateway's owner flag, without a dialog. */
+      owner_applied?: boolean;
+    }
   | { status: "denied" };
 
 export type Answer =
@@ -99,6 +111,9 @@ interface Incoming {
   reason?: string;
   from?: string | null;
   replaces?: string | null;
+  /** Computed by the gateway: the request carried a live owner elevation and
+   *  spoke for no conversation. Never taken from a client. */
+  owner?: boolean;
 }
 
 export async function handle(req: Incoming): Promise<void> {
@@ -107,6 +122,13 @@ export async function handle(req: Incoming): Promise<void> {
   if (typeof checked === "string") return answer(req.id, { status: "invalid", error: checked });
   const keys = Object.keys(req.changes ?? {});
   if (checked.length === 0) return answer(req.id, { status: "approved", applied: keys, declined: [], failed: {} });
+  if (req.owner === true) {
+    const r: SettingsRequest = { id: req.id, from: null, reason: req.reason ?? "", changes: checked };
+    const decision = await decide(r, new Set(checked.map((c) => c.def.key)));
+    if (decision.status !== "approved") return answer(req.id, decision);
+    toast.info(i18n.t("remote.ownerApplied", { ns: "settings", keys: decision.applied.join(", ") }));
+    return answer(req.id, { ...decision, owner_applied: true });
+  }
   if (req.replaces) useSettingsRequests.getState().drop(req.replaces);
   useSettingsRequests.getState().push(
     { id: req.id, from: req.from ?? null, reason: req.reason ?? "", changes: checked },

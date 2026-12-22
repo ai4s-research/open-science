@@ -86,6 +86,19 @@ describe("a change request", () => {
     });
   });
 
+  it("an owner-elevated one applies without queueing, and says so", async () => {
+    await handle({ id: "set_o", kind: "change", changes: { "remote.terminal": "on" }, reason: "r", owner: true });
+    expect(useSettingsRequests.getState().queue).toEqual([]);
+    expect(writes).toEqual(["remote.terminal"]);
+    expect(invoke).toHaveBeenCalledWith("settings_answer", {
+      id: "set_o",
+      answer: { status: "approved", applied: ["remote.terminal"], declined: [], failed: {}, owner_applied: true },
+    });
+    // The flag is the gateway's word, not the body's shape: anything else queues.
+    await handle({ id: "set_p", kind: "change", changes: { "remote.enabled": "on" }, reason: "r", owner: undefined });
+    expect(useSettingsRequests.getState().queue.map((q) => q.id)).toEqual(["set_p"]);
+  });
+
   it("a newer request from the same conversation replaces the one waiting", async () => {
     await handle({ id: "set_1", kind: "change", changes: { "remote.terminal": "on" }, reason: "r", from: "ses_a" });
     await handle({ id: "set_2", kind: "change", changes: { "remote.enabled": "on" }, reason: "r", from: "ses_a", replaces: "set_1" });

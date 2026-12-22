@@ -4,6 +4,7 @@ import { Copy, Eye, EyeOff, Globe, Laptop, Plug, RefreshCw, ShieldAlert } from "
 import { Row, Section, Switch } from "@/components/settings/Section";
 import { buttonCls, chipCls, inputCls } from "@/components/settings/inputCls";
 import { WebAccounts } from "@/components/settings/WebAccounts";
+import { OwnerPassphrase } from "@/components/settings/OwnerPassphrase";
 import { AuditLog } from "@/components/settings/AuditLog";
 import { toast } from "@/lib/toast";
 import { copyText } from "@/lib/clipboard";
@@ -281,6 +282,13 @@ export function RemoteAccessCard() {
             {/* Accounts first: the way a person signs in from a browser. */}
             <Row title={t("remote.accounts")} hint={t("remote.accountsHint")}>
               <WebAccounts />
+            </Row>
+
+            {/* The passphrase that lets the owner change settings FROM a
+                browser: a second secret, because every local process holds
+                the token. */}
+            <Row title={t("remote.ownerPass")} hint={t("remote.ownerPassHint")}>
+              <OwnerPassphrase />
             </Row>
 
             {/* Who did what, through any of the doors above. */}
