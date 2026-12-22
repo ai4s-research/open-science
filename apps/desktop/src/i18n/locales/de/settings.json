@@ -442,6 +442,7 @@
     "accountsHint": "Namen, mit denen sich ein Browser anmelden kann. Die Screens eines Kontos werden hier gespeichert und sind an jeder Adresse gleich. Gleiche Rechte wie das Token.",
     "ownerPass": "Inhaber-Passphrase",
     "ownerPassHint": "Erlaubt, Einstellungen aus einem Browser zu ändern: Der Browser fragt danach, und die Änderung gilt ohne den Dialog dieses Fensters. Agenten auf diesem Rechner haben das Zugriffstoken, aber nicht diese Passphrase — ohne sie bleiben Einstellungen nur hier änderbar.",
+    "ownerPassLanWarn": "Das Gateway ist im lokalen Netz und spricht unverschlüsseltes HTTP: diese Passphrase überquert es bei jedem Entsperren im Klartext. Besser Loopback mit einem SSH-Tunnel.",
     "ownerPassSet": "Eine Passphrase ist gesetzt.",
     "ownerPassNone": "Keine Passphrase gesetzt — Einstellungen sind nur in diesem Fenster änderbar.",
     "ownerPassSetAction": "Passphrase setzen",

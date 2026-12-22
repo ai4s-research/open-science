@@ -4903,6 +4903,15 @@ mod tests {
         assert!(!lines.contains("open sesame now") && !lines.contains("remember this") && !lines.contains(&lift), "{lines}");
         assert!(lines.contains("owner.elevate") && lines.contains("memory.write"), "{lines}");
 
+        // Changing the passphrase revokes live elevations — over HTTP too:
+        // whoever changes it means to cut off whoever held the old one.
+        crate::web_accounts::owner_set(&env, "a brand new phrase").unwrap();
+        let (status, body) = call_with(port, "GET", "/v1/memory?scope=global", &lifted, "");
+        assert_eq!(status, 200, "reads never needed the elevation: {body}");
+        let (status, body) = call_with(port, "PUT", "/v1/memory", &lifted, r#"{"scope":"global","text":"x"}"#);
+        assert_eq!(status, 403, "{body}");
+        assert!(body.contains("\"elevate\":true"), "{body}");
+
         stop(&env, &state);
         let _ = std::fs::remove_dir_all(dir);
     }

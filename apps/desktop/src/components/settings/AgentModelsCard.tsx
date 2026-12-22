@@ -9,7 +9,8 @@ import { Row, Section } from "./Section";
 import { chipCls } from "./inputCls";
 import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
-import { needsElevation } from "@/lib/webSettings";
+import { isGatewayWeb } from "@/lib/webMode";
+import { elevationLive, needsElevation, useElevationStore } from "@/lib/webSettings";
 
 /** Utility agents the runtime runs on its own behalf — titling a session,
  *  summarizing, compacting context. They do short mechanical work, so a fast
@@ -181,7 +182,12 @@ export function AgentModelsCard({ providers }: { providers: ProviderInfo[] }) {
     setBusyAgent(null);
   };
 
-  const anyBusy = busyAgent !== null;
+  // Over the gateway these rows write to the desktop, which takes the owner
+  // passphrase — locked like every other owner control on the page, instead
+  // of letting a pick fail only after it is made.
+  useElevationStore((s) => s.until);
+  const locked = isGatewayWeb && !elevationLive();
+  const anyBusy = busyAgent !== null || locked;
 
   /** One agent: what it is on the left, what it runs on the right. */
   const agentRow = (agent: { name: string; description: string }, utility: boolean) => {

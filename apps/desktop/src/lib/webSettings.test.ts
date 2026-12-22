@@ -13,6 +13,7 @@ import {
   needsElevation,
   putMemory,
   readSettings,
+  useElevationStore,
   writeSetting,
 } from "./webSettings";
 
@@ -95,6 +96,26 @@ describe("owner elevation in the web client", () => {
     // Dropped, so the unlock bar the error points at actually reappears.
     expect(elevationLive()).toBe(false);
     expect(sessionStorage.getItem("osd.owner.elevation")).toBeNull();
+  });
+
+  it("a lapsing elevation relocks the store on its own", async () => {
+    vi.useFakeTimers();
+    try {
+      reply("POST", "/v1/owner/elevate", {
+        status: 200,
+        body: { token: "lift2", expires: Date.now() / 1000 + 5 },
+      });
+      await elevate("open sesame now");
+      expect(elevationLive()).toBe(true);
+      expect(useElevationStore.getState().until).toBeGreaterThan(0);
+      // Past the expiry, the relock timer zeroes the store, so whatever is
+      // subscribed (the unlock bar, the rows) re-renders locked.
+      await vi.advanceTimersByTimeAsync(7000);
+      expect(elevationLive()).toBe(false);
+      expect(useElevationStore.getState().until).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a write the window failed carries the window's message", async () => {

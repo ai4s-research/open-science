@@ -5,7 +5,7 @@ import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
 import { useRuntimeStore } from "@/lib/runtime";
 import { isGatewayWeb } from "@/lib/webMode";
-import { needsElevation } from "@/lib/webSettings";
+import { elevationLive, needsElevation, useElevationStore } from "@/lib/webSettings";
 import { samePath } from "@/lib/workspacePath";
 import {
   getMemoryEnabled,
@@ -45,6 +45,10 @@ export function MemoryCard() {
   // and write (their own routes), but the switch would only ever fail.
   const relay = useRuntimeStore((s) => s.webSettingsRelay);
   const switchable = !isGatewayWeb || relay;
+  // Over the gateway the switch takes the owner passphrase — locked like
+  // every other owner control, not refused after the click.
+  useElevationStore((s) => s.until);
+  const locked = isGatewayWeb && !elevationLive();
 
   useEffect(() => {
     if (!switchable) return;
@@ -76,7 +80,7 @@ export function MemoryCard() {
           <input
             type="checkbox"
             checked={enabled ?? false}
-            disabled={enabled == null || busy}
+            disabled={enabled == null || busy || locked}
             onChange={() => void toggle()}
             className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--color-accent)]"
           />
@@ -139,6 +143,10 @@ function MemoryEditor({
   muted: boolean;
 }) {
   const { t } = useTranslation(["settings", "common"]);
+  // Writing takes the owner passphrase over the gateway; the text stays
+  // editable (it is local until saved), the save waits for the unlock.
+  useElevationStore((s) => s.until);
+  const locked = isGatewayWeb && !elevationLive();
   const [text, setText] = useState<string | null>(null);
   const [saved, setSaved] = useState("");
   const [state, setState] = useState<SaveState>("idle");
@@ -186,7 +194,7 @@ function MemoryEditor({
           )}
           <button
             onClick={() => void save()}
-            disabled={!dirty || state === "saving"}
+            disabled={!dirty || state === "saving" || locked}
             className="rounded-input bg-accent px-2.5 py-1 text-xs font-medium text-white disabled:opacity-40"
           >
             {t("common:actions.save")}

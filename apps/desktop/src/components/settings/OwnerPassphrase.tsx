@@ -9,7 +9,7 @@ const MIN_PASSPHRASE = 8;
 /** Settings › Remote access › Owner passphrase: typed in a browser, it lets
  *  the owner change settings from there without this window's dialog. The
  *  gateway token alone must not — every local process holds it. */
-export function OwnerPassphrase() {
+export function OwnerPassphrase({ lan = false }: { lan?: boolean }) {
   const { t } = useTranslation("settings");
   const [isSet, setIsSet] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -58,6 +58,7 @@ export function OwnerPassphrase() {
           if (!busy && value.length >= MIN_PASSPHRASE) void save();
         }}
       >
+        {lan && <p className="w-full text-xs leading-relaxed text-error">{t("remote.ownerPassLanWarn")}</p>}
         <input
           type="password"
           autoFocus

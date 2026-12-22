@@ -491,19 +491,29 @@ fn wipe_login(kind: AgentKind, home: &Path) {
 /// it: the login lives there, not in the folder.
 fn discard(app: &AppHandle, kind: AgentKind, id: &str) -> Result<(), String> {
     let data = data_dir(app);
-    #[cfg(target_os = "macos")]
-    if kind == AgentKind::Claude {
-        if let Ok(home) = agent_accounts::home_dir(&data, kind, id) {
-            let _ = crate::runtime::quiet_command("security")
-                .args(["delete-generic-password", "-s", &agent_accounts::claude_keychain_service(&home)])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
-        }
+    if let Ok(home) = agent_accounts::home_dir(&data, kind, id) {
+        wipe_keychain(kind, &home);
     }
     // The folder's fate is the answer: a caller must not report a removal
     // that left the credential on disk.
     agent_accounts::remove(&data, kind, id)
+}
+
+/// Delete the macOS keychain login a Claude folder holds. Codex's login, and
+/// Claude's elsewhere, live in the folder and go with it.
+fn wipe_keychain(kind: AgentKind, home: &std::path::Path) {
+    #[cfg(target_os = "macos")]
+    if kind == AgentKind::Claude {
+        let _ = crate::runtime::quiet_command("security")
+            .args(["delete-generic-password", "-s", &agent_accounts::claude_keychain_service(home)])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (kind, home);
+    }
 }
 
 /// The environment that starts an agent as this account, after checking the
@@ -588,28 +598,52 @@ fn login_in_flight(app: &AppHandle, kind: AgentKind, id: &str) -> bool {
 /// strand it, and a finishing sign-in would recreate an unlisted ghost folder.
 pub(crate) fn remove_checked(app: &AppHandle, kind: AgentKind, id: &str) -> Result<(), String> {
     let _accounts = accounts_guard();
-    let data = data_dir(app);
-    agent_accounts::find(&data, kind, id)?;
-    if login_in_flight(app, kind, id) {
-        return Err("a sign-in for this account is still running — finish or cancel it first".into());
-    }
     let kind_word = match kind {
         AgentKind::Claude => "claude",
         AgentKind::Codex => "codex",
     };
-    if crate::acp::child_running_as(app, kind_word, id) {
+    remove_checked_in(
+        &data_dir(app),
+        kind,
+        id,
+        login_in_flight(app, kind, id),
+        crate::acp::child_running_as(app, kind_word, id),
+        &|home| wipe_keychain(kind, home),
+    )
+}
+
+/// The checks and the removal on plain inputs, testable without a running
+/// app: the wrapper above supplies the three things only one knows — the
+/// sign-ins in flight, the live agent children, and the keychain.
+fn remove_checked_in(
+    data: &std::path::Path,
+    kind: AgentKind,
+    id: &str,
+    login_running: bool,
+    child_running: bool,
+    wipe_keychain: &dyn Fn(&std::path::Path),
+) -> Result<(), String> {
+    agent_accounts::find(data, kind, id)?;
+    if login_running {
+        return Err("a sign-in for this account is still running — finish or cancel it first".into());
+    }
+    if child_running {
         return Err("an agent is still running as this account — stop it first".into());
     }
-    if let Ok(home) = agent_accounts::home_dir(&data, kind, id) {
-        if crate::plan_usage::claude_running_in(&home) {
+    let home = agent_accounts::home_dir(data, kind, id).ok();
+    if let Some(home) = &home {
+        if crate::plan_usage::claude_running_in(home) {
             return Err("a CLI is still running as this account — close it first".into());
         }
+        wipe_keychain(home);
     }
-    discard(app, kind, id)?;
+    // The folder's fate is the answer: never report a removal that left the
+    // credential on disk.
+    agent_accounts::remove(data, kind, id)?;
     // The selection must not outlive the account: a terminal reading it at
     // its next start would try to run as a folder that is gone.
-    if agent_accounts::selected_id(&data, kind).as_deref() == Some(id) {
-        osd_core::runtime::write_atomic(&agent_accounts::selection_file(&data, kind), "")?;
+    if agent_accounts::selected_id(data, kind).as_deref() == Some(id) {
+        osd_core::runtime::write_atomic(&agent_accounts::selection_file(data, kind), "")?;
     }
     Ok(())
 }
@@ -645,4 +679,115 @@ fn now_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A listable account in a fresh data dir of its own.
+    fn an_account(name: &str) -> (std::path::PathBuf, String) {
+        let data = std::env::temp_dir().join(format!("osd-accounts-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let (id, _home) = agent_accounts::create(&data, AgentKind::Claude).unwrap();
+        agent_accounts::save(
+            &data,
+            &agent_accounts::Account {
+                id: id.clone(),
+                kind: AgentKind::Claude,
+                identity: Default::default(),
+                added_at_ms: 1,
+            },
+        )
+        .unwrap();
+        (data, id)
+    }
+
+    #[test]
+    fn a_checked_removal_refuses_whatever_still_runs_as_the_account() {
+        let (data, id) = an_account("busy");
+        let keychain: &dyn Fn(&std::path::Path) = &|_| {};
+
+        // No silent success for an account that is not there.
+        assert!(remove_checked_in(&data, AgentKind::Claude, "acct-zzzzz", false, false, keychain)
+            .unwrap_err()
+            .contains("removed"));
+        // The ladder, in order: a sign-in, then a child, then a CLI.
+        assert!(remove_checked_in(&data, AgentKind::Claude, &id, true, false, keychain)
+            .unwrap_err()
+            .contains("finish or cancel it first"));
+        assert!(remove_checked_in(&data, AgentKind::Claude, &id, false, true, keychain)
+            .unwrap_err()
+            .contains("stop it first"));
+        // The CLI check reads the real session markers: one with THIS test's
+        // pid is a live Claude as far as the guard can tell.
+        let home = agent_accounts::home_dir(&data, AgentKind::Claude, &id).unwrap();
+        let sessions = home.join("sessions");
+        std::fs::create_dir_all(&sessions).unwrap();
+        std::fs::write(sessions.join(format!("{}.json", std::process::id())), "{}").unwrap();
+        assert!(remove_checked_in(&data, AgentKind::Claude, &id, false, false, keychain)
+            .unwrap_err()
+            .contains("close it first"));
+        // Refused means untouched.
+        assert!(home.exists());
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn a_checked_removal_wipes_the_login_and_clears_a_selection_naming_it() {
+        let (data, id) = an_account("gone");
+        // The account is the chosen one.
+        let home = agent_accounts::home_dir(&data, AgentKind::Claude, &id).unwrap();
+        osd_core::runtime::write_atomic(
+            &agent_accounts::selection_file(&data, AgentKind::Claude),
+            &home.display().to_string(),
+        )
+        .unwrap();
+        assert_eq!(agent_accounts::selected_id(&data, AgentKind::Claude).as_deref(), Some(id.as_str()));
+
+        let wiped = std::sync::Mutex::new(Vec::new());
+        remove_checked_in(&data, AgentKind::Claude, &id, false, false, &|h| {
+            wiped.lock().unwrap().push(h.to_path_buf());
+        })
+        .unwrap();
+
+        // The keychain wipe saw the account's folder, the folder is gone, and
+        // the selection did not outlive it.
+        assert_eq!(*wiped.lock().unwrap(), vec![home.clone()]);
+        assert!(!home.exists());
+        assert_eq!(agent_accounts::selected_id(&data, AgentKind::Claude), None);
+
+        // Removing another account leaves a selection naming someone else.
+        let (id2, home2) = agent_accounts::create(&data, AgentKind::Claude).unwrap();
+        agent_accounts::save(
+            &data,
+            &agent_accounts::Account {
+                id: id2.clone(),
+                kind: AgentKind::Claude,
+                identity: Default::default(),
+                added_at_ms: 2,
+            },
+        )
+        .unwrap();
+        let (id3, home3) = agent_accounts::create(&data, AgentKind::Claude).unwrap();
+        agent_accounts::save(
+            &data,
+            &agent_accounts::Account {
+                id: id3.clone(),
+                kind: AgentKind::Claude,
+                identity: Default::default(),
+                added_at_ms: 3,
+            },
+        )
+        .unwrap();
+        osd_core::runtime::write_atomic(
+            &agent_accounts::selection_file(&data, AgentKind::Claude),
+            &home2.display().to_string(),
+        )
+        .unwrap();
+        remove_checked_in(&data, AgentKind::Claude, &id3, false, false, &|_| {}).unwrap();
+        assert!(!home3.exists());
+        assert_eq!(agent_accounts::selected_id(&data, AgentKind::Claude).as_deref(), Some(id2.as_str()));
+        let _ = std::fs::remove_dir_all(&data);
+    }
 }

@@ -466,6 +466,7 @@
     "accountsHint": "Names a browser can sign in with. An account's Screens are kept here, so they are the same at any address it signs in from. Same rights as the token.",
     "ownerPass": "Owner passphrase",
     "ownerPassHint": "Lets you change settings from a browser: the browser asks for it, and the change applies without this window's dialog. Agents on this machine hold the access token, but not this passphrase — without one, settings stay changeable only here.",
+    "ownerPassLanWarn": "The gateway is on your local network and speaks plain HTTP: this passphrase will cross it unencrypted each time you unlock. Prefer loopback with an SSH tunnel.",
     "ownerPassSet": "A passphrase is set.",
     "ownerPassNone": "No passphrase set — settings can only be changed in this window.",
     "ownerPassSetAction": "Set passphrase",

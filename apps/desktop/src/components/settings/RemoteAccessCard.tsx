@@ -288,7 +288,7 @@ export function RemoteAccessCard() {
                 browser: a second secret, because every local process holds
                 the token. */}
             <Row title={t("remote.ownerPass")} hint={t("remote.ownerPassHint")}>
-              <OwnerPassphrase />
+              <OwnerPassphrase lan={lan} />
             </Row>
 
             {/* Who did what, through any of the doors above. */}

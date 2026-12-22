@@ -108,6 +108,8 @@ fn load(env: &Env) -> Result<Store, String> {
 /// guesses past the lockout counter before the first failure is written —
 /// without it, the counter only limits sequential guessing. Serializing
 /// argon2 also keeps a burst of guesses from multiplying its memory cost.
+/// Process-wide only: two processes serving one runtime root (a desktop and
+/// an `osd server`) would need a file lock, which nothing here takes yet.
 fn store_guard() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: Mutex<()> = Mutex::new(());
     LOCK.lock().unwrap()
