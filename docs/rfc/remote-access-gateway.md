@@ -211,13 +211,15 @@ Decisions worth recording:
   only the first of which re-checks identity — all fail loudly rather than
   ever running as someone else.
 - **The host leaves the session record the SDK does not.** The usage poller
-  renews an added Claude account's login only while no Claude runs as it,
-  reading the `sessions/<pid>.json` records the interactive CLI keeps. The ACP
-  adapter runs the SDK, which keeps none — so the poller and an adapter child
-  raced for the one rotating refresh token, and the loser's next refresh was
-  refused ("OAuth session expired and could not be refreshed"). The supervisor
-  now writes the record for the child it spawns and removes it when the child
-  goes, making adapter children visible to the poller's existing guard.
+  renews an added Claude account's login only while no Claude runs as it —
+  its own comment: renewing alongside a running one "would race it for the
+  refresh token", which rotates — and it tells by the `sessions/<pid>.json`
+  records the interactive CLI keeps. The ACP adapter runs the SDK, which
+  keeps none, so an adapter child on an account was invisible to that guard
+  and the race the guard exists to prevent was open (a latent gap on master,
+  found by inspection, not an observed failure). The supervisor now writes
+  the record for the child it spawns and removes it when the child goes,
+  making adapter children visible to the poller's existing guard.
 
 ### Permission model — one ladder, two resolutions
 
