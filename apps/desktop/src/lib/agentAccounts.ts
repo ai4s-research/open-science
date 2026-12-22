@@ -142,21 +142,7 @@ export const useAccountsStore = create<AccountsStore>((set, get) => ({
       const listed = await webAccountsView(kind).catch(() => null);
       if (!listed) return;
       set({ byKind: { ...get().byKind, [kind]: listed.view } });
-      // A conversation started here without an account pick runs as the
-      // desktop would run it: the account chosen in Settings, which the
-      // desktop keeps. Seeded in memory only, so a pick made IN this browser
-      // (persisted) keeps winning, and a desktop change reaches the next load.
-      if (listed.chosen) {
-        const defaults = { ...get().defaults };
-        let seeded = false;
-        for (const a of loadAcpAgents()) {
-          if (accountKindOf(a.id) === kind && !(a.id in defaults)) {
-            defaults[a.id] = listed.chosen;
-            seeded = true;
-          }
-        }
-        if (seeded) set({ defaults });
-      }
+      if (listed.chosen) seedWebAccountDefaults({ [kind]: listed.chosen });
       return;
     }
     if (!isTauri) return;
@@ -183,6 +169,30 @@ export const useAccountsStore = create<AccountsStore>((set, get) => ({
     return home;
   },
 }));
+
+/**
+ * A conversation this web client starts without an account pick runs as the
+ * desktop would run it: the account chosen in Settings, which the desktop
+ * keeps and the gateway serves as `defaults` (owner only). Seeded in memory
+ * at connect — BEFORE the first pick composes a draft id — and never over a
+ * key already set, so a pick made in this browser (persisted) keeps winning
+ * and a desktop change reaches the next connect.
+ */
+export function seedWebAccountDefaults(byKind: Partial<Record<string, unknown>> | undefined): void {
+  if (!isGatewayWeb || !byKind) return;
+  const { defaults } = useAccountsStore.getState();
+  const seeded = { ...defaults };
+  let changed = false;
+  for (const a of loadAcpAgents()) {
+    const kind = accountKindOf(a.id);
+    const chosen = kind ? byKind[kind] : undefined;
+    if (kind && typeof chosen === "string" && chosen && !(a.id in seeded)) {
+      seeded[a.id] = chosen;
+      changed = true;
+    }
+  }
+  if (changed) useAccountsStore.setState({ defaults: seeded });
+}
 
 /** What the gateway lists for the owner's token (`GET /v1/acp/agents`),
  *  shaped into the store's view. The label stands in for the identity: emails

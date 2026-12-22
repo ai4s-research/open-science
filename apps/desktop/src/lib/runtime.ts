@@ -81,7 +81,7 @@ import {
   setActiveAcpAgentId,
   type AcpSessionRecord,
 } from "./acpAgents";
-import { accountKindOf, accountLabel, splitAgentId, useAccountsStore, withDefaultAccount } from "./agentAccounts";
+import { accountKindOf, accountLabel, seedWebAccountDefaults, splitAgentId, useAccountsStore, withDefaultAccount } from "./agentAccounts";
 import { acpGatewayTransport } from "./acpGatewayTransport";
 import { acpTransport } from "./acpTransport";
 import { hasParkedDraft } from "./composerStash";
@@ -3683,8 +3683,16 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
             const list = await fetch(`${baseUrl}/v1/acp/agents`, {
               headers: password ? { Authorization: `Bearer ${password}` } : {},
             });
-            const payload = list.ok ? ((await list.json()) as { agents?: Array<{ id?: unknown; name?: unknown }> }) : {};
+            const payload = list.ok
+              ? ((await list.json()) as {
+                  agents?: Array<{ id?: unknown; name?: unknown }>;
+                  defaults?: Partial<Record<string, unknown>>;
+                })
+              : {};
             setWebAcpAgents(payload.agents ?? []);
+            // Before the first pick composes a draft id: a conversation
+            // started here without an account pick runs as the desktop would.
+            seedWebAccountDefaults(payload.defaults);
           } catch {
             setWebAcpAgents([]);
           }
