@@ -1130,6 +1130,11 @@ fn expand_environment(value: &str) -> String {
 /// places them next to the app executable with the target-triple suffix
 /// stripped. Needed whenever something other than `ShellExt::sidecar` has to
 /// reach one: OpenCode spawning an MCP server by path, or a synchronous probe.
+///
+/// The tools we bundle are named `osd-<tool>`, never the tool's own name: on
+/// Linux "next to the executable" is `/usr/bin`, and a package that owns
+/// `/usr/bin/opencode` (or `uv`, `agent-browser`) blocks the tool's own
+/// package from installing (#197).
 pub fn sidecar_bin(name: &str) -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let file = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
@@ -1576,7 +1581,7 @@ pub fn sidecar_proxy_env(env: &Env) -> Vec<(&'static str, String)> {
 /// shared one. Spawned and not waited on — a stuck helper must never hold up a
 /// sidecar start. A no-op where agent-browser is not bundled (a headless run).
 fn close_legacy_agent_browser() {
-    let Some(bin) = sidecar_bin("agent-browser") else {
+    let Some(bin) = sidecar_bin("osd-agent-browser") else {
         return;
     };
     let _ = quiet_command(bin).args(["close", "--all"]).spawn();
@@ -1678,7 +1683,7 @@ fn spawn_sidecar(env: &Env, port: u16, generation: u64) -> Result<Child, String>
     // ownership boundary in front of it before OpenCode starts, preserving the
     // user's selected upstream tool profile.
     if let (Ok(proxy_bin), Some(agent_browser_bin)) =
-        (std::env::current_exe(), sidecar_bin("agent-browser"))
+        (std::env::current_exe(), sidecar_bin("osd-agent-browser"))
     {
         let existing = std::fs::read_to_string(&cfg_file).unwrap_or_default();
         let proxy = proxy_bin.to_string_lossy().replace('\\', "/");
@@ -1733,7 +1738,7 @@ fn spawn_sidecar(env: &Env, port: u16, generation: u64) -> Result<Child, String>
     let home = std::env::var("HOME").unwrap_or_default();
     let port_str = port.to_string();
 
-    let bin = sidecar_bin("opencode")
+    let bin = sidecar_bin("osd-opencode")
         .ok_or_else(|| "bundled OpenCode binary not found next to the executable".to_string())?;
 
     let mut cmd = quiet_command(bin);
@@ -2714,7 +2719,7 @@ mod tests {
     /// never built the app, which is the only reason the end-to-end test skips.
     fn link_real_sidecar() -> Option<PathBuf> {
         let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-        let name = if cfg!(windows) { "opencode.exe" } else { "opencode" };
+        let name = if cfg!(windows) { "osd-opencode.exe" } else { "osd-opencode" };
         let beside = exe_dir.join(name);
         if beside.exists() {
             return Some(beside);

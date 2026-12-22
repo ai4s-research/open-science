@@ -48,7 +48,7 @@ pub async fn run_uv(
 ) -> Result<(), String> {
     let mut cmd = app
         .shell()
-        .sidecar("uv")
+        .sidecar("osd-uv")
         .map_err(|e| format!("uv sidecar not found: {e}"))?
         .args(args);
     // Same proxy the OpenCode sidecar uses, plus optional PyPI / Python-download

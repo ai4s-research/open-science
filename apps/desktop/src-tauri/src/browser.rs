@@ -56,7 +56,7 @@ struct ProfilesEnvelope {
 /// executable with the target-triple suffix stripped.
 #[tauri::command]
 pub fn agent_browser_bin(_app: AppHandle) -> Result<String, String> {
-    crate::runtime::sidecar_bin("agent-browser")
+    crate::runtime::sidecar_bin("osd-agent-browser")
         .map(|p| p.to_string_lossy().to_string())
         .ok_or_else(|| {
             "agent-browser sidecar not found next to the app. \
@@ -81,7 +81,7 @@ pub fn browser_mcp_bin() -> Result<String, String> {
 pub async fn close_agent_browser(app: AppHandle) -> Result<(), String> {
     let out = app
         .shell()
-        .sidecar("agent-browser")
+        .sidecar("osd-agent-browser")
         .map_err(|e| format!("agent-browser sidecar not found: {e}"))?
         .args(close_args())
         .output()
@@ -103,7 +103,7 @@ pub async fn close_agent_browser(app: AppHandle) -> Result<(), String> {
 /// never hold the desktop app open; the short-lived CLI closes the namespaced
 /// daemon after the UI process has gone away.
 pub fn close_agent_browser_on_exit() {
-    let Some(bin) = crate::runtime::sidecar_bin("agent-browser") else {
+    let Some(bin) = crate::runtime::sidecar_bin("osd-agent-browser") else {
         return;
     };
     let _ = crate::runtime::quiet_command(bin)
@@ -118,7 +118,7 @@ pub fn close_agent_browser_on_exit() {
 pub async fn agent_browser_profiles(app: AppHandle) -> Result<Vec<BrowserProfile>, String> {
     let out = app
         .shell()
-        .sidecar("agent-browser")
+        .sidecar("osd-agent-browser")
         .map_err(|e| format!("agent-browser sidecar not found: {e}"))?
         .args(["profiles", "--json"])
         .output()
@@ -291,7 +291,7 @@ const STALL_SECS: u64 = 600;
 pub async fn setup_browser_chrome(app: AppHandle) -> Result<(), String> {
     let mut cmd = app
         .shell()
-        .sidecar("agent-browser")
+        .sidecar("osd-agent-browser")
         .map_err(|e| format!("agent-browser sidecar not found: {e}"))?
         .args(["install"]);
     for (k, v) in crate::runtime::sidecar_proxy_env(&app) {

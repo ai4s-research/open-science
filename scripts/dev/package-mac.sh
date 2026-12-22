@@ -61,9 +61,9 @@ ensure() {
 }
 
 echo "== Bringing sidecars and skills to their pins"
-ensure opencode "$opencode_pin" fetch-opencode.sh
-ensure uv "$uv_pin" fetch-uv.sh
-ensure agent-browser "$browser_pin" fetch-agent-browser.sh
+ensure osd-opencode "$opencode_pin" fetch-opencode.sh
+ensure osd-uv "$uv_pin" fetch-uv.sh
+ensure osd-agent-browser "$browser_pin" fetch-agent-browser.sh
 retry bash scripts/dev/fetch-skills.sh
 bash scripts/dev/build-osd-sidecar.sh "$target"
 
@@ -101,7 +101,7 @@ trap 'hdiutil detach "$mnt" -force >/dev/null 2>&1 || true' EXIT
 macos="$mnt/Open Science.app/Contents/MacOS"
 for pair in "opencode $opencode_pin" "uv $uv_pin" "agent-browser $browser_pin"; do
   set -- $pair
-  inside="$(version_of "$macos/$1")"
+  inside="$(version_of "$macos/osd-$1")"
   if [ "$inside" != "$2" ]; then
     echo "The DMG carries $1 '${inside:-missing}', the pin is $2. Do not ship it." >&2
     exit 1

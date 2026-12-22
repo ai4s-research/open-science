@@ -10,9 +10,9 @@
 #
 #   osd-<version>-<target>/
 #     osd                 the binary (web client compiled in)
-#     opencode            the agent runtime
-#     uv                  Python environment provisioning
-#     agent-browser       browser tooling
+#     osd-opencode        the agent runtime
+#     osd-uv              Python environment provisioning
+#     osd-agent-browser   browser tooling
 #     resources/…         skills, plugins, agent prompts, examples
 #
 # Run it AFTER the frontend is built (`pnpm build`) — otherwise `osd` embeds no
@@ -42,10 +42,10 @@ cp "$root/target/$target/release/osd$ext" "$stage/osd$ext"
 
 # The sidecars, under the plain names `sidecar_bin()` looks for next to the
 # executable (Tauri strips the target triple the same way when it bundles).
-for name in opencode uv agent-browser; do
+for name in osd-opencode osd-uv osd-agent-browser; do
   src="$root/apps/desktop/src-tauri/binaries/$name-$target$ext"
   if [ ! -e "$src" ]; then
-    echo "Missing sidecar: $src (run scripts/dev/fetch-$name.sh $target)" >&2
+    echo "Missing sidecar: $src (run scripts/dev/fetch-${name#osd-}.sh $target)" >&2
     exit 1
   fi
   cp "$src" "$stage/$name$ext"

@@ -113,9 +113,9 @@ jobs:
             runtime/computer/index.ts \
             native/computer-use-linux/runtime.py \
             native/computer-use-windows/runtime.ps1 \
-            "apps/desktop/src-tauri/binaries/opencode-${{ matrix.target }}$ext" \
-            "apps/desktop/src-tauri/binaries/uv-${{ matrix.target }}$ext" \
-            "apps/desktop/src-tauri/binaries/agent-browser-${{ matrix.target }}$ext"; do
+            "apps/desktop/src-tauri/binaries/osd-opencode-${{ matrix.target }}$ext" \
+            "apps/desktop/src-tauri/binaries/osd-uv-${{ matrix.target }}$ext" \
+            "apps/desktop/src-tauri/binaries/osd-agent-browser-${{ matrix.target }}$ext"; do
             if [ ! -e "$path" ]; then
               echo "Missing bundled resource: $path" >&2
               status=1
