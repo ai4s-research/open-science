@@ -51,7 +51,10 @@ export async function imageAttachmentParts(
     names.map(async (filename): Promise<PromptFile | null> => {
       try {
         if (isGatewayWeb) return await readImageFromGateway(filename, dir);
-        const file = await readArtifact(filename);
+        // From the session's folder, by full path. The active workspace is one
+        // folder for the whole window and may be another conversation's, and an
+        // older file of the same name there would go out as this picture.
+        const file = await (dir ? readArtifact(`${dir}/${filename}`, "disk") : readArtifact(filename));
         if (!file || file.encoding !== "base64") return null;
         if (!IMAGE_MIME.test(file.mime)) return null;
         if (file.size > MAX_IMAGE_BYTES) return null;

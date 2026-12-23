@@ -187,6 +187,25 @@ export interface CompactedEvent {
   auto: boolean;
   /** The context had already overflowed rather than merely neared the limit. */
   overflow?: boolean;
+  /** The summary, and the context it summarized in tokens, when the runtime says. */
+  summary?: string;
+  tokens?: number;
+}
+
+/** The runtime started summarizing the conversation, on its own or because the
+ *  user asked. `session.compacted` or an error ends it. */
+export interface CompactingEvent {
+  type: "session.compacting";
+  sessionId: string;
+  auto: boolean;
+}
+
+/** More of the summary was written: `chars` new characters. A summary of a long
+ *  conversation takes minutes, and this is the only sign it is moving. */
+export interface CompactionProgressEvent {
+  type: "session.compaction.progress";
+  sessionId: string;
+  chars: number;
 }
 
 /** One item of an agent's task list. */
@@ -239,6 +258,8 @@ export type OpenCodeEvent =
   | TextUpdatedEvent
   | ReasoningUpdatedEvent
   | CompactedEvent
+  | CompactingEvent
+  | CompactionProgressEvent
   | TodosUpdatedEvent
   | MessageUsageEvent
   | ContextUsageEvent
@@ -369,6 +390,9 @@ export interface HistoryPart {
   text?: string;
   /** On a `compaction` part: the runtime compacted on its own (vs. the user asking). */
   auto?: boolean;
+  /** On a `compaction` part: the summary, and the context it summarized in tokens. */
+  summary?: string;
+  tokens?: number;
   /** True on runtime-generated text (e.g. the "tool was executed by the user"
    *  marker a "!" shell run leaves in history) — not something the user typed. */
   synthetic?: boolean;

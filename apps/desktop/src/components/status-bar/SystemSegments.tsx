@@ -37,7 +37,7 @@ import {
   type SshSession,
 } from "@/lib/tauri";
 import { useRuntimeStore } from "@/lib/runtime";
-import { leaves, useLayoutStore } from "@/lib/layout";
+import { leaves, terminalName, useLayoutStore } from "@/lib/layout";
 import { cn } from "@/lib/cn";
 
 /**
@@ -116,7 +116,9 @@ function Panel({ children }: { children: React.ReactNode }) {
         align="end"
         sideOffset={8}
         collisionPadding={8}
-        className="z-50 w-[280px] overflow-hidden rounded-card border border-border bg-surface text-text shadow-pop"
+        // A long list scrolls inside the room above the status bar rather than
+        // running off the top of the window.
+        className="z-50 flex max-h-[var(--radix-popover-content-available-height)] w-[280px] flex-col overflow-hidden rounded-card border border-border bg-surface text-text shadow-pop"
       >
         {children}
       </Popover.Content>
@@ -226,15 +228,19 @@ export function ResourceSegment() {
         />
         {/* A row per thing the user opened, heaviest first — the pane to go and
             look at, rather than a total to be annoyed by. */}
-        <div className="pb-1">
-          {usage.groups.map((group) => (
+        <div className="min-h-0 overflow-y-auto pb-1">
+          {usage.groups.map((group) => {
+            const pane = group.kind === "terminal" ? terminalPane(group.id) : null;
+            return (
             <div key={`${group.kind}:${group.id}`} className="flex items-center gap-2 px-3.5 py-1.5">
               <GroupIcon kind={group.kind} />
               <span className="min-w-0 flex-1 truncate text-[12px]">
-                {groupName(group, {
-                  terminal: t("status.resources.terminal"),
-                  app: t("status.resources.app"),
-                })}
+                {pane?.name ||
+                  groupName(group, {
+                    terminal: t("status.resources.terminal"),
+                    app: t("status.resources.app"),
+                  })}
+                {pane?.screen && <span className="ml-1.5 text-[11px] text-muted">{pane.screen}</span>}
               </span>
               <span className="shrink-0 tabular-nums text-[11px] text-muted">
                 {group.cpuPercent >= 1 && (
@@ -245,7 +251,8 @@ export function ResourceSegment() {
                 {formatBytes(group.memoryBytes)}
               </span>
             </div>
-          ))}
+            );
+          })}
         </div>
         <p className="border-t border-faint px-3.5 py-2 text-[11px] text-muted">
           {t("status.resources.note")}
@@ -262,23 +269,24 @@ function GroupIcon({ kind }: { kind: string }) {
   return <AppWindow size={12} strokeWidth={1.5} className={className} />;
 }
 
-/** What to call a row. A terminal is called what the user named it — that is
- *  the point of naming it — and only falls back to the process the shell is
- *  running. */
+/** What to call a row when its pane has no name: the kernel's notebook, or
+ *  the process the shell is running. */
 function groupName(group: ResourceGroup, names: { terminal: string; app: string }): string {
-  if (group.kind === "terminal") {
-    return terminalPaneName(group.id) ?? group.label ?? names.terminal;
-  }
+  if (group.kind === "terminal") return group.label || names.terminal;
   if (group.kind === "kernel") return kernelNotebookName(group.id);
   return names.app;
 }
 
-/** The name the user gave a terminal pane, from the layout. */
-function terminalPaneName(leafId: string): string | null {
+/** A terminal row reads as its pane header does (the user's name, else the
+ *  agent's session title), followed by the Screen it is on, so ten rows of
+ *  `/bin/zsh` say where each one is. */
+function terminalPane(leafId: string): { name: string; screen: string } | null {
   for (const group of useLayoutStore.getState().groups) {
     if (!group.tree) continue;
     for (const leaf of leaves(group.tree)) {
-      if (leaf.id === leafId && leaf.content?.kind === "terminal") return leaf.content.name ?? null;
+      if (leaf.id === leafId && leaf.content?.kind === "terminal") {
+        return { name: terminalName(leaf.content, ""), screen: group.name.trim() };
+      }
     }
   }
   return null;

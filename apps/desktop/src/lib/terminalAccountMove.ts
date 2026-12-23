@@ -23,6 +23,8 @@ export interface AgentPane {
   /** The account folder it runs as; null for the agent's own sign-in. */
   accountHome: string | null;
   title?: string;
+  /** Its permission-mode flags, kept across the restart. */
+  args?: string[];
 }
 
 /** The agent of `kind` running in each terminal now. */
@@ -31,14 +33,22 @@ export async function agentPanes(kind: TerminalAgentKind): Promise<AgentPane[]> 
   const report = await invoke<Record<string, TerminalProbe>>("terminal_probe");
   return Object.entries(report).flatMap(([id, probe]) =>
     probe.agent?.kind === kind
-      ? [{ id, sessionId: probe.agent.sessionId, accountHome: probe.agent.accountHome ?? null, title: probe.agent.title }]
+      ? [
+          {
+            id,
+            sessionId: probe.agent.sessionId,
+            accountHome: probe.agent.accountHome ?? null,
+            title: probe.agent.title,
+            args: probe.agent.args,
+          },
+        ]
       : [],
   );
 }
 
 /** Restart one pane on the account now chosen. */
 export async function restartPane(kind: TerminalAgentKind, pane: AgentPane): Promise<void> {
-  const command = resumeCommand({ kind, sessionId: pane.sessionId, running: true });
+  const command = resumeCommand({ kind, sessionId: pane.sessionId, running: true, args: pane.args });
   if (!command) throw new Error("no resume command");
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("terminal_respawn", { id: pane.id, command });
@@ -49,7 +59,10 @@ export async function restartPane(kind: TerminalAgentKind, pane: AgentPane): Pro
 /** One click on a terminal: end its shell, start a new one in the same pane
  *  and folder — with what a new terminal gets now — and resume the agent that
  *  was running there, if any. */
-export async function restartHere(id: string, agent?: { kind: TerminalAgentKind; sessionId: string }): Promise<void> {
+export async function restartHere(
+  id: string,
+  agent?: { kind: TerminalAgentKind; sessionId: string; args?: string[] },
+): Promise<void> {
   const command = agent ? (resumeCommand({ ...agent, running: true }) ?? "") : "";
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("terminal_respawn", { id, command });

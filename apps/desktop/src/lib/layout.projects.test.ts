@@ -206,6 +206,34 @@ describe("a terminal remembers where it was and what ran in it", () => {
     expect(terminalStartup({})).toBeUndefined();
   });
 
+  it("a relaunch resumes the agent in the permission mode it was started in", async () => {
+    // Started as `claude --dangerously-skip-permissions`: the probe reports the
+    // flag, the layout keeps it, and the relaunch types it again.
+    const { S, terminalStartup } = await fresh([group("g1", "P", terminal())]);
+    S().recordTerminal("t", {
+      cwd: "/w/start",
+      agent: { kind: "claude", sessionId: "abc-1", args: ["--dangerously-skip-permissions"] },
+    });
+    const content = (S().tree as { content: { agent?: TerminalAgent } }).content;
+    expect(terminalStartup(content)).toBe("claude --dangerously-skip-permissions --resume abc-1");
+    const agent = (kind: TerminalAgent["kind"], args: string[]) => ({ kind, sessionId: "s-1", running: true, args });
+    expect(terminalStartup({ agent: agent("codex", ["--yolo"]) })).toBe("codex resume --yolo s-1");
+    expect(terminalStartup({ agent: agent("agy", ["--mode", "auto"]) })).toBe("agy --mode auto --conversation s-1");
+    // A flag that is not a plain word is not typed; the session still resumes.
+    expect(terminalStartup({ agent: agent("claude", ["--permission-mode", "plan; rm -rf ~"]) })).toBe(
+      "claude --resume s-1",
+    );
+  });
+
+  it("keeps the flags once the agent has exited, for the menu's resume", async () => {
+    const { S, resumeCommand } = await fresh([group("g1", "P", terminal())]);
+    S().recordTerminal("t", { cwd: "/w/start", agent: { kind: "codex", sessionId: "c-9", args: ["--yolo"] } });
+    S().recordTerminal("t", { cwd: "/w/start", agent: null });
+    const agent = (S().tree as { content: { agent: TerminalAgent } }).content.agent;
+    expect(agent).toMatchObject({ running: false, args: ["--yolo"] });
+    expect(resumeCommand(agent)).toBe("codex resume --yolo c-9");
+  });
+
   it("never types a session id that is not a plain id into a shell", async () => {
     const { resumeCommand, terminalStartup } = await fresh([group("g1", "", null)]);
     const evil = { kind: "claude" as const, sessionId: "x; rm -rf ~", running: true };
@@ -219,6 +247,10 @@ describe("a terminal remembers where it was and what ran in it", () => {
     expect(isPaneContent({ kind: "terminal", agent: { kind: "bash", sessionId: "a", running: true } })).toBe(false);
     expect(isPaneContent({ kind: "terminal", agent: { kind: "claude", sessionId: 7, running: true } })).toBe(false);
     expect(isPaneContent({ kind: "terminal", agent: { kind: "pi", sessionId: "a", running: true } })).toBe(true);
+    const withArgs = (args: unknown) => ({ kind: "terminal", agent: { kind: "claude", sessionId: "a", running: true, args } });
+    expect(isPaneContent(withArgs(["--yolo"]))).toBe(true);
+    expect(isPaneContent(withArgs("--yolo"))).toBe(false);
+    expect(isPaneContent(withArgs([1]))).toBe(false);
   });
 
   it("resumes each terminal agent with its own command", async () => {

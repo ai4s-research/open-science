@@ -24,8 +24,8 @@ esac
 
 URL="https://github.com/vercel-labs/agent-browser/releases/download/v${AGENT_BROWSER_VERSION}/${ASSET}"
 case "$TRIPLE" in
-  *windows*) DEST="$OUT_DIR/agent-browser-$TRIPLE.exe" ;;
-  *)         DEST="$OUT_DIR/agent-browser-$TRIPLE" ;;
+  *windows*) DEST="$OUT_DIR/osd-agent-browser-$TRIPLE.exe" ;;
+  *)         DEST="$OUT_DIR/osd-agent-browser-$TRIPLE" ;;
 esac
 
 TMP="$(mktemp -d)"

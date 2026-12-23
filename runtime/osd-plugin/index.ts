@@ -3,6 +3,7 @@
 // - The host tools: present_artifact, ssh_connect, computer.
 // - The host UI contract (how to display an artifact) on every model request.
 // - The browser lease: one browser per conversation, launched as Settings say.
+// - Compaction at 600k tokens, and after 30 minutes idle over 300k.
 // - The conversation a shell command runs for, as OSD_ORIGIN_SESSION, so `osd`
 //   called from inside a conversation says where it comes from. The gateway
 //   records it in the audit log and limits how fast one conversation may
@@ -15,6 +16,7 @@ import { Plugin } from "@opencode/plugin";
 import { ARTIFACT_PRESENTATION_SYSTEM, presentArtifact, presentArtifactTool, type PresentInput } from "./artifact";
 import { applyBrowserLease } from "./browser";
 import { ShellOrigins } from "./origin";
+import { COMPACTION_EVENTS, CompactionPolicy } from "./compaction";
 import { computerTool, runComputer } from "./computer";
 import { sshConnect, sshConnectTool } from "./ssh";
 
@@ -108,5 +110,16 @@ export default Plugin.define({
       const session = shellOrigins.take(event.command);
       if (session && event.env) event.env.OSD_ORIGIN_SESSION = session;
     });
+
+    // Every session's steps, wherever it runs and whether or not the app is
+    // looking: the compaction rules need the context each one sends.
+    const policy = new CompactionPolicy((sessionID) => ctx.session.compact({ sessionID }));
+    const events = new AbortController();
+    void (async () => {
+      for await (const event of ctx.event.subscribe({ types: [...COMPACTION_EVENTS], signal: events.signal })) {
+        policy.on(event);
+      }
+    })().catch(() => {});
+    return () => events.abort();
   },
 });

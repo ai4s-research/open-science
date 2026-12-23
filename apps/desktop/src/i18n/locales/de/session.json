@@ -96,7 +96,8 @@
     "error": {
       "paste": "Einfügen konnte nicht gespeichert werden: {{message}}",
       "addFiles": "Dateien konnten nicht hinzugefügt werden: {{message}}",
-      "imageNotSent": "{{names}} ließ sich nicht lesen — die Nachricht wurde ohne das Bild gesendet."
+      "imageNotSent": "{{names}} ließ sich nicht lesen — die Nachricht wurde ohne das Bild gesendet.",
+      "attachmentElsewhere": "{{names}} wurde hinzugefügt, als diese Unterhaltung noch auf einen anderen Ordner zeigte. Entferne die Datei und füge sie erneut hinzu."
     },
     "model": {
       "aria": "Modell wechseln",
@@ -516,6 +517,11 @@
   },
   "historyRetry": "Erneut versuchen",
   "compaction": {
+    "title": "Kontext komprimieren",
+    "running": "Wird komprimiert…",
+    "written": "{{chars}} Zeichen Zusammenfassung",
+    "summarized": "~{{tokens}} Tokens zusammengefasst",
+    "expand": "Zusammenfassung anzeigen",
     "label": "Kontext verdichtet",
     "autoBody": "Die Laufzeit hat die früheren Züge zusammengefasst, um im Kontextfenster dieses Modells zu bleiben; die Unterhaltung ging hier weiter.",
     "manualBody": "Sie haben die Zusammenfassung der früheren Züge angefordert; die Unterhaltung ging hier weiter.",

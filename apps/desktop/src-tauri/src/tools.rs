@@ -117,7 +117,7 @@ pub fn detect_tools(app: AppHandle) -> Vec<ToolStatus> {
         probe("Node.js", "node", "--version"),
         // uv ships with the app (tauri externalBin) and is the uv every
         // provisioning flow actually runs — never report it missing.
-        or_managed(probe("uv", "uv", "--version"), crate::runtime::sidecar_bin("uv"), "--version"),
+        or_managed(probe("uv", "uv", "--version"), crate::runtime::sidecar_bin("osd-uv"), "--version"),
         // The managed env powers Open JupyterLab, the notebook kernel and the
         // agent's jupyter-mcp-server; it lives under app data, off any PATH.
         // `jupyter-lab` on both sides, not `jupyter`: it prints a bare version

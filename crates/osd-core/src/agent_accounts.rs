@@ -187,11 +187,20 @@ pub fn home_dir(data_dir: &Path, kind: AgentKind, id: &str) -> Result<PathBuf, S
     Ok(account_dir(data_dir, kind, id)?.join("home"))
 }
 
-/// The account folders added, for telling which account a running agent is.
+/// Every account folder on disk, for telling which account a running agent is.
+/// Not only the accounts `list` reads: a folder whose record is gone still has
+/// agents that were started in it running there, and their sessions must still
+/// be found, to be followed and resumed. (A folder that lost its record left
+/// every Claude Code terminal running in it unresumable.)
 pub fn homes(data_dir: &Path, kind: AgentKind) -> Vec<PathBuf> {
-    list(data_dir, kind)
-        .iter()
-        .filter_map(|a| home_dir(data_dir, kind, &a.id).ok())
+    let Ok(entries) = std::fs::read_dir(root(data_dir, kind)) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|e| e.file_name().to_str().is_some_and(valid_id))
+        .map(|e| e.path().join("home"))
+        .filter(|home| home.is_dir())
         .collect()
 }
 
@@ -523,6 +532,26 @@ mod tests {
         let ids: Vec<String> = list(&data, AgentKind::Codex).into_iter().map(|a| a.id).collect();
 
         assert_eq!(ids, ["acct-a", "acct-b"]);
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[test]
+    fn homes_are_every_account_folder_even_one_whose_record_is_gone() {
+        // Agents started in a folder keep running there after its record is
+        // lost, and the terminal probe must still find their sessions.
+        let data = temp();
+        let kept = home_dir(&data, AgentKind::Claude, "acct-kept").unwrap();
+        std::fs::create_dir_all(&kept).unwrap();
+        let account = Account { id: "acct-kept".into(), kind: AgentKind::Claude, identity: Identity::default(), added_at_ms: 1 };
+        save(&data, &account).unwrap();
+        let orphan = home_dir(&data, AgentKind::Claude, "acct-orphan").unwrap();
+        std::fs::create_dir_all(&orphan).unwrap();
+        std::fs::create_dir_all(root(&data, AgentKind::Claude).join("not an id")).unwrap();
+        std::fs::create_dir_all(root(&data, AgentKind::Claude).join("acct-nohome")).unwrap();
+
+        let mut found = homes(&data, AgentKind::Claude);
+        found.sort();
+        assert_eq!(found, [kept, orphan]);
         std::fs::remove_dir_all(&data).unwrap();
     }
 

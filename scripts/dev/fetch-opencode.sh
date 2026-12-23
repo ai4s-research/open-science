@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fetch the pinned OpenCode binary and place it as a Tauri sidecar
-# (apps/desktop/src-tauri/binaries/opencode-<target-triple>).
+# (apps/desktop/src-tauri/binaries/osd-opencode-<target-triple>).
 # Runs per-platform locally and in CI so the binary never lives in git.
 set -euo pipefail
 
@@ -47,13 +47,13 @@ esac
 # Remove the old sidecar first: cp over a signed macOS binary reuses its inode,
 # the kernel keeps the old code signature cached, and the new binary is
 # SIGKILLed on exec.
-rm -f "$OUT_DIR/opencode-$TRIPLE" "$OUT_DIR/opencode-$TRIPLE.exe"
+rm -f "$OUT_DIR/osd-opencode-$TRIPLE" "$OUT_DIR/osd-opencode-$TRIPLE.exe"
 if [ -f "$TMP/opencode.exe" ]; then
-  cp "$TMP/opencode.exe" "$OUT_DIR/opencode-$TRIPLE.exe"
+  cp "$TMP/opencode.exe" "$OUT_DIR/osd-opencode-$TRIPLE.exe"
 else
   BIN="$(find "$TMP" -type f -name opencode | head -1)"
-  cp "$BIN" "$OUT_DIR/opencode-$TRIPLE"
-  chmod +x "$OUT_DIR/opencode-$TRIPLE"
+  cp "$BIN" "$OUT_DIR/osd-opencode-$TRIPLE"
+  chmod +x "$OUT_DIR/osd-opencode-$TRIPLE"
 fi
 rm -rf "$TMP"
 echo "Placed sidecar for $TRIPLE in $OUT_DIR"

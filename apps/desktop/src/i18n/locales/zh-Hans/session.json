@@ -96,7 +96,8 @@
     "error": {
       "paste": "无法保存粘贴内容：{{message}}",
       "addFiles": "无法添加文件：{{message}}",
-      "imageNotSent": "读不到 {{names}}，这条消息发出去时没带上这张图。"
+      "imageNotSent": "读不到 {{names}}，这条消息发出去时没带上这张图。",
+      "attachmentElsewhere": "{{names}} 是在这个对话还指向别的文件夹时加的，请移除后重新添加。"
     },
     "model": {
       "aria": "切换模型",
@@ -501,6 +502,11 @@
   },
   "historyRetry": "重试",
   "compaction": {
+    "title": "压缩上下文",
+    "running": "正在压缩…",
+    "written": "摘要已写 {{chars}} 字",
+    "summarized": "约 {{tokens}} tokens 已压缩为摘要",
+    "expand": "点击查看压缩摘要",
     "label": "上下文已压缩",
     "autoBody": "为了不超出该模型的上下文窗口，运行时已把更早的对话摘要化，对话从这里继续。",
     "manualBody": "你请求对更早的对话做摘要，对话从这里继续。",

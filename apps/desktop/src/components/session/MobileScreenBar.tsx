@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -86,6 +86,19 @@ export function MobileScreenBar({
   const names = usePaneNames();
   const running = useRuntimeStore((s) => s.runningSessions);
   const [open, setOpen] = useState(false);
+  // The title is centred on the screen: both sides are as wide as the wider
+  // one, which is the right (the pane's tools and ⋯ vary by pane).
+  const tools = useRef<HTMLDivElement>(null);
+  const [side, setSide] = useState(40);
+  useEffect(() => {
+    const el = tools.current;
+    if (!el) return;
+    const measure = () => setSide(Math.max(40, el.offsetWidth));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const fallback = (n: number) => t("group.defaultName", { n });
   const screenName = (g: LayoutGroup) =>
@@ -128,13 +141,15 @@ export function MobileScreenBar({
   return (
     <>
       <div className="flex h-[52px] shrink-0 select-none items-center gap-0.5 border-b border-faint bg-bg px-1.5">
-        <button
-          onClick={() => setSidebarCollapsed(false)}
-          aria-label={t("nav:sidebar.expand")}
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-input text-text active:bg-surface-2"
-        >
-          <PanelLeft size={19} strokeWidth={1.5} />
-        </button>
+        <div className="flex shrink-0" style={{ width: side }}>
+          <button
+            onClick={() => setSidebarCollapsed(false)}
+            aria-label={t("nav:sidebar.expand")}
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-input text-text active:bg-surface-2"
+          >
+            <PanelLeft size={19} strokeWidth={1.5} />
+          </button>
+        </div>
         <button
           aria-label={t("group.switcher")}
           aria-haspopup="dialog"
@@ -153,19 +168,20 @@ export function MobileScreenBar({
             </span>
           )}
         </button>
-        <div ref={onToolSlot} className="flex shrink-0 items-center gap-0.5 empty:hidden" />
-        {hasMenu ? (
-          <button
-            onClick={(e) => openPaneMenu(e.currentTarget)}
-            aria-label={t("live.header.paneMenu")}
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-input text-text active:bg-surface-2"
-          >
-            <MoreHorizontal size={19} strokeWidth={1.75} />
-          </button>
-        ) : (
-          // Keeps the title centred when there is no menu.
-          <span aria-hidden className="w-10 shrink-0" />
-        )}
+        <div className="flex shrink-0 justify-end" style={{ width: side }}>
+          <div ref={tools} className="flex shrink-0 items-center gap-0.5">
+            <div ref={onToolSlot} className="flex shrink-0 items-center gap-0.5 empty:hidden" />
+            {hasMenu && (
+              <button
+                onClick={(e) => openPaneMenu(e.currentTarget)}
+                aria-label={t("live.header.paneMenu")}
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-input text-text active:bg-surface-2"
+              >
+                <MoreHorizontal size={19} strokeWidth={1.75} />
+              </button>
+            )}
+          </div>
+        </div>
       </div>
       {open && (
         <SwitcherSheet

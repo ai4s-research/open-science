@@ -55,6 +55,10 @@ export interface CompactionBlock {
   overflow?: boolean;
   /** Epoch ms, when known. */
   at?: number;
+  /** The summary the model carries on from, when known (expandable). */
+  summary?: string;
+  /** The context it summarized, in tokens, when known. */
+  tokens?: number;
 }
 
 export interface UserMessageBlock {
