@@ -96,7 +96,8 @@
     "error": {
       "paste": "无法保存粘贴内容：{{message}}",
       "addFiles": "无法添加文件：{{message}}",
-      "imageNotSent": "读不到 {{names}}，这条消息发出去时没带上这张图。"
+      "imageNotSent": "读不到 {{names}}，这条消息发出去时没带上这张图。",
+      "attachmentElsewhere": "{{names}} 是在这个对话还指向别的文件夹时加的，请移除后重新添加。"
     },
     "model": {
       "aria": "切换模型",

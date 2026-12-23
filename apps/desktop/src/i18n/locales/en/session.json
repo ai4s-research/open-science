@@ -96,7 +96,8 @@
     "error": {
       "paste": "Could not save paste: {{message}}",
       "addFiles": "Could not add files: {{message}}",
-      "imageNotSent": "Couldn't read {{names}} — the message was sent without the image."
+      "imageNotSent": "Couldn't read {{names}} — the message was sent without the image.",
+      "attachmentElsewhere": "{{names}} was added while this conversation was set to another folder. Remove it and add it again."
     },
     "model": {
       "aria": "Switch model",

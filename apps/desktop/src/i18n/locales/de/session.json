@@ -96,7 +96,8 @@
     "error": {
       "paste": "Einfügen konnte nicht gespeichert werden: {{message}}",
       "addFiles": "Dateien konnten nicht hinzugefügt werden: {{message}}",
-      "imageNotSent": "{{names}} ließ sich nicht lesen — die Nachricht wurde ohne das Bild gesendet."
+      "imageNotSent": "{{names}} ließ sich nicht lesen — die Nachricht wurde ohne das Bild gesendet.",
+      "attachmentElsewhere": "{{names}} wurde hinzugefügt, als diese Unterhaltung noch auf einen anderen Ordner zeigte. Entferne die Datei und füge sie erneut hinzu."
     },
     "model": {
       "aria": "Modell wechseln",

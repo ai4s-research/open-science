@@ -973,7 +973,7 @@ fn agent_send_limited(req: &Request, ctx: &Ctx, rest: &str) -> bool {
 /// the workspace), else the host's.
 fn req_dir(ctx: &Ctx, req: &Request) -> Result<String, String> {
     match req.query_get("dir").filter(|d| !d.is_empty()) {
-        Some(d) => session_dir(ctx, &d),
+        Some(d) => crate::runtime::session_dir(&ctx.env, &d),
         None => Ok(ws_dir(ctx)),
     }
 }
@@ -1205,7 +1205,7 @@ fn v1(stream: &mut TcpStream, req: &Request, ctx: &Ctx, rest: &str, who: &Princi
         // scripting anything (and is the same root cause as #81).
         ("POST", ["sessions"]) => {
             let dir = match json_str_field(&req.body, "directory") {
-                Some(d) if !d.trim().is_empty() => match session_dir(ctx, d.trim()) {
+                Some(d) if !d.trim().is_empty() => match crate::runtime::session_dir(&ctx.env, d.trim()) {
                     Ok(d) => d,
                     Err(e) => return respond_json(stream, 400, &err_json(&e)),
                 },
@@ -1663,7 +1663,7 @@ fn session_root(ctx: &Ctx, session_id: &str) -> Result<PathBuf, (u16, String)> {
         .pointer("/location/directory")
         .and_then(|v| v.as_str())
         .ok_or((502, "session has no directory".to_string()))?;
-    session_dir(ctx, dir).map(PathBuf::from).map_err(|e| (403, e))
+    crate::runtime::session_dir(&ctx.env, dir).map(PathBuf::from).map_err(|e| (403, e))
 }
 
 #[derive(serde::Deserialize)]
@@ -1712,31 +1712,6 @@ fn record_provenance(stream: &mut TcpStream, req: &Request, ctx: &Ctx) {
         // Mostly a path outside the session folder — the caller's input.
         Err(e) => respond_json(stream, 400, &err_json(&e)),
     }
-}
-
-/// Validate a caller-supplied session directory. Same rule as file access: it
-/// must sit under the base workspace, be the active workspace, or BE a
-/// registered project's own folder (an in-place import lives outside the base).
-/// Anything else is refused —
-/// creating a session elsewhere would point the agent at an arbitrary path.
-fn session_dir(ctx: &Ctx, dir: &str) -> Result<String, String> {
-    let canon = PathBuf::from(dir)
-        .canonicalize()
-        .map_err(|_| format!("{dir} does not exist"))?;
-    if !canon.is_dir() {
-        return Err(format!("{dir} is not a folder"));
-    }
-    let base = crate::runtime::base_workspace_dir(&ctx.env)?
-        .canonicalize()
-        .map_err(|e| e.to_string())?;
-    let active = workspace_dir(&ctx.env).ok().and_then(|p| p.canonicalize().ok());
-    if canon.starts_with(&base)
-        || active.as_ref() == Some(&canon)
-        || crate::project::is_registered_project_path(&ctx.env, &canon)
-    {
-        return Ok(crate::artifact_file::native_path(&canon));
-    }
-    Err("directory is outside the workspace".into())
 }
 
 /// Is this session's last turn still running?

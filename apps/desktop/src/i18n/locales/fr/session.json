@@ -96,7 +96,8 @@
     "error": {
       "paste": "Impossible d'enregistrer le collage : {{message}}",
       "addFiles": "Impossible d'ajouter les fichiers : {{message}}",
-      "imageNotSent": "Impossible de lire {{names}} — le message est parti sans l'image."
+      "imageNotSent": "Impossible de lire {{names}} — le message est parti sans l'image.",
+      "attachmentElsewhere": "{{names}} a été ajouté quand cette conversation pointait vers un autre dossier. Retirez-le puis ajoutez-le de nouveau."
     },
     "model": {
       "aria": "Changer de modèle",

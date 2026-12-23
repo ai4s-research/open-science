@@ -25,6 +25,12 @@ describe("imageAttachmentParts", () => {
     });
   });
 
+  it("reads each image from the session's folder, not the active one", async () => {
+    const read = vi.spyOn(artifactFile, "readArtifact").mockResolvedValue(file({}));
+    await imageAttachmentParts(["image.png"], "/ws/proj");
+    expect(read).toHaveBeenCalledWith("/ws/proj/image.png", "disk");
+  });
+
   it("reads nothing when there are no attachments", async () => {
     const read = vi.spyOn(artifactFile, "readArtifact");
     expect(await imageAttachmentParts([])).toEqual({ parts: [], dropped: [] });

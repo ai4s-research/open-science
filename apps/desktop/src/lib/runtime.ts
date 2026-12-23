@@ -585,11 +585,11 @@ interface RuntimeState {
   switchWorkspace: (
     target: ({ path: string } | { dated: string }) & { key?: string },
   ) => Promise<void>;
-  /** Ensure a brand-new draft already has its own (pinned) dated folder before
-   *  composer files are written into it — otherwise a file added to a draft
-   *  lands in the pre-send folder while send would create a different dated one,
-   *  orphaning it. No-op once a session exists or the folder is already pinned. */
-  ensureDraftWorkspace: () => Promise<void>;
+  /** The folder draft `key`'s session will be created in, made real first if
+   *  the draft has none yet (a fresh dated folder, aimed at this draft) — so a
+   *  file the composer adds now and the session the send creates share one
+   *  folder. Null in the web client, whose sessions land in the host's folder. */
+  ensureDraftWorkspace: (key?: string) => Promise<string | null>;
   openSession: (id: string) => Promise<void>;
   /** Load a session's history into its thread WITHOUT switching the foreground
    *  folder/stream — for background split panes so they show their conversation
@@ -4739,13 +4739,18 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
     await get().switchWorkspace({ path, key });
   },
 
-  ensureDraftWorkspace: async () => {
-    const s = get();
-    // A session already has its folder; a draft aimed at one reuses it on send.
-    // Only a draft with no folder of its own needs its dated folder materialized
-    // now, so composer files and the eventual session share one workspace.
-    if (!isTauri || s.currentId || s.draftWorkspaces[DRAFT_KEY]) return;
-    await get().switchWorkspace({ dated: datedWorkspaceName() });
+  ensureDraftWorkspace: async (key = DRAFT_KEY) => {
+    if (!isTauri) return null;
+    // THIS draft's slot. Each tiled pane drafts under its own `draft:<leafId>`,
+    // and the send creates the session in that slot's folder; asking the global
+    // slot instead found it unaimed, made a dated folder and wrote a paste into
+    // it, while the send went to the folder the pane was aimed at.
+    const aimed = get().draftWorkspaces[key];
+    if (aimed) return aimed;
+    await get().switchWorkspace({ dated: datedWorkspaceName(), key });
+    const made = get().draftWorkspaces[key];
+    if (!made) throw new Error(get().error ?? "Could not create a folder for this conversation.");
+    return made;
   },
 
   switchWorkspace: async (target) => {
@@ -5034,7 +5039,8 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
       // echo and the spinner must appear on click, not after a multi-MB read.
       (sid) =>
         withRetry(async () => {
-          // The web client reads attachments from the session's own folder.
+          // Attachments are read from the session's own folder — where the
+          // composer wrote them — never from whichever folder is active.
           const g = get();
           const dir = g.sessions.find((x) => x.id === sid)?.directory ?? g.workspace ?? undefined;
           const { parts, dropped } = await imageAttachmentParts(attachments ?? [], dir);

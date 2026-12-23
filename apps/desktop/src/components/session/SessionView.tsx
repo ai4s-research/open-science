@@ -1315,8 +1315,8 @@ export function SessionView({
                     : undefined
                 }
                 compactRefusal={() => compactRefusalText(eid ? useRuntimeStore.getState().threads[key]?.blocks : undefined)}
-                // Only the pane the user is looking at may take a prepared draft.
-                acceptsHandoff={focused}
+                // Only the pane the user is in takes a prepared draft or a dropped file.
+                focused={focused}
                 visible={laidOut}
                 draftKey={draftKey}
                 showWorkspaceChip={eid === null}

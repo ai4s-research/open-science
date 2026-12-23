@@ -157,6 +157,31 @@ pub fn workspace_dir(env: &Env) -> Result<PathBuf, String> {
     base_workspace_dir(env)
 }
 
+/// Validate a caller-supplied session directory. Same rule as file access: it
+/// must sit under the base workspace, be the active workspace, or BE a
+/// registered project's own folder (an in-place import lives outside the base).
+/// Anything else is refused — creating a session there, or writing a composer
+/// attachment there, would point at an arbitrary path.
+pub fn session_dir(env: &Env, dir: &str) -> Result<String, String> {
+    let canon = PathBuf::from(dir)
+        .canonicalize()
+        .map_err(|_| format!("{dir} does not exist"))?;
+    if !canon.is_dir() {
+        return Err(format!("{dir} is not a folder"));
+    }
+    let base = base_workspace_dir(env)?
+        .canonicalize()
+        .map_err(|e| e.to_string())?;
+    let active = workspace_dir(env).ok().and_then(|p| p.canonicalize().ok());
+    if canon.starts_with(&base)
+        || active.as_ref() == Some(&canon)
+        || crate::project::is_registered_project_path(env, &canon)
+    {
+        return Ok(crate::artifact_file::native_path(&canon));
+    }
+    Err("directory is outside the workspace".into())
+}
+
 /// The workspace root containing the `projects/` and `sessions/` collections.
 /// A folder the user picked in Settings wins; the default is `~/Documents/OpenScience`
 /// (no space — the agent runs shell commands against this path, and unquoted

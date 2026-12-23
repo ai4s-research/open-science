@@ -96,7 +96,8 @@
     "error": {
       "paste": "No se pudo guardar el contenido pegado: {{message}}",
       "addFiles": "No se pudieron añadir los archivos: {{message}}",
-      "imageNotSent": "No se pudo leer {{names}}: el mensaje se envió sin la imagen."
+      "imageNotSent": "No se pudo leer {{names}}: el mensaje se envió sin la imagen.",
+      "attachmentElsewhere": "{{names}} se añadió cuando esta conversación apuntaba a otra carpeta. Quítalo y vuelve a añadirlo."
     },
     "model": {
       "aria": "Cambiar de modelo",

@@ -321,7 +321,7 @@ vi.mock("@ai4s/sdk", () => {
 });
 
 import type { ArtifactBlock, ThreadBlock } from "@ai4s/shared";
-import { DRAFT_KEY, __resetStreamCoalesceForTests, adoptSourceFolder, foldEvent, rootSessionOf, useRuntimeStore } from "./runtime";
+import { DRAFT_KEY, __resetStreamCoalesceForTests, adoptSourceFolder, draftKeyFor, foldEvent, rootSessionOf, useRuntimeStore } from "./runtime";
 import { useSshStore } from "./ssh";
 import { useToastStore } from "./toast";
 import { leaves, makeLeaf, useLayoutStore } from "./layout";
@@ -1355,22 +1355,36 @@ describe("per-session workspace folders", () => {
     // or attached file lands in the same workspace the session will run in.
     useRuntimeStore.setState({ currentId: null, draftWorkspaces: {} });
     mocks.newDatedWorkspace.mockClear();
-    await useRuntimeStore.getState().ensureDraftWorkspace();
+    const made = await useRuntimeStore.getState().ensureDraftWorkspace();
     expect(mocks.newDatedWorkspace).toHaveBeenCalledTimes(1);
     // The draft is now aimed at the folder it just materialized, so the send
     // reuses it instead of creating a second one and orphaning the file.
-    expect(useRuntimeStore.getState().draftWorkspaces[DRAFT_KEY]).toMatch(
-      /^\/ws\/\d{4}-\d{2}-\d{2}-\d{4}$/,
-    );
+    expect(made).toMatch(/^\/ws\/\d{4}-\d{2}-\d{2}-\d{4}$/);
+    expect(useRuntimeStore.getState().draftWorkspaces[DRAFT_KEY]).toBe(made);
 
-    // Idempotent: a draft that already has its folder (or a live session) is left alone, so
-    // send does not create a second dated folder that would orphan the file.
+    // Idempotent: a draft that already has its folder is left alone, so send
+    // does not create a second dated folder that would orphan the file.
     mocks.newDatedWorkspace.mockClear();
-    await useRuntimeStore.getState().ensureDraftWorkspace();
+    expect(await useRuntimeStore.getState().ensureDraftWorkspace()).toBe(made);
     expect(mocks.newDatedWorkspace).not.toHaveBeenCalled();
-    useRuntimeStore.setState({ currentId: "ses_1", draftWorkspaces: {} });
-    await useRuntimeStore.getState().ensureDraftWorkspace();
+  });
+
+  it("ensureDraftWorkspace answers for the pane's own draft slot", async () => {
+    // A tiled pane aimed at a project, with the global slot unaimed: its paste
+    // belongs in the project. Asking the global slot made a dated folder and
+    // wrote the paste there, while the send created the session in the
+    // project and read a same-named older file from it.
+    const pane = draftKeyFor("p1");
+    useRuntimeStore.setState({ currentId: null, draftWorkspaces: { [pane]: "/ws/proj" } });
+    mocks.newDatedWorkspace.mockClear();
+    expect(await useRuntimeStore.getState().ensureDraftWorkspace(pane)).toBe("/ws/proj");
     expect(mocks.newDatedWorkspace).not.toHaveBeenCalled();
+
+    // An unaimed pane gets a dated folder aimed at THAT pane, not the global slot.
+    const other = draftKeyFor("p2");
+    const made = await useRuntimeStore.getState().ensureDraftWorkspace(other);
+    expect(useRuntimeStore.getState().draftWorkspaces[other]).toBe(made);
+    expect(useRuntimeStore.getState().draftWorkspaces[DRAFT_KEY]).toBeUndefined();
   });
 });
 
