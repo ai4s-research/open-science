@@ -895,8 +895,8 @@ export function SessionView({
               aria-pressed={showFiles}
             >
               <FolderOpen size={13} />
-              {/* Tiled panes are narrow — show just the icon, not the folder name. */}
-              {showToolLabels && (
+              {/* Tiled panes and the phone bar are narrow — show just the icon, not the folder name. */}
+              {showToolLabels && !toolSlot && (
                 <span className="max-w-[160px] truncate">
                   {sessionDir ? baseName(sessionDir) : t("live.filesToggle.default")}
                 </span>
@@ -1201,7 +1201,8 @@ export function SessionView({
           ref={composerRef}
           className={cn(
             "pointer-events-none absolute inset-x-0 bottom-0 z-10",
-            solo ? "px-8 pb-5 pt-8" : "px-2.5 pb-3 pt-7",
+            // No side padding here: the column below has the messages' own.
+            solo ? "pb-5 pt-8" : "pb-3 pt-7",
           )}
         >
           {/* Frosted-glass layer BEHIND the input: a light tint + blur that both
