@@ -821,20 +821,29 @@ pub fn add_binary_to_workspace(
     write_new_file(&attach_dir(env, dir.as_deref())?, &filename, &bytes)
 }
 
-/// The folder a composer attachment is written to and discarded from: `dir`,
-/// the folder of the conversation it is for, checked like any caller-supplied
-/// session folder; the active workspace only when no folder is named.
+/// The folder a desktop composer attachment is written to and discarded from:
+/// `dir`, the folder of the conversation it is for; the active workspace only
+/// when no folder is named.
 ///
 /// Named because the active workspace is ONE folder for the whole window, while
 /// each pane's conversation has its own. Writing to the active one put a paste
 /// into whatever folder the window was last on; the send then read `image.png`
 /// from the conversation's folder, and an older file of that name there went
 /// to the model in place of the picture the user had pasted.
+///
+/// Any existing folder is accepted, as `set_workspace` accepts it: a draft can
+/// be aimed at any folder the user picks, registered as a project or not, and
+/// its session runs there. The gateway, which a browser reaches, has its own
+/// stricter `attach_dir`.
 pub fn attach_dir(env: &Env, dir: Option<&str>) -> Result<PathBuf, String> {
-    match dir.filter(|d| !d.trim().is_empty()) {
-        Some(d) => crate::runtime::session_dir(env, d.trim()).map(PathBuf::from),
-        None => workspace_dir(env),
+    let Some(dir) = dir.map(str::trim).filter(|d| !d.is_empty()) else {
+        return workspace_dir(env);
+    };
+    let dir = PathBuf::from(dir);
+    if !dir.is_absolute() || !dir.is_dir() {
+        return Err(format!("{} is not a folder", dir.display()));
     }
+    Ok(dir)
 }
 
 /// Write `bytes` into the root of `dir` under the base name of `filename`
@@ -1412,7 +1421,8 @@ mod tests {
     /// The desktop composer's attachments go to the conversation's own folder
     /// when it is named, not to the active workspace — which may be another
     /// conversation's, holding an older file of the same name that the send
-    /// would then read in place of the paste. Never outside the workspace.
+    /// would then read in place of the paste. The named folder may be one the
+    /// user picked anywhere, not a project and not active.
     #[test]
     fn desktop_attachments_go_to_the_named_conversation_folder() {
         use crate::env::Env;
@@ -1421,7 +1431,7 @@ mod tests {
         std::fs::create_dir_all(root.join("runtime")).unwrap();
         let env = Env::new(root.clone(), root.join("res"), None, "0.0.0".into());
         let base = root.join("base");
-        let (active, mine) = (base.join("sessions/active"), base.join("sessions/mine"));
+        let (active, mine) = (base.join("sessions/active"), root.join("picked"));
         std::fs::create_dir_all(&active).unwrap();
         std::fs::create_dir_all(&mine).unwrap();
         crate::runtime::set_workspace_base(&env, base.to_string_lossy().to_string()).unwrap();
@@ -1443,10 +1453,12 @@ mod tests {
         super::discard_workspace_file(&env, "image.png".into(), named).unwrap();
         assert!(!mine.join("image.png").exists() && active.join("image.png").exists());
 
-        // A folder outside the workspace is refused.
-        let outside = Some(root.to_string_lossy().to_string());
-        assert!(super::add_text_to_workspace(&env, "a.txt".into(), "x".into(), outside).is_err());
-        assert!(!root.join("a.txt").exists());
+        // Only an existing folder, named by its full path.
+        let gone = root.join("gone");
+        for bad in ["picked".to_string(), gone.to_string_lossy().to_string()] {
+            assert!(super::add_text_to_workspace(&env, "a.txt".into(), "x".into(), Some(bad)).is_err());
+        }
+        assert!(!gone.exists() && !mine.join("a.txt").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 
