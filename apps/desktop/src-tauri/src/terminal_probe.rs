@@ -70,6 +70,10 @@ pub struct AgentProbe {
     /// The account folder the agent runs as; None for its own sign-in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account_home: Option<String>,
+    /// The flags it was started with that set how much it may do without
+    /// asking (`mode_flags`), for its resume to start it the same way.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
 }
 
 /// The account folders added in Settings, per agent.
@@ -585,7 +589,88 @@ fn follow(
     Some(names)
 }
 
+/// The flags of each agent that set how much it may do without asking: its
+/// permission or approval mode and sandbox. `true`: the flag takes a value.
+/// Only these go into a resume. Anything else on the command line (a prompt, a
+/// model, a folder, `--resume` itself) belonged to that one start.
+fn mode_flags_of(kind: &str) -> &'static [(&'static str, bool)] {
+    match kind {
+        "claude" => &[
+            ("--dangerously-skip-permissions", false),
+            ("--allow-dangerously-skip-permissions", false),
+            ("--permission-mode", true),
+        ],
+        "codex" => &[
+            ("--yolo", false),
+            ("--dangerously-bypass-approvals-and-sandbox", false),
+            ("--approve-for-me", false),
+            ("--ask-for-approval", true),
+            ("-a", true),
+            ("--sandbox", true),
+            ("-s", true),
+        ],
+        "agy" => &[("--dangerously-skip-permissions", false), ("--mode", true), ("--sandbox", false)],
+        // pi has no permission modes.
+        _ => &[],
+    }
+}
+
+/// `kind`'s mode flags in `argv`, each once, with its value. Every argument is
+/// also split on spaces: an agent that renames its process (Claude Code) can
+/// leave its whole command line in one. A value that is not a plain word is
+/// dropped with its flag, since the resume types it into a shell.
+fn mode_flags(kind: &str, argv: &[String]) -> Vec<String> {
+    let known = mode_flags_of(kind);
+    let tokens: Vec<&str> = argv.iter().flat_map(|a| a.split_whitespace()).collect();
+    let plain = |v: &str| !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    let mut kept: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        let (name, inline) = match tokens[i].split_once('=') {
+            Some((name, value)) => (name, Some(value)),
+            None => (tokens[i], None),
+        };
+        i += 1;
+        let Some(&(flag, takes_value)) = known.iter().find(|(f, _)| *f == name) else {
+            continue;
+        };
+        let value = if takes_value {
+            // The next argument is the value unless it is the next flag.
+            let value = match inline {
+                Some(v) => v,
+                None => match tokens.get(i) {
+                    Some(v) if !v.starts_with('-') => {
+                        i += 1;
+                        *v
+                    }
+                    _ => continue,
+                },
+            };
+            if !plain(value) {
+                continue;
+            }
+            Some(value)
+        } else if inline.is_some() {
+            continue;
+        } else {
+            None
+        };
+        if !kept.iter().any(|k| k == flag) {
+            kept.push(flag.to_string());
+            kept.extend(value.map(str::to_string));
+        }
+    }
+    kept
+}
+
 fn agent_of(pid: u32, accounts: &Accounts) -> Option<AgentProbe> {
+    let mut agent = session_in(pid, accounts)?;
+    agent.args = mode_flags(agent.kind, &platform::process_args(pid));
+    Some(agent)
+}
+
+/// The agent session process `pid` runs, without its flags.
+fn session_in(pid: u32, accounts: &Accounts) -> Option<AgentProbe> {
     if let Some((session_id, cwd, account_home)) = claude_session_of(pid, &accounts.claude) {
         let title = claude_title(&session_id, cwd.as_deref());
         return Some(AgentProbe {
@@ -593,6 +678,7 @@ fn agent_of(pid: u32, accounts: &Accounts) -> Option<AgentProbe> {
             session_id,
             title,
             account_home,
+            args: Vec::new(),
         });
     }
     if platform::process_name(pid).is_some_and(|name| is_codex_name(&name)) {
@@ -601,6 +687,7 @@ fn agent_of(pid: u32, accounts: &Accounts) -> Option<AgentProbe> {
             title: codex_title(&session_id, account.as_deref()),
             session_id,
             account_home: account.map(|a| a.display().to_string()),
+            args: Vec::new(),
         });
     }
     if platform::process_name(pid).is_some_and(|name| name == "agy") {
@@ -609,10 +696,11 @@ fn agent_of(pid: u32, accounts: &Accounts) -> Option<AgentProbe> {
             session_id,
             title: None,
             account_home: None,
+            args: Vec::new(),
         });
     }
     if let Some((session_id, title)) = pi_session_of(pid) {
-        return Some(AgentProbe { kind: "pi", session_id, title, account_home: None });
+        return Some(AgentProbe { kind: "pi", session_id, title, account_home: None, args: Vec::new() });
     }
     None
 }
@@ -881,6 +969,47 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_resume_keeps_only_the_flags_that_set_the_permission_mode() {
+        let flags = |kind: &str, line: &[&str]| {
+            mode_flags(kind, &line.iter().map(|a| a.to_string()).collect::<Vec<_>>())
+        };
+        // Claude Code: the bypass and an explicit mode, in both value forms;
+        // the prompt, the model and `--resume` itself stay behind.
+        assert_eq!(
+            flags("claude", &["claude", "--model", "opus", "--dangerously-skip-permissions", "--resume", "abc", "fix it"]),
+            ["--dangerously-skip-permissions"]
+        );
+        assert_eq!(flags("claude", &["claude", "--permission-mode", "acceptEdits"]), ["--permission-mode", "acceptEdits"]);
+        assert_eq!(flags("claude", &["claude", "--permission-mode=plan"]), ["--permission-mode", "plan"]);
+        // A renamed process can hold its whole command line in one argument,
+        // and repeat it: each flag still comes out once.
+        assert_eq!(
+            flags("claude", &["claude --dangerously-skip-permissions --resume abcclaude --dangerously-skip-permissions"]),
+            ["--dangerously-skip-permissions"]
+        );
+        // Codex: `--yolo`, and the approval and sandbox options long or short.
+        assert_eq!(flags("codex", &["/usr/bin/node", "/opt/codex.js", "--yolo"]), ["--yolo"]);
+        assert_eq!(
+            flags("codex", &["codex", "-a", "never", "--sandbox", "danger-full-access", "-m", "gpt"]),
+            ["-a", "never", "--sandbox", "danger-full-access"]
+        );
+        // Antigravity: the bypass and its execution mode.
+        assert_eq!(
+            flags("agy", &["agy", "--mode", "auto", "--dangerously-skip-permissions"]),
+            ["--mode", "auto", "--dangerously-skip-permissions"]
+        );
+        // pi has no modes; another agent's flag means nothing here.
+        assert!(flags("pi", &["pi", "--dangerously-skip-permissions"]).is_empty());
+        assert!(flags("codex", &["codex", "--dangerously-skip-permissions"]).is_empty());
+        // The resume types these into a shell: a value that is not a plain
+        // word goes, with its flag; so does a flag missing its value.
+        assert!(flags("claude", &["claude", "--permission-mode", "plan;rm -rf ~"]).is_empty());
+        assert!(flags("claude", &["claude", "--permission-mode=$(id)"]).is_empty());
+        assert!(flags("codex", &["codex", "-a"]).is_empty());
+        assert_eq!(flags("codex", &["codex", "-s", "--yolo"]), ["--yolo"]);
+    }
 
     #[test]
     fn reads_the_session_from_a_pi_session_file() {
@@ -1154,21 +1283,28 @@ mod tests {
 
     /// Identify the agent in a REAL running process: `OSD_PROBE_PID=<pid>
     /// cargo test -p ai4s-workbench live_agent -- --ignored --nocapture`.
+    /// `OSD_PROBE_DATA=<the app's data folder>` adds its accounts, as the app does.
     #[test]
     #[ignore]
     fn live_agent_of_a_running_process() {
+        use osd_core::agent_accounts::{homes, AgentKind};
         let pid: u32 = std::env::var("OSD_PROBE_PID")
             .expect("OSD_PROBE_PID")
             .parse()
             .unwrap();
+        let accounts = std::env::var_os("OSD_PROBE_DATA").map_or_else(Accounts::default, |data| {
+            let data = PathBuf::from(data);
+            Accounts { claude: homes(&data, AgentKind::Claude), codex: homes(&data, AgentKind::Codex) }
+        });
+        let agent = agent_of(pid, &accounts);
         eprintln!(
             "name={:?} cwd={:?} children={:?} agent={:?}",
             platform::process_name(pid),
             platform::process_cwd(pid),
             platform::children(pid),
-            agent_of(pid, &Accounts::default())
+            agent
         );
-        assert!(agent_of(pid, &Accounts::default()).is_some());
+        assert!(agent.is_some());
     }
 
     #[test]
@@ -1365,6 +1501,7 @@ mod tests {
                 session_id: "claude-e2e-id".into(),
                 title: Some("Fix the build".into()),
                 account_home: None,
+                args: Vec::new(),
             })
         );
         assert_eq!(
@@ -1396,6 +1533,7 @@ mod tests {
                 session_id: "codex-e2e-id".into(),
                 title: Some("Review the parser".into()),
                 account_home: None,
+                args: Vec::new(),
             })
         );
 
