@@ -96,7 +96,8 @@
     "error": {
       "paste": "Could not save paste: {{message}}",
       "addFiles": "Could not add files: {{message}}",
-      "imageNotSent": "Couldn't read {{names}} — the message was sent without the image."
+      "imageNotSent": "Couldn't read {{names}} — the message was sent without the image.",
+      "attachmentElsewhere": "{{names}} was added while this conversation was set to another folder. Remove it and add it again."
     },
     "model": {
       "aria": "Switch model",
@@ -516,6 +517,11 @@
   },
   "historyRetry": "Retry",
   "compaction": {
+    "title": "Compact context",
+    "running": "Compacting…",
+    "written": "{{chars}} characters of summary written",
+    "summarized": "~{{tokens}} tokens summarized",
+    "expand": "View the summary",
     "label": "Context compacted",
     "autoBody": "The runtime summarized the earlier turns to stay inside this model's context window, and the conversation continued here.",
     "manualBody": "You asked the runtime to summarize the earlier turns; the conversation continued here.",

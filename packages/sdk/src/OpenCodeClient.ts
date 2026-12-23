@@ -245,6 +245,17 @@ function messageErrorText(error: unknown): string | undefined {
   return (error as { type?: string } | undefined)?.type === "aborted" ? ABORTED_TEXT : errorText(error);
 }
 
+/** What a finished compaction says about itself: its summary, and the context
+ *  it read (the prompt of the summarizing call). Either may be missing. */
+function compactionFacts(summary: unknown, tokens: unknown): { summary?: string; tokens?: number } {
+  const t = tokens as { input?: number; cache?: { read?: number; write?: number } } | undefined;
+  const read = (t?.input ?? 0) + (t?.cache?.read ?? 0) + (t?.cache?.write ?? 0);
+  return {
+    ...(typeof summary === "string" && summary ? { summary } : {}),
+    ...(read > 0 ? { tokens: read } : {}),
+  };
+}
+
 /** The `action` a retry status may carry, kept only when it has the one field
  *  the app decides anything on. Every other field is optional and passed
  *  through as-is when it is a string, so a runtime that adds one loses
@@ -364,6 +375,7 @@ interface WireMessage {
   output?: { output?: string };
   // compaction
   reason?: string;
+  summary?: string;
 }
 
 interface WireForm {
@@ -550,7 +562,7 @@ export function toHistory(wire: WireMessage[]): HistoryMessage[] {
           role: "user",
           id: m.id,
           ...(created ? { created } : {}),
-          parts: [{ type: "compaction", auto: m.reason !== "manual" }],
+          parts: [{ type: "compaction", auto: m.reason !== "manual", ...compactionFacts(m.summary, m.tokens) }],
         });
         break;
       case "idle":
@@ -2168,8 +2180,20 @@ export class OpenCodeClient extends BaseAgentRuntime implements AgentRuntime {
         this.toolCalls.delete(id);
         break;
       }
+      case "session.compaction.started":
+        this.emit({ type: "session.compacting", sessionId, auto: d.reason !== "manual" });
+        break;
+      case "session.compaction.delta":
+        if (typeof d.text === "string" && d.text)
+          this.emit({ type: "session.compaction.progress", sessionId, chars: d.text.length });
+        break;
       case "session.compaction.ended":
-        this.emit({ type: "session.compacted", sessionId, auto: d.reason !== "manual" });
+        this.emit({
+          type: "session.compacted",
+          sessionId,
+          auto: d.reason !== "manual",
+          ...compactionFacts(d.text, d.tokens),
+        });
         break;
       case "session.compaction.failed":
         this.emit({ type: "error", sessionId, message: errorText(d.error) ?? "Compaction failed" });

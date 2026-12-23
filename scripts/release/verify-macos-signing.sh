@@ -36,7 +36,7 @@ if [[ -z "$app_team" || "$app_team" == "not set" ]]; then
 fi
 verify_developer_id "$app_path" "$app_team"
 
-for sidecar in opencode uv agent-browser; do
+for sidecar in osd-opencode osd-uv osd-agent-browser; do
   sidecar_path="$app_path/Contents/MacOS/$sidecar"
   if [[ ! -x "$sidecar_path" ]]; then
     echo "missing executable sidecar: $sidecar_path" >&2

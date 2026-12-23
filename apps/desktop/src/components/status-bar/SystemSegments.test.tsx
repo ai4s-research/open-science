@@ -121,6 +121,32 @@ describe("what the workbench is costing", () => {
     expect(panel.queryByText("0% CPU")).not.toBeInTheDocument();
   });
 
+  it("names a terminal row as its pane header does, with its Screen", async () => {
+    useLayoutStore.setState({
+      groups: [
+        {
+          id: "g1",
+          name: "WX 影响力",
+          focusedLeafId: "p7",
+          zoomedLeafId: null,
+          tree: {
+            kind: "leaf",
+            id: "p7",
+            content: { kind: "terminal", agent: { kind: "claude", sessionId: "s1", running: true, title: "选词" } },
+          },
+        },
+      ],
+    } as never);
+    render(<ResourceSegment />);
+    await userEvent.click(await screen.findByRole("button", { name: "Resources" }));
+    const panel = within(await screen.findByRole("dialog"));
+
+    // Not `cargo` or `/bin/zsh`: the session's title, and where it lives.
+    expect(panel.getByText("选词")).toBeInTheDocument();
+    expect(panel.getByText("WX 影响力")).toBeInTheDocument();
+    useLayoutStore.setState({ groups: [] } as never);
+  });
+
   it("rounds to MB below a gigabyte", () => {
     expect(formatBytes(840 * 1024 * 1024)).toBe("840 MB");
   });

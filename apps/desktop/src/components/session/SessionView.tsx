@@ -58,6 +58,7 @@ import { IconBranchOutlineRegular } from "@/components/icons/dsh";
 import { SubagentPane } from "@/components/thread/SubagentPane";
 import { SelectionActions } from "@/components/thread/SelectionActions";
 import { Elapsed } from "@/components/thread/ToolGroup";
+import { CompactingRow } from "@/components/thread/CompactionRow";
 import { LiveLine, latestLine } from "@/components/thread/LiveLine";
 import { Composer } from "@/components/thread/Composer";
 import { QueueDock } from "@/components/thread/QueueDock";
@@ -895,8 +896,8 @@ export function SessionView({
               aria-pressed={showFiles}
             >
               <FolderOpen size={13} />
-              {/* Tiled panes are narrow — show just the icon, not the folder name. */}
-              {showToolLabels && (
+              {/* Tiled panes and the phone bar are narrow — show just the icon, not the folder name. */}
+              {showToolLabels && !toolSlot && (
                 <span className="max-w-[160px] truncate">
                   {sessionDir ? baseName(sessionDir) : t("live.filesToggle.default")}
                 </span>
@@ -1201,7 +1202,8 @@ export function SessionView({
           ref={composerRef}
           className={cn(
             "pointer-events-none absolute inset-x-0 bottom-0 z-10",
-            solo ? "px-8 pb-5 pt-8" : "px-2.5 pb-3 pt-7",
+            // No side padding here: the column below has the messages' own.
+            solo ? "pb-5 pt-8" : "pb-3 pt-7",
           )}
         >
           {/* Frosted-glass layer BEHIND the input: a light tint + blur that both
@@ -1256,7 +1258,9 @@ export function SessionView({
                 onRunCommand={(n, a) => void onRunCommand(n, a)}
                 onInteract={pinEphemeral}
                 commands={composerCommands}
-                disabled={!connected || sending || compacting || webReadOnly}
+                // The runtime's own compaction runs inside a turn: typing on
+                // queues as it does for any turn. A manual one locks the box.
+                disabled={!connected || sending || (compacting && !running) || webReadOnly}
                 working={running}
                 onStop={() => void interrupt(sid ?? undefined)}
                 placeholder={
@@ -1318,8 +1322,8 @@ export function SessionView({
                     : undefined
                 }
                 compactRefusal={() => compactRefusalText(eid ? useRuntimeStore.getState().threads[key]?.blocks : undefined)}
-                // Only the pane the user is looking at may take a prepared draft.
-                acceptsHandoff={focused}
+                // Only the pane the user is in takes a prepared draft or a dropped file.
+                focused={focused}
                 visible={laidOut}
                 draftKey={draftKey}
                 showWorkspaceChip={eid === null}
@@ -1496,6 +1500,7 @@ function ThreadColumn({
   const senderOf = useMessageSenders(eid, userMessages);
   const threadHandlers = useMemo(() => ({ ...handlers, senderOf }), [handlers, senderOf]);
   const step = useRuntimeStore((s) => (eid ? (s.stepCounts[eid] ?? 0) : 0));
+  const compactProgress = useRuntimeStore((s) => (eid ? s.compactingSessions[eid] : undefined));
   const retryNotice = useRuntimeStore((s) => (eid ? s.retryNotices[eid] : undefined));
   const backgroundReview = useRuntimeStore((s) =>
     eid ? s.backgroundReviews[eid] : undefined,
@@ -1563,7 +1568,8 @@ function ThreadColumn({
       )}
       {/* Acts on a text selection anywhere in this pane's answers. */}
       {!webReadOnly && <SelectionActions sessionId={eid} />}
-      {working && (
+      {compactProgress && <CompactingRow progress={compactProgress} />}
+      {working && !compactProgress && (
         <div className="flex min-w-0 items-center gap-2 text-sm text-muted">
           {/* The agent is producing: the label itself carries the motion
               (a light travelling through its letters) and the turn's

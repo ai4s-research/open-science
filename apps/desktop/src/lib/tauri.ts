@@ -129,45 +129,56 @@ export interface AttachedFile {
   copied: boolean;
 }
 
-export async function addFilesToWorkspace(): Promise<AttachedFile[]> {
+/* Each attach command takes `dir`, the folder of the conversation the file is
+ * for; without one it lands in the active workspace. */
+
+export async function addFilesToWorkspace(dir?: string): Promise<AttachedFile[]> {
   if (!isTauri) return [];
   const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<AttachedFile[]>("add_files_to_workspace");
+  return invoke<AttachedFile[]>("add_files_to_workspace", { dir });
 }
 
 /**
  * Write text into the workspace as a file (desktop only), deduplicating the
  * name on collision. Returns the actual file name written.
  */
-export async function addTextToWorkspace(filename: string, content: string): Promise<string> {
+export async function addTextToWorkspace(
+  filename: string,
+  content: string,
+  dir?: string,
+): Promise<string> {
   if (!isTauri) throw new Error("not running in the desktop app");
   const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<string>("add_text_to_workspace", { filename, content });
+  return invoke<string>("add_text_to_workspace", { filename, content, dir });
 }
 
 /** Write binary content (base64) into the workspace as `filename` (deduplicated).
  *  Used for pasted images. Returns the actual name written. */
-export async function addBinaryToWorkspace(filename: string, base64: string): Promise<string> {
+export async function addBinaryToWorkspace(
+  filename: string,
+  base64: string,
+  dir?: string,
+): Promise<string> {
   if (!isTauri) throw new Error("not running in the desktop app");
   const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<string>("add_binary_to_workspace", { filename, base64 });
+  return invoke<string>("add_binary_to_workspace", { filename, base64, dir });
 }
 
 /** Copy explicit local file paths into the workspace (deduplicated). Used by
  *  drag-and-drop. Returns the names written. */
-export async function addPathsToWorkspace(paths: string[]): Promise<AttachedFile[]> {
+export async function addPathsToWorkspace(paths: string[], dir?: string): Promise<AttachedFile[]> {
   if (!isTauri) return [];
   const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<AttachedFile[]>("add_paths_to_workspace", { paths });
+  return invoke<AttachedFile[]>("add_paths_to_workspace", { paths, dir });
 }
 
 /** Delete a file the composer copied in, when its chip is removed before the
  *  message is sent. Root-level names only — the backend refuses anything else,
  *  because only a copy lands there. */
-export async function discardWorkspaceFile(name: string): Promise<void> {
+export async function discardWorkspaceFile(name: string, dir?: string): Promise<void> {
   if (!isTauri) return;
   const { invoke } = await import("@tauri-apps/api/core");
-  await invoke("discard_workspace_file", { name });
+  await invoke("discard_workspace_file", { name, dir });
 }
 
 /**

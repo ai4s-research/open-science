@@ -49,6 +49,8 @@ import { REPAINT_START, readRepaint, spliceRepaint, type Repaint } from "./termi
 import { readCopiedFiles } from "./terminalPaste";
 import { installTapToType } from "./terminalTouch";
 import { PANE_MENU_ATTR } from "@/components/session/mobileChrome";
+import { deferPausedSelectionRepaint, terminalGpu } from "./terminalGpu";
+import { keepInputMethodOutOfDrags } from "./terminalSelect";
 
 /**
  * A real shell in a pane.
@@ -263,6 +265,9 @@ export function TerminalPane({
       });
       term.open(container);
       const untouch = installTapToType(container, term.textarea);
+      const undrag = term.textarea
+        ? keepInputMethodOutOfDrags(container, term.textarea, () => term.focus())
+        : () => {};
       // Files copied in Finder or Explorer reach the paste event with no
       // usable text, so xterm pasted nothing: paste their paths instead.
       // Caught before xterm's own listener; text pastes are left to it.
@@ -305,15 +310,14 @@ export function TerminalPane({
       container.addEventListener("input", onInput, true);
       // GPU renderer, as in VS Code and Orca: box-drawing and block characters
       // are drawn as exact cell-sized shapes instead of font glyphs, so rules
-      // and borders join up as in a native terminal. Without WebGL, or once
-      // the GPU drops the context, xterm falls back to its DOM renderer.
-      try {
-        const webgl = new WebglAddon();
-        webgl.onContextLoss(() => webgl.dispose());
-        term.loadAddon(webgl);
-      } catch {
-        // No WebGL here; the DOM renderer is already in place.
-      }
+      // and borders join up as in a native terminal. Only while its Screen is
+      // the one on display: the WebView has 16 contexts for every terminal of
+      // every Screen (see terminalGpu). Elsewhere, xterm's DOM renderer.
+      deferPausedSelectionRepaint(term);
+      const gpu = terminalGpu(term, () => new WebglAddon());
+      const syncGpu = () => (onActiveScreen(leafId) ? gpu.attach() : gpu.release());
+      syncGpu();
+      const unwatchScreen = useLayoutStore.subscribe(syncGpu);
       if (isOnDisplay(container)) fit.fit();
       // Where the shell is NOW (the layout follows it, see `recordTerminal`),
       // so a relative path printed after a `cd` resolves where it should.
@@ -340,6 +344,8 @@ export function TerminalPane({
         );
         unopened = () => {
           clearTimeout(retry);
+          unwatchScreen();
+          gpu.release();
           term.dispose();
           container.remove();
         };
@@ -640,11 +646,14 @@ export function TerminalPane({
           container.removeEventListener("paste", onPaste, true);
           container.removeEventListener("input", onInput, true);
           untouch();
+          undrag();
           clearTimeout(pasteWait);
           input.dispose();
           links.dispose();
           observer.disconnect();
           themeWatch.disconnect();
+          unwatchScreen();
+          gpu.release();
           if (queued) cancelAnimationFrame(queued);
           clearTimeout(settle);
           clearInterval(stuckCheck);
@@ -1037,6 +1046,14 @@ const TERMINAL_OPTIONS = {
  */
 function isOnDisplay(el: HTMLElement): boolean {
   return el.isConnected && el.clientWidth > 0 && el.clientHeight > 0 && (el.checkVisibility?.() ?? true);
+}
+
+/** Whether a terminal's pane is on the Screen on display. A pane in no Screen
+ *  (the single-session view of the web and the phone) is on display. */
+function onActiveScreen(leafId: string): boolean {
+  const { groups, activeGroupId } = useLayoutStore.getState();
+  const home = groups.find((g) => g.tree && findLeaf(g.tree, leafId));
+  return !home || home.id === activeGroupId;
 }
 
 /** Waits for the terminal's own font before a terminal opens. xterm measures

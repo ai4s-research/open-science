@@ -519,10 +519,17 @@ describe("compaction", () => {
     await client.sendPrompt(sessionId, "compact the context");
     await waitFor(() => events.some((e) => e.type === "session.idle"));
     expect(events.filter((e) => e.type === "session.compacted")).toEqual([
-      { type: "session.compacted", sessionId: "ses_mock", auto: true },
+      { type: "session.compacted", sessionId: "ses_mock", auto: true, summary: "summary", tokens: 520_000 },
+    ]);
+    // Its start and the summary's progress come first, so a long one shows it is moving.
+    expect(events.filter((e) => e.type.startsWith("session.compact"))).toEqual([
+      { type: "session.compacting", sessionId: "ses_mock", auto: true },
+      { type: "session.compaction.progress", sessionId: "ses_mock", chars: 4 },
+      { type: "session.compaction.progress", sessionId: "ses_mock", chars: 3 },
+      { type: "session.compacted", sessionId: "ses_mock", auto: true, summary: "summary", tokens: 520_000 },
     ]);
     const history = await client.getMessages(sessionId);
-    expect(history[0]).toMatchObject({ role: "user", parts: [{ type: "compaction", auto: true }] });
+    expect(history[0]).toMatchObject({ role: "user", parts: [{ type: "compaction", auto: true, summary: "summary", tokens: 520_000 }] });
     client.close();
   });
 

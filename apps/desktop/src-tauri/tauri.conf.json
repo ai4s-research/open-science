@@ -35,9 +35,9 @@
     "active": true,
     "targets": "all",
     "externalBin": [
-      "binaries/opencode",
-      "binaries/uv",
-      "binaries/agent-browser",
+      "binaries/osd-opencode",
+      "binaries/osd-uv",
+      "binaries/osd-agent-browser",
       "binaries/osd"
     ],
     "macOS": {

@@ -61,6 +61,10 @@ export interface TerminalAgent {
    *  rather than the agent's own login. The resume command sets the account's
    *  env var so the agent finds the session in the right folder. */
   accountHome?: string;
+  /** The flags it was started with that set its permission mode
+   *  (`--dangerously-skip-permissions`, Codex's `--yolo`…), so a resume starts
+   *  it the same way rather than back at the agent's default. */
+  args?: string[];
 }
 
 /** The terminal agents whose sessions the app can resume and move. */
@@ -83,25 +87,30 @@ export function terminalName(content: { name?: string; agent?: TerminalAgent }, 
 /** `TerminalAgentKind` → `AccountKind` for the agents that have accounts. */
 const AGENT_ACCOUNT_KIND: Partial<Record<TerminalAgentKind, AccountKind>> = { claude: "claude", codex: "codex" };
 
-/** The command that resumes `agent`'s session in a shell, or null when the
- *  session id is not a plain id. When the session ran on an added account, the
- *  command sets that account's env so the agent finds the session. */
+/** The command that resumes `agent`'s session in a shell, with the flags it
+ *  was started with, or null when the session id is not a plain id. When the
+ *  session ran on an added account, the command sets that account's env so the
+ *  agent finds the session. */
 export function resumeCommand(agent: TerminalAgent): string | null {
-  if (!/^[A-Za-z0-9_-]+$/.test(agent.sessionId)) return null;
+  const plain = /^[A-Za-z0-9_-]+$/;
+  if (!plain.test(agent.sessionId)) return null;
+  // Typed into a shell: only plain words, as the probe reports them.
+  const flags = (agent.args ?? []).every((a) => plain.test(a)) ? (agent.args ?? []) : [];
+  const mode = flags.map((a) => `${a} `).join("");
   let cmd: string;
   switch (agent.kind) {
     case "claude":
-      cmd = `claude --resume ${agent.sessionId}`;
+      cmd = `claude ${mode}--resume ${agent.sessionId}`;
       break;
     case "codex":
-      cmd = `codex resume ${agent.sessionId}`;
+      cmd = `codex resume ${mode}${agent.sessionId}`;
       break;
     case "pi":
-      cmd = `pi --session ${agent.sessionId}`;
+      cmd = `pi ${mode}--session ${agent.sessionId}`;
       break;
     case "agy":
       // As Orca resumes Antigravity (agent-resume-argv.ts).
-      cmd = `agy --conversation ${agent.sessionId}`;
+      cmd = `agy ${mode}--conversation ${agent.sessionId}`;
       break;
   }
   const kind = agent.accountHome && AGENT_ACCOUNT_KIND[agent.kind];
@@ -114,7 +123,13 @@ export function resumeCommand(agent: TerminalAgent): string | null {
 /** What `terminal_probe` reports for one terminal (see terminal_probe.rs). */
 export interface TerminalProbe {
   cwd: string | null;
-  agent: { kind: TerminalAgent["kind"]; sessionId: string; title?: string; accountHome?: string } | null;
+  agent: {
+    kind: TerminalAgent["kind"];
+    sessionId: string;
+    title?: string;
+    accountHome?: string;
+    args?: string[];
+  } | null;
   /** The shell started before terminals followed the accounts chosen in Settings. */
   predatesAccounts?: boolean;
 }
@@ -135,7 +150,8 @@ function isTerminalAgent(v: unknown): v is TerminalAgent {
     typeof a.sessionId === "string" &&
     typeof a.running === "boolean" &&
     (a.title === undefined || typeof a.title === "string") &&
-    (a.accountHome === undefined || typeof a.accountHome === "string")
+    (a.accountHome === undefined || typeof a.accountHome === "string") &&
+    (a.args === undefined || (Array.isArray(a.args) && a.args.every((x) => typeof x === "string")))
   );
 }
 
@@ -671,7 +687,8 @@ function sameAgent(a: TerminalAgent | undefined, b: TerminalAgent | undefined): 
     a.sessionId === b.sessionId &&
     a.running === b.running &&
     a.title === b.title &&
-    a.accountHome === b.accountHome
+    a.accountHome === b.accountHome &&
+    (a.args ?? []).join(" ") === (b.args ?? []).join(" ")
   );
 }
 

@@ -108,13 +108,20 @@ export function startMockOpenCode(port = 0): Promise<MockOpenCode> {
   const streamCompactedTurn = (sessionID: string) => {
     push("session.execution.started", { sessionID }, false);
     push("session.compaction.started", { sessionID, reason: "auto" });
-    push("session.compaction.ended", { sessionID, reason: "auto", text: "summary" });
+    push("session.compaction.delta", { sessionID, text: "summ" }, false);
+    push("session.compaction.delta", { sessionID, text: "ary" }, false);
+    push("session.compaction.ended", {
+      sessionID,
+      reason: "auto",
+      text: "summary",
+      tokens: { input: 500_000, output: 900, reasoning: 0, cache: { read: 20_000, write: 0 } },
+    });
     push("session.step.started", { sessionID, agent: "build", assistantMessageID: "m3", started: 1 });
     push("session.text.ended", { sessionID, assistantMessageID: "m3", ordinal: 0, text: "Carrying on." });
     push("session.step.ended", { sessionID, assistantMessageID: "m3", finish: "stop", tokens: tokens(5), cost: 0 });
     push("session.execution.succeeded", { sessionID }, false);
     messages[sessionID] = [
-      { id: "mc", type: "compaction", status: "completed", reason: "auto", summary: "summary", time: { created: 1 } },
+      { id: "mc", type: "compaction", status: "completed", reason: "auto", summary: "summary", time: { created: 1 }, tokens: { input: 500_000, output: 900, reasoning: 0, cache: { read: 20_000, write: 0 } } },
       { id: "m3", type: "assistant", agent: "build", time: { created: 2, completed: 3 }, content: [{ type: "text", text: "Carrying on." }] },
       { id: "msg_idle", type: "idle", time: { created: 4 }, outcome: "succeeded" },
     ];

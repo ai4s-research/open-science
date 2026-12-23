@@ -96,7 +96,8 @@
     "error": {
       "paste": "No se pudo guardar el contenido pegado: {{message}}",
       "addFiles": "No se pudieron añadir los archivos: {{message}}",
-      "imageNotSent": "No se pudo leer {{names}}: el mensaje se envió sin la imagen."
+      "imageNotSent": "No se pudo leer {{names}}: el mensaje se envió sin la imagen.",
+      "attachmentElsewhere": "{{names}} se añadió cuando esta conversación apuntaba a otra carpeta. Quítalo y vuelve a añadirlo."
     },
     "model": {
       "aria": "Cambiar de modelo",
@@ -516,6 +517,11 @@
   },
   "historyRetry": "Reintentar",
   "compaction": {
+    "title": "Compactar contexto",
+    "running": "Compactando…",
+    "written": "{{chars}} caracteres de resumen",
+    "summarized": "~{{tokens}} tokens resumidos",
+    "expand": "Ver el resumen",
     "label": "Contexto compactado",
     "autoBody": "El entorno resumió los turnos anteriores para no salirse de la ventana de contexto del modelo, y la conversación siguió aquí.",
     "manualBody": "Pediste resumir los turnos anteriores; la conversación siguió aquí.",

@@ -126,6 +126,14 @@ Common options
 ";
 
 fn main() {
+    // The browser connector's command runs `<this binary> --browser-mcp …`
+    // (opencode_config::ensure_browser_mcp_proxy names the running executable),
+    // so a headless server's connector reaches this entry point exactly as the
+    // desktop's reaches the app's. Same raw arguments, before any parsing.
+    let mut raw = std::env::args_os().skip(1);
+    if raw.next().as_deref() == Some(std::ffi::OsStr::new(osd_core::browser_mcp_proxy::PROXY_FLAG)) {
+        std::process::exit(osd_core::browser_mcp_proxy::run(raw.collect()));
+    }
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let args = match Args::parse(argv) {
         Ok(a) => a,

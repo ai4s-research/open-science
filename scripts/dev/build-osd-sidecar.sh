@@ -12,7 +12,7 @@
 # almost nothing.
 #
 # Tauri strips the target triple when it bundles, so inside the app `osd` sits
-# under its plain name next to `opencode` — exactly the layout it expects.
+# under its plain name next to `osd-opencode` — exactly the layout it expects.
 set -euo pipefail
 
 target="${1:?usage: build-osd-sidecar.sh <rust-target>}"

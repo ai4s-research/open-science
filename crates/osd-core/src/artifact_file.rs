@@ -791,17 +791,21 @@ pub fn add_text_to_workspace(
     env: &Env,
     filename: String,
     content: String,
+    dir: Option<String>,
 ) -> Result<String, String> {
-    write_new_file(&workspace_dir(env)?, &filename, content.as_bytes())
+    write_new_file(&attach_dir(env, dir.as_deref())?, &filename, content.as_bytes())
 }
 
 /// Attach explicit local file paths to the workspace. Used by drag-and-drop,
 /// which hands us OS paths — the native-picker path is `add_files_to_workspace`.
 /// See `attach_paths` for the in-place-vs-copy rule; dragging a workspace file
 /// back into the composer references it in place instead of duplicating it.
-pub fn add_paths_to_workspace(env: &Env, paths: Vec<String>) -> Result<Vec<Attached>, String> {
-    let ws = workspace_dir(env)?;
-    attach_paths(&ws, paths.into_iter().map(PathBuf::from))
+pub fn add_paths_to_workspace(
+    env: &Env,
+    paths: Vec<String>,
+    dir: Option<String>,
+) -> Result<Vec<Attached>, String> {
+    attach_paths(&attach_dir(env, dir.as_deref())?, paths.into_iter().map(PathBuf::from))
 }
 
 /// Write binary content (base64-encoded) into the workspace under `filename`
@@ -811,9 +815,35 @@ pub fn add_binary_to_workspace(
     env: &Env,
     filename: String,
     base64: String,
+    dir: Option<String>,
 ) -> Result<String, String> {
     let bytes = base64_decode(&base64)?;
-    write_new_file(&workspace_dir(env)?, &filename, &bytes)
+    write_new_file(&attach_dir(env, dir.as_deref())?, &filename, &bytes)
+}
+
+/// The folder a desktop composer attachment is written to and discarded from:
+/// `dir`, the folder of the conversation it is for; the active workspace only
+/// when no folder is named.
+///
+/// Named because the active workspace is ONE folder for the whole window, while
+/// each pane's conversation has its own. Writing to the active one put a paste
+/// into whatever folder the window was last on; the send then read `image.png`
+/// from the conversation's folder, and an older file of that name there went
+/// to the model in place of the picture the user had pasted.
+///
+/// Any existing folder is accepted, as `set_workspace` accepts it: a draft can
+/// be aimed at any folder the user picks, registered as a project or not, and
+/// its session runs there. The gateway, which a browser reaches, has its own
+/// stricter `attach_dir`.
+pub fn attach_dir(env: &Env, dir: Option<&str>) -> Result<PathBuf, String> {
+    let Some(dir) = dir.map(str::trim).filter(|d| !d.is_empty()) else {
+        return workspace_dir(env);
+    };
+    let dir = PathBuf::from(dir);
+    if !dir.is_absolute() || !dir.is_dir() {
+        return Err(format!("{} is not a folder", dir.display()));
+    }
+    Ok(dir)
 }
 
 /// Write `bytes` into the root of `dir` under the base name of `filename`
@@ -850,8 +880,8 @@ fn is_discardable_name(name: &str) -> bool {
 /// reference to a file that was already there) can never reach the filesystem.
 /// A missing file is not an error — the chip is going either way, and failing
 /// the removal over an already-gone file would only strand it in the composer.
-pub fn discard_workspace_file(env: &Env, name: String) -> Result<(), String> {
-    discard_file_in(&workspace_dir(env)?, &name)
+pub fn discard_workspace_file(env: &Env, name: String, dir: Option<String>) -> Result<(), String> {
+    discard_file_in(&attach_dir(env, dir.as_deref())?, &name)
 }
 
 /// `discard_workspace_file` for an explicit folder — the web client's chips
@@ -1386,6 +1416,50 @@ mod tests {
         assert!(!is_discardable_name("../outside.csv"));
         assert!(!is_discardable_name("..\\outside.csv"));
         assert!(!is_discardable_name(""));
+    }
+
+    /// The desktop composer's attachments go to the conversation's own folder
+    /// when it is named, not to the active workspace — which may be another
+    /// conversation's, holding an older file of the same name that the send
+    /// would then read in place of the paste. The named folder may be one the
+    /// user picked anywhere, not a project and not active.
+    #[test]
+    fn desktop_attachments_go_to_the_named_conversation_folder() {
+        use crate::env::Env;
+        let root = std::env::temp_dir().join(format!("attach-dir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("runtime")).unwrap();
+        let env = Env::new(root.clone(), root.join("res"), None, "0.0.0".into());
+        let base = root.join("base");
+        let (active, mine) = (base.join("sessions/active"), root.join("picked"));
+        std::fs::create_dir_all(&active).unwrap();
+        std::fs::create_dir_all(&mine).unwrap();
+        crate::runtime::set_workspace_base(&env, base.to_string_lossy().to_string()).unwrap();
+        crate::runtime::set_workspace(&env, active.to_string_lossy().to_string()).unwrap();
+        std::fs::write(active.join("image.png"), b"old").unwrap();
+        let named = Some(mine.to_string_lossy().to_string());
+
+        // "bmV3" is base64 for "new".
+        let name = super::add_binary_to_workspace(&env, "image.png".into(), "bmV3".into(), named.clone()).unwrap();
+        assert_eq!(name, "image.png");
+        assert_eq!(std::fs::read(mine.join("image.png")).unwrap(), b"new");
+        assert_eq!(std::fs::read(active.join("image.png")).unwrap(), b"old");
+
+        // No folder named: the active one, as before.
+        assert_eq!(super::add_text_to_workspace(&env, "note.txt".into(), "x".into(), None).unwrap(), "note.txt");
+        assert!(active.join("note.txt").exists() && !mine.join("note.txt").exists());
+
+        // Removing the chip deletes the copy in the folder it was made in.
+        super::discard_workspace_file(&env, "image.png".into(), named).unwrap();
+        assert!(!mine.join("image.png").exists() && active.join("image.png").exists());
+
+        // Only an existing folder, named by its full path.
+        let gone = root.join("gone");
+        for bad in ["picked".to_string(), gone.to_string_lossy().to_string()] {
+            assert!(super::add_text_to_workspace(&env, "a.txt".into(), "x".into(), Some(bad)).is_err());
+        }
+        assert!(!gone.exists() && !mine.join("a.txt").exists());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

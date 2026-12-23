@@ -31,7 +31,7 @@ import {
   logDebug,
   type ApprovalMode,
 } from "@/lib/tauri";
-import { getClient, useRuntimeStore, type AgentMode } from "@/lib/runtime";
+import { DRAFT_KEY, getClient, useRuntimeStore, type AgentMode } from "@/lib/runtime";
 import {
   applyRef,
   condenseTranscript,
@@ -51,6 +51,7 @@ import { cn } from "@/lib/cn";
 import { pressOnPadding } from "@/lib/padPress";
 import { useLabelsOverflow } from "@/lib/useCompactWidth";
 import { isGatewayWeb } from "@/lib/webMode";
+import { samePath } from "@/lib/workspacePath";
 import { discardUpload, uploadToWorkspace } from "@/lib/artifactFile";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
@@ -161,11 +162,11 @@ export function Composer({
   showWorkspaceChip = true,
   draftKey,
   sessionDir,
-  currentSessionId,
+  currentSessionId = null,
   onInteract,
   onCompactContext,
   compactRefusal,
-  acceptsHandoff = true,
+  focused = true,
   visible = true,
 }: {
   /** `attachments` are the chip file names, omitted when there are none. The
@@ -209,8 +210,10 @@ export function Composer({
   draftKey?: string;
   /** Workspace folder the `@` picker lists files from; omit to offer none. */
   sessionDir?: string;
-  /** This pane's session, excluded from the `#` picker (referencing the
-   *  conversation you are already in adds nothing). */
+  /** The session this pane shows and sends to: attachments go in its folder
+   *  (`sessionDir`), and it is left out of the `#` picker (referencing the
+   *  conversation you are already in adds nothing). Null for a draft, whose
+   *  files go in the folder its first send will create the session in. */
   currentSessionId?: string | null;
   /** Fired when the user edits the input — used to pin a tentative screen (#3)
    *  the moment they start typing, so it isn't reused/lost on the next click. */
@@ -221,11 +224,13 @@ export function Composer({
   /** Why `/compact` would not run now (translated), or null when it would.
    *  Asked when the palette lists it and when it is run. */
   compactRefusal?: () => string | null;
-  /** May this composer take an app-wide prepared draft (the provenance panel's
-   *  "Reproduce")? Exactly one should: every pane of every screen is mounted,
-   *  including hidden ones, and a draft claimed by any other lands where the
-   *  user cannot see it. The live session passes its focused pane. */
-  acceptsHandoff?: boolean;
+  /** Is this the pane the user is in? Only that composer takes what is meant
+   *  for the window as a whole: an app-wide prepared draft (the provenance
+   *  panel's "Reproduce") or a file dropped on the window. Every pane of every
+   *  screen is mounted, including hidden ones, and anything another one claims
+   *  lands where the user cannot see it. The live session passes its focused
+   *  pane. */
+  focused?: boolean;
   /** This composer's pane has layout boxes. A pane in a Screen hidden without
    *  layout cannot be measured until it comes back — and one that kept its
    *  layout must not be re-measured at all (see useLabelsOverflow). */
@@ -276,9 +281,9 @@ export function Composer({
     ...builtins,
     ...commands.filter((c) => !builtins.some((b) => b.name === c.name)),
   ];
-  /** Of `files`, the ones this composer COPIED in — the only ones removing a
-   *  chip may delete. See `addWorkspaceFile`. */
-  const owned = useRef<Set<string>>(new Set());
+  /** Where each chip of `files` was added, and whether this composer COPIED it
+   *  in — the only kind removing a chip may delete. See `addWorkspaceFile`. */
+  const attached = useRef<Map<string, { dir: string | undefined; copied: boolean }>>(new Map());
   const [adding, setAdding] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   /** Highlighted palette row; clamped to the current matches. */
@@ -460,11 +465,11 @@ export function Composer({
   // prefilled, never auto-sent: the user reviews and presses send. Text the
   // user was already typing is kept, with the draft appended below it.
   useEffect(() => {
-    if (composerDraft === null || !acceptsHandoff) return;
+    if (composerDraft === null || !focused) return;
     setValue((v) => (v.trim() ? `${v.trimEnd()}\n\n${composerDraft}` : composerDraft));
     setComposerDraft(null);
     taRef.current?.focus();
-  }, [composerDraft, setComposerDraft, acceptsHandoff]);
+  }, [composerDraft, setComposerDraft, focused]);
 
   // Auto-grow with the content, scroll internally beyond the cap.
   useEffect(() => {
@@ -492,9 +497,22 @@ export function Composer({
   }, []);
 
   /** Send the typed message with its chips. While a turn runs it is queued
-   *  for after the turn, unless `now` (Cmd/Ctrl+Enter) steers it in. */
-  const sendMessage = (text: string, now: boolean) => {
-    if (!text && files.length === 0 && refSessions.length === 0) return;
+   *  for after the turn, unless `now` (Cmd/Ctrl+Enter) steers it in. False
+   *  when it was not sent, so the input is kept. */
+  const sendMessage = (text: string, now: boolean): boolean => {
+    if (!text && files.length === 0 && refSessions.length === 0) return false;
+    // The send reads each attachment back by name from the folder the message
+    // goes to. One added while this draft was aimed at another folder is not
+    // there, and a same-named file in the new folder would be sent in its place.
+    const target = messageFolder();
+    const strays = files.filter((name) => {
+      const at = attached.current.get(name)?.dir;
+      return !!at && !!target && !samePath(at, target);
+    });
+    if (strays.length > 0) {
+      toast.error(t("composer.error.attachmentElsewhere", { names: strays.join(", ") }));
+      return false;
+    }
     const fileNote =
       files.length > 0 ? `Files added to the workspace: ${files.join(", ")}` : "";
     const base = text && fileNote ? `${text}\n\n${fileNote}` : text || fileNote;
@@ -517,10 +535,11 @@ export function Composer({
     }
     setFiles([]);
     // The sent files belong to the conversation now, so this composer no longer
-    // owns any of them. Leaving the set behind would arm a real deletion: send
+    // owns any of them. Leaving the map behind would arm a real deletion: send
     // `pasted.png`, later drag that same file back in from the Files pane —
     // which attaches it IN PLACE — and removing that chip would delete it.
-    owned.current.clear();
+    attached.current.clear();
+    return true;
   };
 
   /** Run a slash command: the composer's own `/plan` and `/compact` here, the
@@ -599,7 +618,7 @@ export function Composer({
       onSteerQueued?.();
       return;
     }
-    sendMessage(text, now);
+    if (!sendMessage(text, now)) return;
     if (text) recordHistory(text);
     setValue("");
   };
@@ -729,10 +748,25 @@ export function Composer({
   // The desktop writes through Rust into the draft's folder; the browser has no
   // disk of its own, so it uploads to the gateway into this session's folder.
   const canAttach = (isTauri || isGatewayWeb) && !!onSend;
-  const writeBlob = async (name: string, blob: Blob) =>
+  const writeBlob = async (name: string, blob: Blob, dir: string | undefined) =>
     isGatewayWeb
-      ? uploadToWorkspace(name, blob, sessionDir)
-      : addBinaryToWorkspace(name, await blobToBase64(blob));
+      ? uploadToWorkspace(name, blob, dir)
+      : addBinaryToWorkspace(name, await blobToBase64(blob), dir);
+
+  /** The folder this pane's next message goes to: the bound session's own, or
+   *  the one this draft's session will be created in (undefined until the draft
+   *  has one). Attachments are written there and the send reads them from
+   *  there — never simply the window's active folder, which is one for the
+   *  whole window and may belong to another pane's conversation. */
+  const messageFolder = (): string | undefined =>
+    currentSessionId || !isTauri
+      ? sessionDir
+      : useRuntimeStore.getState().draftWorkspaces[draftKey ?? DRAFT_KEY];
+  /** `messageFolder`, made real first for a draft that has none yet. */
+  const attachFolder = async (): Promise<string | undefined> =>
+    currentSessionId || !isTauri
+      ? sessionDir
+      : ((await useRuntimeStore.getState().ensureDraftWorkspace(draftKey)) ?? undefined);
 
   // Anything pasted that is a FILE becomes a workspace chip; only characters
   // stay characters. A screenshot, a .md copied in Finder and a CSV all arrive
@@ -748,12 +782,12 @@ export function Composer({
       .filter((b): b is File => b !== null);
     if (blobs.length > 0) {
       e.preventDefault();
-      void addWorkspaceFile(async () =>
+      void addWorkspaceFile(async (dir) =>
         Promise.all(
           blobs.map(async (blob) => ({
             // A bitmap has no name of its own, so it gets one; a file copied
             // in a file manager keeps the name the person knows it by.
-            name: await writeBlob(blob.name || `pasted.${imageExt(blob.type)}`, blob),
+            name: await writeBlob(blob.name || `pasted.${imageExt(blob.type)}`, blob, dir),
             copied: true,
           })),
         ),
@@ -765,37 +799,35 @@ export function Composer({
       return; // normal paste
     }
     e.preventDefault();
-    void addWorkspaceFile(async () => [
+    void addWorkspaceFile(async (dir) => [
       {
         name: isGatewayWeb
-          ? await uploadToWorkspace(
-              "pasted.txt",
-              new Blob([text], { type: "text/plain" }),
-              sessionDir,
-            )
-          : await addTextToWorkspace("pasted.txt", text),
+          ? await uploadToWorkspace("pasted.txt", new Blob([text], { type: "text/plain" }), dir)
+          : await addTextToWorkspace("pasted.txt", text, dir),
         copied: true,
       },
     ]);
   };
 
-  // Shared: materialize the draft's folder, run the write, and chip the result
-  // (one file or several — paste yields one, a multi-file drop yields many).
+  // Shared: resolve the message's folder (materializing a draft's), write into
+  // it, and chip the result (one file or several — paste yields one, a
+  // multi-file drop yields many).
   //
-  // `copied` is remembered separately from the chip list so removing a chip can
-  // delete the workspace copy it made, and can NEVER delete a file that was
-  // only referenced in place. It is a set beside `files` rather than a field on
-  // it because `files` is also the send's `attachments` argument and the parked
-  // draft's shape; a restored draft therefore forgets what it owned, and its
-  // chips fall back to dropping the reference — the old behaviour, not a wrong
-  // deletion.
-  const addWorkspaceFile = async (write: () => Promise<AttachedFile[]>) => {
+  // Each chip's folder and `copied` are remembered beside the chip list, so
+  // removing a chip deletes the copy it made in the folder it made it in, and
+  // can NEVER delete a file that was only referenced in place. A map beside
+  // `files` rather than fields on it because `files` is also the send's
+  // `attachments` argument and the parked draft's shape; a restored draft
+  // therefore forgets this, and its chips fall back to dropping the reference
+  // — the old behaviour, not a wrong deletion.
+  const remember = (added: AttachedFile[], dir: string | undefined) => {
+    for (const a of added) attached.current.set(a.name, { dir, copied: a.copied });
+    if (added.length > 0) setFiles((f) => [...f, ...added.map((a) => a.name)]);
+  };
+  const addWorkspaceFile = async (write: (dir: string | undefined) => Promise<AttachedFile[]>) => {
     try {
-      await useRuntimeStore.getState().ensureDraftWorkspace();
-      const added = await write();
-      if (added.length === 0) return;
-      for (const a of added) if (a.copied) owned.current.add(a.name);
-      setFiles((f) => [...f, ...added.map((a) => a.name)]);
+      const dir = await attachFolder();
+      remember(await write(dir), dir);
     } catch (err) {
       toast.error(
         t("composer.error.paste", {
@@ -808,8 +840,10 @@ export function Composer({
   /** Remove a chip, and delete the file if this composer is what put it there. */
   const removeFile = (name: string) => {
     setFiles((f) => f.filter((n) => n !== name));
-    if (!owned.current.delete(name)) return;
-    void (isGatewayWeb ? discardUpload(name, sessionDir) : discardWorkspaceFile(name)).catch(() => {
+    const at = attached.current.get(name);
+    attached.current.delete(name);
+    if (!at?.copied) return;
+    void (isGatewayWeb ? discardUpload(name, at.dir) : discardWorkspaceFile(name, at.dir)).catch(() => {
       // The chip is gone either way: a file that cannot be deleted is litter in
       // the workspace folder, not a reason to put the attachment back.
     });
@@ -819,12 +853,14 @@ export function Composer({
   // exactly once yet always invoke current logic. Re-subscribing on every render
   // (the previous `[onSend]` dep — onSend is a fresh function each render) leaked
   // native listeners under render churn, so one drop copied the file ~150 times
-  // into the project root (issue #44). null when drops aren't accepted.
+  // into the project root (issue #44). null when drops aren't accepted — and in
+  // every pane but the focused one: each pane's composer hears the same native
+  // drop, and every other one would attach it to its own conversation too.
   const onDropRef = useRef<((paths: string[]) => void) | null>(null);
   onDropRef.current =
-    isTauri && onSend
+    isTauri && onSend && focused
       ? (paths) => {
-          if (paths.length > 0) void addWorkspaceFile(() => addPathsToWorkspace(paths));
+          if (paths.length > 0) void addWorkspaceFile((dir) => addPathsToWorkspace(paths, dir));
         }
       : null;
 
@@ -869,11 +905,11 @@ export function Composer({
     if (picked.length === 0) return;
     setAdding(true);
     try {
-      await addWorkspaceFile(async () => {
+      await addWorkspaceFile(async (dir) => {
         const added: AttachedFile[] = [];
         for (const f of picked) {
           try {
-            added.push({ name: await uploadToWorkspace(f.name, f, sessionDir), copied: true });
+            added.push({ name: await uploadToWorkspace(f.name, f, dir), copied: true });
           } catch (err) {
             toast.error(
               t("composer.error.addFiles", {
@@ -932,11 +968,9 @@ export function Composer({
     }
     setAdding(true);
     try {
-      // Same as paste: give the draft its folder before copying files in.
-      await useRuntimeStore.getState().ensureDraftWorkspace();
-      const added = await addFilesToWorkspace();
-      for (const a of added) if (a.copied) owned.current.add(a.name);
-      if (added.length > 0) setFiles((f) => [...f, ...added.map((a) => a.name)]);
+      // Same as paste: into the message's folder, a draft's made real first.
+      const dir = await attachFolder();
+      remember(await addFilesToWorkspace(dir), dir);
     } catch (err) {
       toast.error(
         t("composer.error.addFiles", {

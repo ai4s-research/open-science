@@ -96,7 +96,8 @@
     "error": {
       "paste": "붙여넣기를 저장할 수 없습니다: {{message}}",
       "addFiles": "파일을 추가할 수 없습니다: {{message}}",
-      "imageNotSent": "{{names}}을(를) 읽지 못해 이미지 없이 전송했습니다."
+      "imageNotSent": "{{names}}을(를) 읽지 못해 이미지 없이 전송했습니다.",
+      "attachmentElsewhere": "{{names}}은(는) 이 대화가 다른 폴더를 가리키고 있을 때 추가되었습니다. 제거한 뒤 다시 추가해 주세요."
     },
     "model": {
       "aria": "모델 전환",
@@ -501,6 +502,11 @@
   },
   "historyRetry": "재시도",
   "compaction": {
+    "title": "컨텍스트 압축",
+    "running": "압축 중…",
+    "written": "요약 {{chars}}자 작성",
+    "summarized": "약 {{tokens}} 토큰을 요약함",
+    "expand": "요약 보기",
     "label": "컨텍스트 압축됨",
     "autoBody": "모델의 컨텍스트 창을 넘지 않도록 런타임이 앞선 대화를 요약했고, 대화는 여기서 이어졌습니다.",
     "manualBody": "앞선 대화의 요약을 요청하셔서, 대화는 여기서 이어졌습니다.",

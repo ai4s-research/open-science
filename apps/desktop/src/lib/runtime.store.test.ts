@@ -321,7 +321,7 @@ vi.mock("@ai4s/sdk", () => {
 });
 
 import type { ArtifactBlock, ThreadBlock } from "@ai4s/shared";
-import { DRAFT_KEY, __resetStreamCoalesceForTests, adoptSourceFolder, foldEvent, rootSessionOf, useRuntimeStore } from "./runtime";
+import { DRAFT_KEY, __resetStreamCoalesceForTests, adoptSourceFolder, draftKeyFor, foldEvent, rootSessionOf, useRuntimeStore } from "./runtime";
 import { useSshStore } from "./ssh";
 import { useToastStore } from "./toast";
 import { leaves, makeLeaf, useLayoutStore } from "./layout";
@@ -1355,22 +1355,36 @@ describe("per-session workspace folders", () => {
     // or attached file lands in the same workspace the session will run in.
     useRuntimeStore.setState({ currentId: null, draftWorkspaces: {} });
     mocks.newDatedWorkspace.mockClear();
-    await useRuntimeStore.getState().ensureDraftWorkspace();
+    const made = await useRuntimeStore.getState().ensureDraftWorkspace();
     expect(mocks.newDatedWorkspace).toHaveBeenCalledTimes(1);
     // The draft is now aimed at the folder it just materialized, so the send
     // reuses it instead of creating a second one and orphaning the file.
-    expect(useRuntimeStore.getState().draftWorkspaces[DRAFT_KEY]).toMatch(
-      /^\/ws\/\d{4}-\d{2}-\d{2}-\d{4}$/,
-    );
+    expect(made).toMatch(/^\/ws\/\d{4}-\d{2}-\d{2}-\d{4}$/);
+    expect(useRuntimeStore.getState().draftWorkspaces[DRAFT_KEY]).toBe(made);
 
-    // Idempotent: a draft that already has its folder (or a live session) is left alone, so
-    // send does not create a second dated folder that would orphan the file.
+    // Idempotent: a draft that already has its folder is left alone, so send
+    // does not create a second dated folder that would orphan the file.
     mocks.newDatedWorkspace.mockClear();
-    await useRuntimeStore.getState().ensureDraftWorkspace();
+    expect(await useRuntimeStore.getState().ensureDraftWorkspace()).toBe(made);
     expect(mocks.newDatedWorkspace).not.toHaveBeenCalled();
-    useRuntimeStore.setState({ currentId: "ses_1", draftWorkspaces: {} });
-    await useRuntimeStore.getState().ensureDraftWorkspace();
+  });
+
+  it("ensureDraftWorkspace answers for the pane's own draft slot", async () => {
+    // A tiled pane aimed at a project, with the global slot unaimed: its paste
+    // belongs in the project. Asking the global slot made a dated folder and
+    // wrote the paste there, while the send created the session in the
+    // project and read a same-named older file from it.
+    const pane = draftKeyFor("p1");
+    useRuntimeStore.setState({ currentId: null, draftWorkspaces: { [pane]: "/ws/proj" } });
+    mocks.newDatedWorkspace.mockClear();
+    expect(await useRuntimeStore.getState().ensureDraftWorkspace(pane)).toBe("/ws/proj");
     expect(mocks.newDatedWorkspace).not.toHaveBeenCalled();
+
+    // An unaimed pane gets a dated folder aimed at THAT pane, not the global slot.
+    const other = draftKeyFor("p2");
+    const made = await useRuntimeStore.getState().ensureDraftWorkspace(other);
+    expect(useRuntimeStore.getState().draftWorkspaces[other]).toBe(made);
+    expect(useRuntimeStore.getState().draftWorkspaces[DRAFT_KEY]).toBeUndefined();
   });
 });
 
@@ -3468,7 +3482,7 @@ describe("manual context compaction", () => {
       "deepseek-v4-flash",
     );
     // The spinner is up while the summary runs (cleared by the compacted seam).
-    expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toBe(true);
+    expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toMatchObject({ chars: 0, auto: false });
   });
 
   it("clears the spinner and reports failure when the endpoint rejects", async () => {
@@ -3487,7 +3501,7 @@ describe("manual context compaction", () => {
 
   it("clears the flag on the compacted seam and on idle (safety net)", async () => {
     await useRuntimeStore.getState().compactContext("ses_1");
-    expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toBe(true);
+    expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toMatchObject({ chars: 0, auto: false });
     mocks.fireEvent({ type: "session.compacted", sessionId: "ses_1" });
     expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toBeUndefined();
 
@@ -3509,12 +3523,46 @@ describe("manual context compaction", () => {
     ]);
     expect(mocks.compactSessionSpy).toHaveBeenCalledWith("ses_1", "deepseek", "deepseek-v4-flash");
     expect(mocks.compactSessionSpy).toHaveBeenCalledWith("ses_2", "anthropic", "claude-sonnet-4");
-    expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toBe(true);
-    expect(useRuntimeStore.getState().compactingSessions["ses_2"]).toBe(true);
+    expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toMatchObject({ chars: 0, auto: false });
+    expect(useRuntimeStore.getState().compactingSessions["ses_2"]).toMatchObject({ auto: false });
     // One session's seam clears only its own flag.
     mocks.fireEvent({ type: "session.compacted", sessionId: "ses_1" });
     expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toBeUndefined();
-    expect(useRuntimeStore.getState().compactingSessions["ses_2"]).toBe(true);
+    expect(useRuntimeStore.getState().compactingSessions["ses_2"]).toMatchObject({ auto: false });
+  });
+
+  it("shows the runtime's own compaction and counts the summary as it is written", () => {
+    mocks.fireEvent({ type: "session.compacting", sessionId: "ses_1", auto: true });
+    expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toMatchObject({ chars: 0, auto: true });
+    mocks.fireEvent({ type: "session.compaction.progress", sessionId: "ses_1", chars: 1200 });
+    mocks.fireEvent({ type: "session.compaction.progress", sessionId: "ses_1", chars: 300 });
+    expect(useRuntimeStore.getState().compactingSessions["ses_1"]?.chars).toBe(1500);
+    mocks.fireEvent({ type: "session.compacted", sessionId: "ses_1", auto: true });
+    expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toBeUndefined();
+  });
+
+  it("a failed compaction unlocks the composer", async () => {
+    await useRuntimeStore.getState().compactContext("ses_1");
+    mocks.fireEvent({ type: "error", sessionId: "ses_1", message: "Compaction failed" });
+    expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toBeUndefined();
+  });
+
+  // 2026-11-17: the user started a compaction and switched screens; the folder's
+  // stream closed, the compaction ended two minutes later unseen, and the
+  // composer stayed locked. The catch-up finds it finished in the history.
+  it("a compaction that ended unseen is found in the history and unlocks", async () => {
+    await useRuntimeStore.getState().compactContext("ses_1");
+    mocks.messages = [{ role: "user", created: Date.now() - 60_000, parts: [{ type: "text", text: "old" }] }];
+    await useRuntimeStore.getState().reconcileRunning();
+    // Not finished yet: nothing after the request.
+    expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toBeDefined();
+    mocks.messages = [
+      ...mocks.messages,
+      { role: "user", id: "cmp", created: Date.now(), parts: [{ type: "compaction", auto: false }] },
+    ];
+    await useRuntimeStore.getState().reconcileRunning();
+    expect(useRuntimeStore.getState().compactingSessions["ses_1"]).toBeUndefined();
+    expect(useRuntimeStore.getState().threads["ses_1"].blocks.some((b) => b.kind === "compaction")).toBe(true);
   });
 });
 

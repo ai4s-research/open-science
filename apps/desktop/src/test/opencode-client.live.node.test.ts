@@ -3,7 +3,7 @@
 // The client against a REAL OpenCode server — the contract the mock server
 // only imitates. Skipped unless OPENCODE_LIVE_BIN names an OpenCode binary:
 //
-//   OPENCODE_LIVE_BIN=apps/desktop/src-tauri/binaries/opencode-aarch64-apple-darwin \
+//   OPENCODE_LIVE_BIN=apps/desktop/src-tauri/binaries/osd-opencode-aarch64-apple-darwin \
 //     pnpm --filter @ai4s/desktop exec vitest run src/test/opencode-client.live.node.test.ts
 //
 // It starts that binary in a throwaway profile (its own XDG dirs, a password,
