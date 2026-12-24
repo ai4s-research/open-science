@@ -5982,6 +5982,10 @@ export function foldEvent(
       if (last?.kind === "status-line" && (last.tone === "done" || last.tone === "error")) {
         return { blocks, index };
       }
+      // A compaction run on its own (idle, or /compact) ends in session.idle
+      // too. Its marker already says it finished; a "done" under it repeated
+      // the previous turn's.
+      if (last?.kind === "compaction") return { blocks, index };
       blocks.push({ kind: "status-line", text: "done", tone: "done" });
       return { blocks, index };
     }

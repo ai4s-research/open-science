@@ -300,6 +300,16 @@ describe("foldEvent", () => {
     expect(s.blocks.filter((b) => b.kind === "status-line" && b.tone === "done")).toHaveLength(1);
   });
 
+  it("adds no done under a compaction that ran on its own", () => {
+    const s = foldAll([
+      { type: "text.updated", sessionId: S, partId: "p1", text: "answer" },
+      { type: "session.idle", sessionId: S },
+      { type: "session.compacted", sessionId: S, auto: true },
+      { type: "session.idle", sessionId: S },
+    ]);
+    expect(s.blocks.map((b) => b.kind)).toEqual(["agent", "status-line", "compaction"]);
+  });
+
   it("does not call a failed turn done", () => {
     // The store appends the red line outside this reducer (the error handler),
     // then the server's trailing session.idle arrives — which used to add a
