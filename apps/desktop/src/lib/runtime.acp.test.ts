@@ -14,9 +14,12 @@ const mocks = vi.hoisted(() => ({
   agent: null as null | {
     sent: Record<string, unknown>[];
     push: (message: Record<string, unknown>) => void;
+    releasePrompt: () => void;
   },
   /** The next transport request throws, as a missing command does. */
   failStart: false,
+  /** Hold `session/prompt` open so a test can observe the mid-turn state. */
+  holdPrompt: false,
   /** The active workspace folder, as the Rust side would report it. */
   workspace: "/ws/project",
   /** Calls the OpenCode fake received, by method. */
@@ -107,6 +110,7 @@ function fakeAgent() {
   const sent: Record<string, unknown>[] = [];
   const push = (message: Record<string, unknown>) =>
     lineListeners.forEach((l) => l(JSON.stringify(message)));
+  let releasePrompt: (() => void) | null = null;
 
   const transport: JsonRpcTransport = {
     send(line) {
@@ -175,31 +179,35 @@ function fakeAgent() {
       }
       if (msg.method === "session/prompt") {
         // A turn: two deltas, then the prompt's own response ends it.
-        push({
-          jsonrpc: "2.0",
-          method: "session/update",
-          params: {
-            sessionId: "acp-session-1",
-            update: {
-              sessionUpdate: "agent_message_chunk",
-              messageId: "m1",
-              content: { type: "text", text: "Half " },
+        const respond = () => {
+          push({
+            jsonrpc: "2.0",
+            method: "session/update",
+            params: {
+              sessionId: "acp-session-1",
+              update: {
+                sessionUpdate: "agent_message_chunk",
+                messageId: "m1",
+                content: { type: "text", text: "Half " },
+              },
             },
-          },
-        });
-        push({
-          jsonrpc: "2.0",
-          method: "session/update",
-          params: {
-            sessionId: "acp-session-1",
-            update: {
-              sessionUpdate: "agent_message_chunk",
-              messageId: "m1",
-              content: { type: "text", text: "an answer." },
+          });
+          push({
+            jsonrpc: "2.0",
+            method: "session/update",
+            params: {
+              sessionId: "acp-session-1",
+              update: {
+                sessionUpdate: "agent_message_chunk",
+                messageId: "m1",
+                content: { type: "text", text: "an answer." },
+              },
             },
-          },
-        });
-        push({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } });
+          });
+          push({ jsonrpc: "2.0", id: msg.id, result: { stopReason: "end_turn" } });
+        };
+        if (mocks.holdPrompt) releasePrompt = respond;
+        else respond();
       }
     },
     onLine(l) {
@@ -215,7 +223,18 @@ function fakeAgent() {
       lineListeners.clear();
     },
   };
-  return { transport, agent: { sent, push } };
+  return {
+    transport,
+    agent: {
+      sent,
+      push,
+      releasePrompt: () => {
+        const respond = releasePrompt;
+        releasePrompt = null;
+        respond?.();
+      },
+    },
+  };
 }
 
 vi.mock("./tauri", () => ({
@@ -300,6 +319,7 @@ describe("ACP conversations beside OpenCode", () => {
     mocks.started = [];
     mocks.agent = null;
     mocks.failStart = false;
+    mocks.holdPrompt = false;
     mocks.workspace = "/ws/project";
     mocks.oc = [];
     mocks.mcp = [];
@@ -503,5 +523,32 @@ describe("ACP conversations beside OpenCode", () => {
     expect(window.localStorage.getItem("ai4s.acp.sessions.v1")).toBe("{}");
     expect(mocks.agent?.sent.some((m) => m.method === "session/delete")).toBe(false);
     expect(mocks.oc.some((c) => c.method === "deleteSession")).toBe(false);
+  });
+
+  it("queues a message during an ACP turn and sends it when the turn ends", async () => {
+    mocks.holdPrompt = true;
+    const { useRuntimeStore, draftKeyFor } = await freshStore("acp-1");
+    const first = useRuntimeStore.getState().sendPrompt("First", undefined, draftKeyFor("leaf-1"));
+    await vi.waitFor(() =>
+      expect(mocks.agent?.sent.some((m) => m.method === "session/prompt")).toBe(true),
+    );
+    const sid = "acp-session-1";
+    // The sync turn holds the send lock for its whole duration.
+    expect(useRuntimeStore.getState().runningSessions[sid]).toBe(true);
+    expect(useRuntimeStore.getState().sendingSessions[sid]).toBe(true);
+
+    useRuntimeStore.getState().enqueuePrompt(sid, "Second");
+    mocks.holdPrompt = false;
+    mocks.agent!.releasePrompt();
+    await first;
+
+    await vi.waitFor(() =>
+      expect(mocks.agent!.sent.filter((m) => m.method === "session/prompt")).toHaveLength(2),
+    );
+    const prompts = mocks.agent!.sent
+      .filter((m) => m.method === "session/prompt")
+      .map((m) => (m.params as { prompt: Array<{ text: string }> }).prompt[0].text);
+    expect(prompts).toEqual(["First", "Second"]);
+    expect(useRuntimeStore.getState().queuedPrompts[sid] ?? []).toEqual([]);
   });
 });

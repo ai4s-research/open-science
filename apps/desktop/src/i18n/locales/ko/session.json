@@ -309,6 +309,7 @@
       "waiting": "응답을 기다리는 중…",
       "readOnly": "읽기 전용 액세스 — 보기만 가능",
       "queue": "Enter는 이번 턴 뒤로 대기, Cmd/Ctrl+Enter는 지금 끼어들기",
+      "queueOnly": "Enter는 이번 턴 뒤로 대기",
       "steerQueue": "Cmd/Ctrl+Enter로 대기 중인 메시지를 모두 지금 보내기",
       "compacting": "컨텍스트 압축 중…"
     }

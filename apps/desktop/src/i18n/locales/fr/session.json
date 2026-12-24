@@ -313,6 +313,7 @@
       "waiting": "En attente de la réponse…",
       "readOnly": "Accès en lecture seule — consultation uniquement",
       "queue": "Entrée met en attente pour après, Cmd/Ctrl+Entrée intervient maintenant",
+      "queueOnly": "Entrée met en attente pour après",
       "steerQueue": "Cmd/Ctrl+Entrée envoie maintenant tous les messages en attente",
       "compacting": "Compression du contexte…"
     }
