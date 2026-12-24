@@ -669,7 +669,8 @@ pub fn shutdown(app: &AppHandle) {
         let _ = login.child.kill();
         let _ = login.child.wait();
         if login.fresh {
-            discard(app, login.kind, &login.account_id);
+            // Exit-time cleanup is best-effort: nothing is left to report to.
+            let _ = discard(app, login.kind, &login.account_id);
         }
     }
 }
