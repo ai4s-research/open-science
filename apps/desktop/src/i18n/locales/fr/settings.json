@@ -424,6 +424,12 @@
     "terminalHint": "Les clients web à accès complet — jeton ou compte — peuvent ouvrir un shell sur cet ordinateur et exécuter n’importe quelle commande en votre nom.",
     "terminalReadonlyHint": "Nécessite l’accès complet : un jeton en lecture seule n’obtient jamais de shell.",
     "terminalWarn": "Quiconque possède le jeton ou le mot de passe d’un compte pourra exécuter n’importe quelle commande sur cet ordinateur en votre nom, depuis un navigateur. Ses terminaux sont fermés si vous désactivez cette option, passez en lecture seule ou régénérez le jeton. Continuer ?",
+    "agents": "Autoriser les agents",
+    "agentsHint": "Les clients web avec accès complet — le jeton ou un compte — peuvent exécuter les agents configurés dans Réglages › Agents sur cet ordinateur et approuver leurs actions, ce qui permet d’exécuter n’importe quelle commande en votre nom.",
+    "agentsReadonlyHint": "Nécessite l’accès complet : un jeton en lecture seule n’obtient jamais d’agent.",
+    "agentsWarn": "Quiconque possède le jeton, ou le mot de passe d’un compte, pourra exécuter vos agents configurés sur cet ordinateur depuis un navigateur et approuver leurs actions — y compris l’exécution de commandes en votre nom. Leurs agents s’arrêtent quand vous désactivez ceci, passez en lecture seule ou régénérez le jeton. Continuer ?",
+    "agentOwner": "propriétaire du bureau",
+    "agentStop": "Arrêter",
     "signIn": "Se connecter",
     "signInPrompt": "Connectez-vous avec un compte créé dans l’application de bureau (Réglages › Accès à distance).",
     "accountName": "Nom",
@@ -434,6 +440,18 @@
     "useAccount": "Se connecter plutôt avec un compte",
     "accounts": "Comptes",
     "accountsHint": "Les noms avec lesquels un navigateur peut se connecter. Les écrans d’un compte sont conservés ici et identiques à toute adresse. Mêmes droits que le jeton.",
+    "ownerPass": "Phrase secrète du propriétaire",
+    "ownerPassHint": "Permet de modifier les réglages depuis un navigateur : le navigateur la demande et le changement s'applique sans le dialogue de cette fenêtre. Les agents de cette machine détiennent le jeton d'accès, mais pas cette phrase — sans elle, les réglages ne se modifient qu'ici.",
+    "ownerPassLanWarn": "La passerelle est sur votre réseau local et parle HTTP non chiffré : cette phrase le traversera en clair à chaque déverrouillage. Préférez le loopback avec un tunnel SSH.",
+    "ownerPassSet": "Une phrase secrète est définie.",
+    "ownerPassNone": "Aucune phrase secrète — les réglages ne se modifient que dans cette fenêtre.",
+    "ownerPassSetAction": "Définir la phrase",
+    "ownerPassChange": "Modifier",
+    "ownerPassClear": "Supprimer",
+    "ownerPassClearConfirm": "Supprimer la phrase secrète du propriétaire ? Les réglages ne pourront plus être modifiés depuis un navigateur.",
+    "ownerPassSaved": "Phrase secrète enregistrée. Les navigateurs la demanderont avant de modifier des réglages.",
+    "ownerPassCleared": "Phrase secrète supprimée.",
+    "ownerApplied": "Modifié depuis votre navigateur : {{keys}}",
     "accountNone": "Aucun compte pour l’instant.",
     "accountAdd": "Ajouter",
     "accountAdded": "Compte {{name}} ajouté.",
@@ -664,12 +682,19 @@
     "verifying": "Vérification…",
     "codeRefused": "Copiez à nouveau le code depuis la page, puis collez-le.",
     "retry": "Recommencer",
+    "againTitle": "Reconnecter {{account}}",
+    "signInAgain": "Se reconnecter",
+    "signedInAgain": "Reconnecté en tant que {{account}}",
+    "webTitle": "Comptes d'agents",
+    "webHint": "Les comptes sous lesquels les agents du bureau peuvent s'exécuter. La commande de connexion s'exécute sur le bureau ; son lien s'ouvre ici, et les identifiants ne quittent jamais le bureau.",
+    "webNone": "Aucun compte ajouté pour l'instant.",
     "error": {
       "duplicateDefault": "{{account}} est déjà la connexion propre à cet agent. Connectez-vous avec un autre compte.",
       "duplicate": "{{account}} figure déjà dans la liste.",
       "notSignedIn": "Connexion inachevée. Recommencez et terminez-la dans le navigateur.",
       "notSignedInSaid": "Connexion inachevée : {{said}}",
-      "failed": "Connexion interrompue : {{detail}}"
+      "failed": "Connexion interrompue : {{detail}}",
+      "wrongAccount": "Cette connexion était {{account}}, pas ce compte. Recommencez et connectez-vous avec le même compte."
     }
   },
   "request": {
@@ -718,5 +743,13 @@
     "restartSession": "Redémarrer la session",
     "restartSessions": "Redémarrer {{count}} sessions",
     "restartFailed": "Impossible de redémarrer la session : {{detail}}"
+  },
+  "web": {
+    "ownerPassMissing": "Pour modifier les réglages depuis le navigateur, définissez une phrase secrète du propriétaire sur le bureau : Réglages › Accès distant › Phrase secrète du propriétaire. D'ici là, ces réglages sont en lecture seule ici.",
+    "unlockHint": "Les réglages sont en lecture seule ici tant que vous n'avez pas saisi la phrase secrète du propriétaire.",
+    "unlock": "Déverrouiller",
+    "needsUnlock": "Saisissez d'abord la phrase secrète du propriétaire, ci-dessus.",
+    "registryHint": "Les changements s'appliquent aussitôt sur le bureau.",
+    "remoteNote": "L'activation de l'accès distant, l'exposition au LAN, le mode d'accès et le port se changent sur le bureau : les basculer d'ici pourrait couper la connexion de ce navigateur lui-même."
   }
 }

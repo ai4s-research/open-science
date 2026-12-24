@@ -3,15 +3,10 @@
 // the user's own ACP commands. A catalog agent that is not installed is not
 // offered (Settings → Agents lists it under "Available to install"); a saved
 // entry for it does not bring it back.
-import { loadAcpAgents, type AcpAgentConfig } from "./acpAgents";
-import { CLI_AGENTS, catalogAgent, ensureCliAgent, useInstalledAgents } from "./cliAgents";
+import { loadAcpAgents } from "./acpAgents";
+import { catalogAgent, ensureCliAgent, runsCatalogCommand, useInstalledAgents } from "./cliAgents";
 import { withDefaultAccount } from "./agentAccounts";
-
-/** True for an entry that starts one of the catalog agents. */
-export function runsCatalogCommand(agent: AcpAgentConfig): boolean {
-  const line = [agent.command, ...agent.args].join(" ");
-  return CLI_AGENTS.some((c) => [c.command, ...c.args].join(" ") === line);
-}
+import { isGatewayWeb } from "./webMode";
 
 export interface AgentChoice {
   /** ACP agent id, or null for OpenCode. */
@@ -28,9 +23,11 @@ export function useAgentChoices(current: string | null): {
 } {
   const installed = useInstalledAgents() ?? [];
   // An entry made from an old one-click preset runs a catalog command under
-  // another id: it is that catalog agent, not a custom one.
+  // another id: it is that catalog agent, not a custom one. The web client
+  // offers the desktop's published list as it stands: catalog detection and
+  // that filtering already happened where the commands live.
   const configured = loadAcpAgents();
-  const custom = configured.filter((a) => !catalogAgent(a.id) && !runsCatalogCommand(a));
+  const custom = isGatewayWeb ? configured : configured.filter((a) => !catalogAgent(a.id) && !runsCatalogCommand(a));
   const choices: AgentChoice[] = [
     { id: null, name: OPENCODE_NAME },
     ...installed.map((a) => ({ id: a.id, name: a.name })),

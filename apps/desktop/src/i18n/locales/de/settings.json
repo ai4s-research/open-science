@@ -424,6 +424,12 @@
     "terminalHint": "Web-Clients mit Vollzugriff – Token oder Konto – können auf diesem Computer eine Shell öffnen und jeden Befehl als Sie ausführen.",
     "terminalReadonlyHint": "Erfordert Vollzugriff: Ein Nur-Lesen-Token bekommt nie eine Shell.",
     "terminalWarn": "Wer das Token oder das Passwort eines Kontos hat, kann dann aus einem Browser jeden Befehl auf diesem Computer als Sie ausführen. Seine Terminals werden geschlossen, wenn Sie dies ausschalten, auf Nur-Lesen wechseln oder das Token neu erzeugen. Fortfahren?",
+    "agents": "Agenten erlauben",
+    "agentsHint": "Web-Clients mit Vollzugriff — das Token oder ein Konto — können die unter Einstellungen › Agenten konfigurierten Agenten auf diesem Computer ausführen und deren Aktionen genehmigen, wodurch beliebige Befehle unter Ihrem Namen laufen können.",
+    "agentsReadonlyHint": "Erfordert Vollzugriff: Ein Nur-Lese-Token erhält nie einen Agenten.",
+    "agentsWarn": "Jeder mit dem Token oder dem Passwort eines Kontos kann Ihre konfigurierten Agenten auf diesem Computer aus einem Browser ausführen und deren Aktionen genehmigen — einschließlich Befehlen unter Ihrem Namen. Diese Agenten stoppen, wenn Sie dies ausschalten, auf Nur-Lesen wechseln oder das Token neu erzeugen. Fortfahren?",
+    "agentOwner": "Desktop-Besitzer",
+    "agentStop": "Stoppen",
     "signIn": "Anmelden",
     "signInPrompt": "Mit einem Konto aus der Desktop-App anmelden (Einstellungen › Fernzugriff).",
     "accountName": "Name",
@@ -434,6 +440,18 @@
     "useAccount": "Stattdessen mit Konto anmelden",
     "accounts": "Konten",
     "accountsHint": "Namen, mit denen sich ein Browser anmelden kann. Die Screens eines Kontos werden hier gespeichert und sind an jeder Adresse gleich. Gleiche Rechte wie das Token.",
+    "ownerPass": "Inhaber-Passphrase",
+    "ownerPassHint": "Erlaubt, Einstellungen aus einem Browser zu ändern: Der Browser fragt danach, und die Änderung gilt ohne den Dialog dieses Fensters. Agenten auf diesem Rechner haben das Zugriffstoken, aber nicht diese Passphrase — ohne sie bleiben Einstellungen nur hier änderbar.",
+    "ownerPassLanWarn": "Das Gateway ist im lokalen Netz und spricht unverschlüsseltes HTTP: diese Passphrase überquert es bei jedem Entsperren im Klartext. Besser Loopback mit einem SSH-Tunnel.",
+    "ownerPassSet": "Eine Passphrase ist gesetzt.",
+    "ownerPassNone": "Keine Passphrase gesetzt — Einstellungen sind nur in diesem Fenster änderbar.",
+    "ownerPassSetAction": "Passphrase setzen",
+    "ownerPassChange": "Ändern",
+    "ownerPassClear": "Entfernen",
+    "ownerPassClearConfirm": "Inhaber-Passphrase entfernen? Einstellungen sind dann nicht mehr aus einem Browser änderbar.",
+    "ownerPassSaved": "Inhaber-Passphrase gespeichert. Browser fragen danach, bevor sie Einstellungen ändern.",
+    "ownerPassCleared": "Inhaber-Passphrase entfernt.",
+    "ownerApplied": "Aus deinem Browser geändert: {{keys}}",
     "accountNone": "Noch keine Konten.",
     "accountAdd": "Hinzufügen",
     "accountAdded": "Konto {{name}} hinzugefügt.",
@@ -664,12 +682,19 @@
     "verifying": "Wird geprüft…",
     "codeRefused": "Den Code bitte erneut von der Seite kopieren und einfügen.",
     "retry": "Neu beginnen",
+    "againTitle": "{{account}} erneut anmelden",
+    "signInAgain": "Erneut anmelden",
+    "signedInAgain": "Erneut angemeldet als {{account}}",
+    "webTitle": "Agent-Konten",
+    "webHint": "Die Konten, mit denen die Agents des Desktops laufen können. Der Anmeldebefehl läuft auf dem Desktop; sein Link öffnet sich hier, und die Anmeldung verlässt den Desktop nie.",
+    "webNone": "Noch keine Konten hinzugefügt.",
     "error": {
       "duplicateDefault": "{{account}} ist bereits die eigene Anmeldung dieses Agenten. Mit einem anderen Konto anmelden.",
       "duplicate": "{{account}} steht bereits in der Liste.",
       "notSignedIn": "Anmeldung unvollständig. Neu beginnen und im Browser abschließen.",
       "notSignedInSaid": "Anmeldung unvollständig: {{said}}",
-      "failed": "Anmeldung abgebrochen: {{detail}}"
+      "failed": "Anmeldung abgebrochen: {{detail}}",
+      "wrongAccount": "Diese Anmeldung war {{account}}, nicht dieses Konto. Neu beginnen und mit demselben Konto anmelden."
     }
   },
   "request": {
@@ -718,5 +743,13 @@
     "restartSession": "Sitzung neu starten",
     "restartSessions": "{{count}} Sitzungen neu starten",
     "restartFailed": "Die Sitzung konnte nicht neu gestartet werden: {{detail}}"
+  },
+  "web": {
+    "ownerPassMissing": "Um Einstellungen aus dem Browser zu ändern, setze am Desktop eine Inhaber-Passphrase: Einstellungen › Fernzugriff › Inhaber-Passphrase. Bis dahin sind diese Einstellungen hier schreibgeschützt.",
+    "unlockHint": "Einstellungen sind hier schreibgeschützt, bis du die Inhaber-Passphrase eingibst.",
+    "unlock": "Entsperren",
+    "needsUnlock": "Gib zuerst oben die Inhaber-Passphrase ein.",
+    "registryHint": "Änderungen gelten sofort am Desktop.",
+    "remoteNote": "Fernzugriff, LAN-Freigabe, Zugriffsmodus und Port werden am Desktop geändert: ein Umschalten von hier aus könnte die Verbindung dieses Browsers selbst kappen."
   }
 }

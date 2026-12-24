@@ -2,6 +2,7 @@
 // app still runs in `pnpm dev`; in the packaged desktop app they invoke Rust commands.
 
 import { isGatewayWeb, gatewayGet, gatewayPost, signedInAccount } from "./webMode";
+import { putAgentModel, putMemory, readSettings, writeSetting } from "./webSettings";
 import type { Specialist } from "./specialists";
 
 export const isTauri =
@@ -237,6 +238,11 @@ export async function readMemory(
   scope: MemoryScope,
   directory?: string | null,
 ): Promise<string> {
+  if (isGatewayWeb) {
+    const dir = directory ? `&dir=${encodeURIComponent(directory)}` : "";
+    const r = await gatewayGet<{ text?: string }>(`/v1/memory?scope=${scope}${dir}`);
+    return r?.text ?? "";
+  }
   if (!isTauri) return "";
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<string>("read_memory", { scope, directory: directory ?? null });
@@ -248,6 +254,7 @@ export async function writeMemory(
   directory: string | null,
   text: string,
 ): Promise<void> {
+  if (isGatewayWeb) return putMemory(scope, directory, text);
   if (!isTauri) return;
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("write_memory", { scope, directory, text });
@@ -266,6 +273,7 @@ export async function appendMemory(
 
 /** Whether memory is applied to conversations at all. */
 export async function getMemoryEnabled(): Promise<boolean> {
+  if (isGatewayWeb) return (await readSettings().catch(() => new Map())).get("memory.enabled") === true;
   if (!isTauri) return false;
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<boolean>("get_memory_enabled");
@@ -273,6 +281,7 @@ export async function getMemoryEnabled(): Promise<boolean> {
 
 /** Apply / stop applying memory; the sidecar restarts, so the caller reconnects. */
 export async function setMemoryEnabled(enabled: boolean): Promise<void> {
+  if (isGatewayWeb) return writeSetting("memory.enabled", enabled);
   if (!isTauri) return;
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("set_memory_enabled", { enabled });
@@ -281,14 +290,16 @@ export async function setMemoryEnabled(enabled: boolean): Promise<void> {
 /** Per-agent model overrides, `{ agent: "provider/model" }`. Agents that are
  *  absent follow the default model. */
 export async function getAgentModels(): Promise<Record<string, string>> {
+  if (isGatewayWeb) return (await gatewayGet<{ models?: Record<string, string> }>("/v1/agent-models"))?.models ?? {};
   if (!isTauri) return {};
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<Record<string, string>>("get_agent_models");
 }
 
-/** Pin one agent to a model, or pass "" to clear the override. Restarts the
- *  sidecar — agents are built when it loads its config. */
+/** Pin one agent to a model, or pass "" to clear the override. OpenCode 2
+ *  applies the config edit itself, without a sidecar restart. */
 export async function setAgentModel(agent: string, model: string): Promise<void> {
+  if (isGatewayWeb) return putAgentModel(agent, { model });
   if (!isTauri) return;
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("set_agent_model", { agent, model });
@@ -297,6 +308,7 @@ export async function setAgentModel(agent: string, model: string): Promise<void>
 /** Per-agent reasoning-effort overrides, `{ agent: "high" }`. Agents that are
  *  absent run their model's default effort (#71). */
 export async function getAgentVariants(): Promise<Record<string, string>> {
+  if (isGatewayWeb) return (await gatewayGet<{ variants?: Record<string, string> }>("/v1/agent-models"))?.variants ?? {};
   if (!isTauri) return {};
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<Record<string, string>>("get_agent_variants");
@@ -304,6 +316,7 @@ export async function getAgentVariants(): Promise<Record<string, string>> {
 
 /** Pin one agent to a reasoning-effort variant, or pass "" to clear it. */
 export async function setAgentVariant(agent: string, variant: string): Promise<void> {
+  if (isGatewayWeb) return putAgentModel(agent, { variant });
   if (!isTauri) return;
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("set_agent_variant", { agent, variant });
@@ -358,6 +371,12 @@ export interface GatewayStatus {
   token: string;
   /** Web clients may open a shell here (full-access tokens only). */
   terminal: boolean;
+  /** Web clients may run the configured ACP agents here (full access only). */
+  acp: boolean;
+  /** Web-started agent children running now, each with the published agent id
+   *  it runs and the principal that started it — so the desktop can show and
+   *  stop a child whose browser is gone. */
+  remoteAgents: Array<{ id: string; agent: string; actor: string }>;
 }
 
 /** Current gateway status (desktop only; null in browser). */
@@ -455,10 +474,18 @@ export async function setGatewayConfig(
   mode: GatewayMode,
   port: number | null,
   terminal: boolean,
+  acp: boolean,
 ): Promise<GatewayStatus | null> {
   if (!isTauri) return null;
   const { invoke } = await import("@tauri-apps/api/core");
-  return await invoke<GatewayStatus>("set_gateway_config", { enabled, lan, mode, port, terminal });
+  return await invoke<GatewayStatus>("set_gateway_config", { enabled, lan, mode, port, terminal, acp });
+}
+
+/** Stop one web-started agent child (Settings › Remote access). */
+export async function stopRemoteAgent(id: string): Promise<void> {
+  if (!isTauri) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("gateway_stop_agent", { id });
 }
 
 /** Rotate the bearer token (old clients must re-enter the new one). */
@@ -508,6 +535,27 @@ export async function listWebAccounts(): Promise<string[]> {
   return await invoke<string[]>("web_accounts_list");
 }
 
+/** The owner passphrase: typed in a browser, it elevates the token so settings
+ *  changes apply without this window's dialog. Setting or clearing it revokes
+ *  every live elevation. */
+export async function setOwnerPass(passphrase: string): Promise<void> {
+  if (!isTauri) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("owner_pass_set", { passphrase });
+}
+
+export async function clearOwnerPass(): Promise<void> {
+  if (!isTauri) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("owner_pass_clear");
+}
+
+export async function ownerPassIsSet(): Promise<boolean> {
+  if (!isTauri) return false;
+  const { invoke } = await import("@tauri-apps/api/core");
+  return await invoke<boolean>("owner_pass_is_set");
+}
+
 /** Create an account, or give it a new password — which signs it out everywhere. */
 export async function setWebAccount(name: string, password: string): Promise<void> {
   if (!isTauri) return;
@@ -526,6 +574,14 @@ export async function publishDesktopLayout(layout: string): Promise<void> {
   if (!isTauri) return;
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("publish_desktop_layout", { layout });
+}
+
+/** Hand the configured ACP agents to the gateway, which resolves a web
+ *  client's agent picks against them on this host (`acp_agents.rs`). */
+export async function publishAcpAgents(agents: unknown): Promise<void> {
+  if (!isTauri) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("publish_acp_agents", { agents: JSON.stringify(agents) });
 }
 
 /** uv download mirrors used only when provisioning Python tools (empty ⇒ default). */

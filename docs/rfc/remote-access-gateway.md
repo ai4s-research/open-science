@@ -133,10 +133,138 @@ bidirectional framing.)
 | Accounts | `POST /v1/login` `{name, password}` → `{token, user, expires}` (unauthenticated; 401 wrong, 429 `{retryAfter}` after 5 misses), `POST /v1/logout`, `GET\|PUT /v1/me/layout` | `osd-core/src/web_accounts.rs` | made in Settings › Remote access or `osd account`; argon2 hashes, sha-256 of session tokens, 30-day sessions; a session is accepted wherever the token is (Bearer / Basic / `?token` / `?auth_token`) with the same rights; `/v1/whoami` reports `user`; a new password or deletion signs the account out everywhere; the layout write is allowed under read-only |
 | | `GET /v1/layout/desktop[?since=rev]` → `{rev, layout}` (204 when unchanged), `PUT /v1/layout/desktop` (token only) | `publish_desktop_layout`, `gateway:desktop-layout` event | the window's Screens, shared LIVE with token clients (they poll `since`; a token write is pushed to the window at once; last write wins). A token client can switch to its own Screens (kept in the browser, first copied from the window's, own shells). An account never sees the window's (403) |
 | Terminals | `POST /v1/terminals/:id` `{cwd?, cols, rows}`, `POST …/input` `{data}`, `POST …/resize` `{cols, rows}`, `DELETE …`, `GET …/output` (SSE: `data:` JSON string per chunk, `event: exit`) | desktop PTYs (`src-tauri/src/terminal.rs`) | off unless Settings › Remote access › Allow terminals; full access only. The token shares the window's shells (same pane id = same shell; `open` answers `{created}` so a startup command is typed only into a new one) and what it opens belongs to the desktop. An account reaches only shells it opened (ids prefixed per browser), killed on switch-off, read-only, token rotation or stop; `/v1/whoami` reports `terminal` |
+| Agents (ACP) | `GET /v1/acp/agents` → `{agents: [{id, name}], accounts?}`, `POST /v1/acp` `{agent, account?}` → `{id}`, `POST /v1/acp/:id/send` `{line}`, `DELETE /v1/acp/:id`; output followed over the tab's mux stream (`{kind: "acp", id}` → `open`/`d` per JSON-RPC line/`exit`) | ACP children on the desktop (`src-tauri/src/acp.rs`) | off unless Settings › Remote access › Allow agents; full access only; `/v1/whoami` reports `acp`. The browser picks from the agents the desktop publishes (id + name — never the command line); the gateway resolves the command host-side and **mints the child id**, so a client can never name, send to or follow a child it did not start. One client drives one child (start → follow → send); at most 4 per principal; token rotation, read-only or switch-off kills them all. Audited as `acp.start` (with the resolved command), `acp.prompt` (the prompt text), `acp.permission` (the chosen option), `acp.stop` |
+| Agent-account sign-ins | `POST /v1/acp/login` `{kind, account?}` → `{id}` (`account` signs an existing one in again), `POST /v1/acp/login/:id/input` `{text}`, `DELETE /v1/acp/login/:id`; output over the mux (`{kind: "login", id}` → `d` per printed line, `exit` = the outcome the HOST builds) | The same sign-in Settings runs (`src-tauri/src/agent_accounts.rs`): `claude auth login` / `codex login` in the account's folder | behind the same Allow-agents switch, and the **token principal only** — signing in writes credentials the desktop holds. The command prints a link; the user opens it in their own browser (wherever they are) and types back the code; the OAuth exchange happens on the host and **credentials never cross the wire** in either direction. The typed code is relayed, never audited; the start and the outcome are (`acp.login`, `acp.login_done`, `acp.login_stop`). At most 2 per principal; switch-off and the 10-minute engine timeout cancel them |
+
+| Owner elevation | `POST /v1/owner/elevate` `{passphrase}` → `{token, expires}` (401 wrong, 429 `{retryAfter}` after 5 misses, 409 none set) | `web_accounts.rs` `owner_*` | token principal only. The passphrase is set in desktop Settings › Remote access (argon2 beside the web accounts; an older binary rewriting the file drops the field — fail-safe). An elevation lives 15 minutes, in memory; setting, changing or clearing the passphrase revokes them all. Audited as `owner.elevate`, never with the passphrase |
+| Settings (web) | the existing relay, reached from the browser: `GET /v1/settings?keys=`, `POST /v1/settings/requests` `{changes, reason, apply: "owner"}` + `x-osd-elevation` header, `GET /v1/settings/requests/:id` | `settings_requests.rs`, answered by the window (`settingsBridge.ts`) | **reads need the token; writes need elevation.** The gateway computes `owner` server-side: elevated AND no conversation origin — a request speaking for an agent is never owner, however elevated the header. `apply:"owner"` without elevation is refused (`{elevate:true}`), not queued, so the browser never stacks desktop dialogs. An owner change is applied by the window without its dialog, shown as a toast, audited as `settings.owner_<status>`. The web client offers only what survives a lockout: of the remote section, just `remote.terminal` and `remote.acp` — enable/LAN/mode stay desktop-only one-way doors |
+| Memory | `GET\|PUT /v1/memory?scope=&dir=` | `runtime::memory_path` | owner reads with the token, writes elevated; 256 KB cap (413); a project dir must resolve inside the workspace and a symlinked target is refused either way. Audited as `memory.write` with scope, byte count and a sha-256 prefix — never the content |
+| Agent models | `GET /v1/agent-models`, `PUT /v1/agent-models/:agent` `{model?, variant?}` | `runtime::set_agent_model` / `set_agent_variant` | elevated writes; names validated (≤200 chars, no control characters); applied without a restart (OpenCode 2 reads the edit) |
+| Account select / remove | `POST /v1/acp/accounts/select` `{kind, id?}` (no id = the agent's own sign-in), `DELETE /v1/acp/accounts/:kind/:id` | the host `Acp` trait → `agent_accounts::select` / `remove_checked` | behind Allow agents, elevated. Remove is refused (409) while a sign-in, a running agent child or a CLI still runs as the account, and on the desktop also deletes the account's keychain entry — removing the folder alone would orphan a live credential. Audited as `acp.account_select` / `acp.account_remove` |
 
 **Never over the wire:** API keys / secrets. They live in the OS keychain and
 must never appear in any endpoint, event, log, or export — regardless of client
 or claimed purpose. Provider/MCP *key* configuration stays desktop-only.
+
+### Remote ACP agents — why the desktop-only rule was reversed
+
+ACP agents (Claude Code, Codex) were deliberately hidden from the web client:
+the transport spawns a process, and the old comments assumed that process would
+have to run *on the client*. The Agents row above keeps the agent **on the
+desktop** and makes the browser a remote control, which changes the question —
+it is no longer "can a phone run Claude Code" but "may a full-access client
+start a process on the host", and full-access clients can already do exactly
+that through a terminal. The relay grants the same power as the terminal
+switch, no less (the client approves the agent's permission requests itself),
+so it sits behind its own off-by-default, full-access-only switch with the same
+kill rules, and the same warning on the way in.
+
+Decisions worth recording:
+
+- **Published catalog, minted ids.** The desktop writes `<runtime>/acp-agents.json`
+  (id + name + command); the gateway sends the browser only id + name and
+  resolves the command itself, so the wire never carries a command line in
+  either direction. Child ids are minted by the gateway (`wa` + 16 hex) —
+  a client cannot collide with, or guess its way into, the desktop's own
+  children or another principal's.
+- **One driver per child.** ACP permission prompts go to whoever drives the
+  session, so the relay gives a child exactly one follower ever: its starter,
+  on its own mux stream (mux streams are bound to the principal that opened
+  them). A dropped follow closes the child's relay; a reconnecting tab starts
+  a fresh child and recovers the conversation with `session/load`, the same
+  way the desktop recovers from a reload.
+- **Sends are read once.** A send must be one JSON object, and the child
+  receives the object as the gateway's parse read it — so a line whose
+  duplicate keys or batch brackets would read differently to another parser
+  cannot say one thing to the workspace check, the audit and the rate limiter
+  and another to the agent. A permission answer is recognized by its own shape
+  (`result.outcome`), not only against the pending request ids, so a reply
+  sent blind is still audited.
+- **Orphans linger, visibly.** A child whose tab vanished finishes its turn
+  (killing mid-turn would lose work) but stays listed in Settings › Remote
+  access with a stop button, and dies with the switch. The tab keeps the
+  child's name, so that conversation's next start replaces its orphan; an
+  exited child nobody comes back for frees its slot after a minute.
+- **Session records stay client-local** (the browser's storage), an
+  explicit exception to the "sync everything" rule: a session is driven by one
+  client at a time, and the desktop must not adopt a child it cannot stream.
+- **Config stays fail-safe.** The switch persists as one `acp` line in
+  `gateway.txt`; an older binary ignores the key and, on rewrite, drops it —
+  i.e. downgrade turns the feature *off*, never on.
+- **Mux streams got an owner.** Before this, any authenticated full-access
+  client could POST follows onto any mux id it learned. Streams are now bound
+  to the principal that opened them (403 otherwise) — strictly safer, and
+  required for the one-driver rule above.
+- **Sign-ins relay; credentials do not.** Enterprise accounts sign their users
+  out on a schedule, and the fix must not require the desktop's screen. The
+  web client runs the SAME sign-in Settings runs — the engine
+  (`agent_accounts.rs::begin_login`) took a sink instead of emitting Tauri
+  events, nothing else changed — and only the link and the typed-back code
+  cross the wire; the OAuth exchange, like the resulting login, stays on the
+  host. The outcome rides the relay's `exit` frame as a JSON object the host
+  builds, so the command's own output (which arrives only as `d` lines) can
+  never counterfeit it. That outcome names the account signed in (the CLI's
+  own confirmation) — deliberate, and fine, because only the token principal
+  ever receives it. Two narrow caveats are accepted: the outcome is audited
+  (`acp.login_done`) only while a follower is attached — an unwatched sign-in
+  times out and leaves only its always-audited `acp.login` start — and the
+  typed code is never audited at all. Token principal only: a named web
+  account may run agents, but accounts are the owner's credentials. This also
+  added "sign in again" INTO an existing account's folder — desktop and web
+  alike — which the add-only flow refused as a duplicate; on a mismatch
+  (someone else answered the link) the just-written login is wiped and the
+  account is kept signed out, so ACP starts, terminals, and the usage poller —
+  only the first of which re-checks identity — all fail loudly rather than
+  ever running as someone else.
+- **The host leaves the session record the SDK does not.** The usage poller
+  renews an added Claude account's login only while no Claude runs as it —
+  its own comment: renewing alongside a running one "would race it for the
+  refresh token", which rotates — and it tells by the `sessions/<pid>.json`
+  records the interactive CLI keeps. The ACP adapter runs the SDK, which
+  keeps none, so an adapter child on an account was invisible to that guard
+  and the race the guard exists to prevent was open (a latent gap on master,
+  found by inspection, not an observed failure). The supervisor now writes
+  the record for the child it spawns and removes it when the child goes,
+  making adapter children visible to the poller's existing guard.
+
+### Owner settings over the web — why a passphrase and not a client marker
+
+The browser's Settings page writes through the same relay `osd settings`
+uses, and that is exactly the problem: **every local process holds the
+gateway token** (`gateway.txt` is how the CLI authenticates), and `osd` runs
+inside agent conversations. The Settings dialog in the window is the only
+thing standing between an agent and `osd settings set approval.mode=full`
+(the comment at `commands.rs` says as much). So "the owner's browser" cannot
+be recognized by anything a client *sends* — an SPA marker, a header, an IP:
+a local process can forge each of them with the token it already has.
+
+The design therefore asks for a second secret only a human types: an **owner
+passphrase**, set in desktop Settings beside the web accounts (argon2, same
+file, same lockout curve as their logins; an older binary rewriting the file
+simply drops the field, which fails safe — no passphrase, no elevation).
+`POST /v1/owner/elevate` exchanges it for a 15-minute elevation the browser
+sends as a header. The gateway computes `owner` **server-side**: elevated,
+and carrying no conversation origin — a request made on behalf of an agent is
+never owner. Reads stay token-only (they disclose configuration, not
+control); every write needs the elevation; and `apply:"owner"` without one is
+refused outright rather than queued, so a browser can never use refusals to
+stack approval dialogs on the desktop.
+
+Two limits, stated plainly: the gateway speaks plain HTTP, so on LAN the
+passphrase crosses the network in cleartext like the token does — it is meant
+for the loopback/tunnel setup, and the desktop hint should keep saying so.
+And a same-user process with file access can rewrite the stored hash itself;
+the passphrase is a boundary against *agents* (which hold the token and reach
+the gateway through `osd`), not against arbitrary local malware, which could
+already edit the runtime config directly.
+
+This is a *convenience* boundary, honestly framed: the owner could always
+walk to the desktop (or VNC) and flip the switch. What the passphrase buys is
+that the browser's shortcut — applying without the desktop dialog — is
+available only to the person who knows it, not to everything that holds the
+token. The web client also exposes only settings that cannot lock the owner
+out: of the remote section, `remote.terminal` and `remote.acp` — never
+enable/LAN/mode, whose wrong value from afar is a one-way door.
 
 ### Permission model — one ladder, two resolutions
 

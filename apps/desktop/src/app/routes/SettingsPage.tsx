@@ -69,6 +69,7 @@ import { RemoteAccessCard } from "@/components/settings/RemoteAccessCard";
 import { TerminalCliCard } from "@/components/settings/TerminalCliCard";
 import { ConversationSyncCard } from "@/components/settings/ConversationSyncCard";
 import { AgentsCard } from "@/components/settings/AgentsCard";
+import { WebAgentAccounts } from "@/components/settings/WebAgentAccounts";
 import { ModalCard } from "@/components/settings/ModalCard";
 import { DataFlowCard } from "@/components/settings/DataFlowCard";
 import { ComputerUseCard } from "@/components/settings/ComputerUseCard";
@@ -78,6 +79,8 @@ import { fallbackDefaultModel, flattenModelOptions } from "@/components/settings
 import { ProviderManagerCard } from "@/components/settings/ProviderManagerCard";
 import { AgentModelsCard } from "@/components/settings/AgentModelsCard";
 import { MemoryCard } from "@/components/settings/MemoryCard";
+import { OwnerUnlock } from "@/components/settings/OwnerUnlock";
+import { WebRegistrySection } from "@/components/settings/WebRegistrySection";
 import { Row, Section, Switch } from "@/components/settings/Section";
 import { isDesktopOnlySection, resolveSection } from "@/components/settings/sections";
 import { chipCls, inputCls, selectCls } from "@/components/settings/inputCls";
@@ -163,6 +166,10 @@ export function SettingsPage() {
   return <SettingsPageContent key={revision} />;
 }
 
+/** What the web client may flip in Settings › Remote access (see the remote
+ *  section's note): the two agent switches, nothing that cuts its own line. */
+const REMOTE_WEB_KEYS = ["remote.terminal", "remote.acp"] as const;
+
 function SettingsPageContent() {
   // Which settings section is on screen — the sidebar is the navigation.
   const section = resolveSection(useParams().section);
@@ -188,6 +195,13 @@ function SettingsPageContent() {
   // made the native <select>/<input>/<button> controls flicker and blank out on
   // scroll. These are the only fields the page actually reads.
   const status = useRuntimeStore((s) => s.status);
+  // Web client: null for the owner (token); a named account's settings stay
+  // desktop-only, and the gateway refuses them the sections' routes anyway.
+  const webUser = useRuntimeStore((s) => s.webUser);
+  // The registry sections write through the settings relay, which only a
+  // desktop window answers: a headless `osd server` gets no unlock bar over
+  // registry cards that could not render.
+  const webRelay = useRuntimeStore((s) => s.webSettingsRelay);
   const switching = useRuntimeStore((s) => s.switching);
   const serverUrl = useRuntimeStore((s) => s.serverUrl);
   const setServerUrl = useRuntimeStore((s) => s.setServerUrl);
@@ -935,7 +949,7 @@ function SettingsPageContent() {
   // typed or shared `/settings/connectors` would otherwise render a card whose
   // every write the gateway refuses, the same dead end as #119. Placed after
   // every hook so the hook order never changes with the section.
-  if (isGatewayWeb && isDesktopOnlySection(section)) {
+  if (isGatewayWeb && isDesktopOnlySection(section, !webUser)) {
     return (
       <div className="h-full select-none overflow-y-auto">
         <div className="mx-auto max-w-2xl px-4 pb-16 pt-4 sm:px-8">
@@ -956,7 +970,14 @@ function SettingsPageContent() {
         <h1 className="font-serif text-2xl text-text">{t(`nav.${section}`)}</h1>
 
         {/* ---- Network and environment (proxy + mirrors) ---- */}
-        {section === "network" && (
+        {section === "network" && isGatewayWeb && webRelay && (
+          <>
+            <OwnerUnlock />
+            {/* eslint-disable-next-line i18next/no-literal-string -- a SettingsSection key, not UI copy */}
+            <WebRegistrySection section="network" />
+          </>
+        )}
+        {section === "network" && !isGatewayWeb && (
         <Section title={t("runtime.title")} hint={t("runtime.hint")} flush>
           <div className="divide-y divide-faint">
             {/* Network proxy: follow system / custom / direct. Mode is a right-side
@@ -1084,6 +1105,11 @@ function SettingsPageContent() {
 
         {/* ---- Agents: which ones run conversations, their accounts ---- */}
         {section === "agents" && <AgentsCard />}
+        {/* The unlock sits above everything in this section that writes to the
+            desktop: account select/remove here, and the registry keys and
+            per-agent models below. */}
+        {section === "agents" && isGatewayWeb && !webUser && <OwnerUnlock />}
+        {section === "agents" && isGatewayWeb && <WebAgentAccounts />}
 
         {/* ---- OpenCode: default model ---- */}
         {section === "agents" && (
@@ -1137,6 +1163,7 @@ function SettingsPageContent() {
         )}
 
         {/* ---- Persistent memory layers ---- */}
+        {section === "memory" && isGatewayWeb && <OwnerUnlock />}
         {section === "memory" && <MemoryCard />}
 
         {/* ---- Providers ---- */}
@@ -1514,7 +1541,13 @@ function SettingsPageContent() {
         {/* ---- One model per agent (a fast reviewer, a strong main agent) ----
              After Providers on purpose: those supply the models these rows pick
              from, so a reader meets the supply before the assignment. */}
-        {section === "agents" && isTauri && <AgentModelsCard providers={providers} />}
+        {section === "agents" && isGatewayWeb && !webUser && (
+          // approval.mode, from the same registry `osd settings` reads. The
+          // unlock bar is at the top of the section.
+          // eslint-disable-next-line i18next/no-literal-string -- a SettingsSection key, not UI copy
+          <WebRegistrySection section="agents" />
+        )}
+        {section === "agents" && (isTauri || (isGatewayWeb && !webUser)) && <AgentModelsCard providers={providers} />}
 
         {/* ---- OpenCode: the server the app drives ---- */}
         {section === "agents" && (
@@ -2139,6 +2172,21 @@ function SettingsPageContent() {
         {section === "computer" && <ComputerUseCard />}
 
         {/* ---- Remote access (API gateway: CLI / LAN web / tunnel) ---- */}
+        {section === "remote" && isGatewayWeb && webRelay && (
+          <>
+            <OwnerUnlock />
+            {/* Only the two agent switches: enabling remote access, LAN
+                exposure, the mode and the port are one-way doors from a
+                browser — read-only would block its own undo, and off stops
+                the gateway serving this page. */}
+            <WebRegistrySection
+              // eslint-disable-next-line i18next/no-literal-string -- a SettingsSection key, not UI copy
+              section="remote"
+              keys={REMOTE_WEB_KEYS}
+              note={t("web.remoteNote")}
+            />
+          </>
+        )}
         {section === "remote" && (
           <>
             <RemoteAccessCard />

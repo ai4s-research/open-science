@@ -3399,6 +3399,12 @@ fn memory_file(env: &Env, scope: &str, directory: Option<&str>) -> Result<PathBu
     }
 }
 
+/// Where a memory layer lives, for callers that must look at the path itself
+/// before touching it (the gateway refuses to follow a symlinked layer).
+pub fn memory_path(env: &Env, scope: &str, directory: Option<&str>) -> Result<PathBuf, String> {
+    memory_file(env, scope, directory)
+}
+
 /// Read a memory layer. A file that was never written reads as empty — the
 /// editor opens blank rather than erroring.
 pub fn read_memory(
@@ -3523,7 +3529,7 @@ fn write_agent_config(env: &Env, rewrite: impl FnOnce(&str) -> String) -> Result
 }
 
 /// Pin one agent to its own model, or clear the override with an empty model.
-/// Restarts the sidecar: agent definitions are built when it loads its config.
+/// No restart: `write_agent_config` explains — OpenCode 2 applies the edit.
 pub fn set_agent_model(
     env: &Env,
     agent: String,
@@ -3536,7 +3542,7 @@ pub fn set_agent_model(
 }
 
 /// Pin one agent to a reasoning-effort variant, or clear it with an empty string.
-/// Restarts the sidecar for the same reason `set_agent_model` does.
+/// No restart, like `set_agent_model`.
 pub fn set_agent_variant(
     env: &Env,
     agent: String,

@@ -158,6 +158,9 @@ export function Sidebar({ project }: { project: Project }) {
   // Select each field individually: a bare `useRuntimeStore()` subscribes to the
   // whole store, re-rendering the sidebar on every SSE fold during a session (#34).
   const sessions = useRuntimeStore((s) => s.sessions);
+  // Web client: the owner (token) sees the webOwner settings sections; a named
+  // account does not (the gateway refuses them anyway).
+  const webUser = useRuntimeStore((s) => s.webUser);
   const projects = useRuntimeStore((s) => s.projects);
   const workspace = useRuntimeStore((s) => s.workspace);
   const hiddenExamples = useRuntimeStore((s) => s.hiddenExamples);
@@ -863,7 +866,7 @@ export function Sidebar({ project }: { project: Project }) {
               </button>
             </nav>
             <nav className={css.panelList}>
-              {visibleSections(isGatewayWeb).map(({ key, icon: Icon }) => (
+              {visibleSections(isGatewayWeb, !webUser).map(({ key, icon: Icon }) => (
                 <NavLink
                   key={key}
                   to={`/settings/${key}`}

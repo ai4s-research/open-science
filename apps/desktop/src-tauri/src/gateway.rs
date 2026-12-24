@@ -51,6 +51,7 @@ pub fn state_for(app: &AppHandle) -> GatewayState {
     });
     GatewayState::new(assets, Some(on_sessions_changed))
         .with_terminals(Arc::new(crate::terminal::GatewayTerminals(app.clone())))
+        .with_acp(Arc::new(crate::acp::GatewayAcp(app.clone())))
         .with_desktop_layout_listener(on_desktop_layout)
         .with_show_screen_listener(on_show_screen)
         .with_settings_listener(on_settings)
@@ -87,6 +88,7 @@ pub fn acp_server_script(app: AppHandle) -> Option<String> {
 }
 
 #[tauri::command(async)]
+#[allow(clippy::too_many_arguments)]
 pub fn set_gateway_config(
     app: AppHandle,
     state: State<'_, GatewayState>,
@@ -95,8 +97,9 @@ pub fn set_gateway_config(
     mode: String,
     port: Option<u16>,
     terminal: bool,
+    acp: bool,
 ) -> Result<GatewayStatus, String> {
-    osd_core::gateway::set_gateway_config(&env_of(&app), state.inner(), enabled, lan, mode, port, terminal)
+    osd_core::gateway::set_gateway_config(&env_of(&app), state.inner(), enabled, lan, mode, port, terminal, acp)
 }
 
 #[tauri::command(async)]
@@ -125,6 +128,24 @@ pub fn web_account_delete(app: AppHandle, name: String) -> Result<(), String> {
     osd_core::web_accounts::delete(&env_of(&app), &name)
 }
 
+/// The owner passphrase (Settings › Remote access): typed in a browser, it
+/// elevates the token so settings changes apply without the window's dialog.
+/// Setting or clearing it revokes every live elevation.
+#[tauri::command(async)]
+pub fn owner_pass_set(app: AppHandle, passphrase: String) -> Result<(), String> {
+    osd_core::web_accounts::owner_set(&env_of(&app), &passphrase)
+}
+
+#[tauri::command]
+pub fn owner_pass_clear(app: AppHandle) -> Result<(), String> {
+    osd_core::web_accounts::owner_clear(&env_of(&app))
+}
+
+#[tauri::command]
+pub fn owner_pass_is_set(app: AppHandle) -> bool {
+    osd_core::web_accounts::owner_is_set(&env_of(&app))
+}
+
 /// Who did what through the gateway (Settings › Remote access › Audit), newest first.
 #[tauri::command(async)]
 pub fn audit_query(app: AppHandle, filter: osd_core::audit::Filter) -> Result<Vec<osd_core::audit::Entry>, String> {
@@ -136,4 +157,20 @@ pub fn audit_query(app: AppHandle, filter: osd_core::audit::Filter) -> Result<Ve
 #[tauri::command]
 pub fn publish_desktop_layout(app: AppHandle, layout: String) -> Result<(), String> {
     osd_core::web_accounts::write_desktop_layout(&env_of(&app), &layout).map(|_| ())
+}
+
+/// The configured ACP agents, published so the gateway can resolve a web
+/// client's "start agent X" on this host (the list lives in the webview's
+/// localStorage, which nothing else can read). Written at boot and on every
+/// Settings save.
+#[tauri::command]
+pub fn publish_acp_agents(app: AppHandle, agents: String) -> Result<(), String> {
+    osd_core::acp_agents::write_acp_agents(&env_of(&app), &agents)
+}
+
+/// Stop one web-started agent (Settings › Remote access): the owner's answer
+/// to a child whose browser is gone.
+#[tauri::command]
+pub fn gateway_stop_agent(state: State<'_, GatewayState>, id: String) -> Result<(), String> {
+    osd_core::gateway::stop_remote_agent(state.inner(), &id)
 }

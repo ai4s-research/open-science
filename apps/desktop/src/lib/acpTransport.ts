@@ -4,10 +4,10 @@
 // no `child_process`. Rust owns the process (`src-tauri/src/acp.rs`) and relays
 // its stdout as `acp:line` events; this adapter is the other end of that pipe.
 //
-// Deliberately NOT available in the gateway web client: the agent would have to
-// run on the phone, which has no such process. `isTauri` gates it, and Settings
-// hides the picker in web mode rather than offering a control that cannot work
-// (AGENTS.md).
+// Not for the gateway web client, which has no process to relay: there the
+// same `JsonRpcTransport` comes from `acpGatewayTransport.ts`, which asks the
+// gateway to run the child on the desktop host (when the desktop allows it —
+// Settings › Remote access › Allow agents). `isTauri` gates this one.
 import { isTauri } from "./tauri";
 
 import type { JsonRpcTransport } from "@ai4s/sdk/acp";

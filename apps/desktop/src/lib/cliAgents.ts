@@ -104,6 +104,31 @@ export async function detectCliAgents(): Promise<CliAgent[]> {
   return CLI_AGENTS.filter((agent) => found.includes(agent.detect));
 }
 
+/** True for an entry that starts one of the catalog agents. */
+export function runsCatalogCommand(agent: AcpAgentConfig): boolean {
+  const line = [agent.command, ...agent.args].join(" ");
+  return CLI_AGENTS.some((c) => [c.command, ...c.args].join(" ") === line);
+}
+
+/** Publish the agents a web client may pick (`acp_agents.rs`): the installed
+ *  catalog agents — whether or not one has been picked here yet — and the
+ *  user's own commands. A configured catalog entry whose program has left the
+ *  PATH is not offered, matching the desktop picker. Fire and forget: nothing
+ *  that calls this may wait on the bridge. */
+export function publishAcpAgentList(): void {
+  if (!isTauri) return;
+  void (async () => {
+    const installed = await detectCliAgentsOnce();
+    const custom = loadAcpAgents().filter((a) => !catalogAgent(a.id) && !runsCatalogCommand(a));
+    const agents = [
+      ...installed.map((a) => ({ id: a.id, name: a.name, command: a.command, args: a.args })),
+      ...custom,
+    ];
+    const { publishAcpAgents } = await import("./tauri");
+    await publishAcpAgents(agents);
+  })().catch(() => {});
+}
+
 /** The terminal program behind a catalog agent, when its sessions can move
  *  between a terminal and a conversation (`claude --resume`, `codex resume`,
  *  `pi --session`). */
@@ -137,6 +162,7 @@ export const useDetectedAgents = create<DetectedAgentsStore>((set) => ({
     detection = detectCliAgents().catch(() => []);
     const found = await detection;
     set({ detected: found });
+    publishAcpAgentList();
     return found;
   },
 }));

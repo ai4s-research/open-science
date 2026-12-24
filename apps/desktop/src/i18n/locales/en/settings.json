@@ -448,6 +448,12 @@
     "terminalHint": "Web clients with full access — the token or an account — can open a shell on this computer and run any command as you.",
     "terminalReadonlyHint": "Needs full access: a read-only token never gets a shell.",
     "terminalWarn": "Anyone with the token, or with an account's password, will be able to run any command on this computer as you, from a browser. Their terminals close when you turn this off, switch to read-only or regenerate the token. Continue?",
+    "agents": "Allow agents",
+    "agentsHint": "Web clients with full access — the token or an account — can run the agents configured in Settings › Agents on this computer, and approve what those agents do, which can run any command as you.",
+    "agentsReadonlyHint": "Needs full access: a read-only token never gets an agent.",
+    "agentsWarn": "Anyone with the token, or with an account’s password, will be able to run your configured agents on this computer from a browser and approve what they do — including running commands as you. Their agents stop when you turn this off, switch to read-only or regenerate the token. Continue?",
+    "agentOwner": "desktop owner",
+    "agentStop": "Stop",
     "signIn": "Sign in",
     "signInPrompt": "Sign in with an account made in the desktop app (Settings › Remote access).",
     "accountName": "Name",
@@ -458,6 +464,18 @@
     "useAccount": "Sign in with an account instead",
     "accounts": "Accounts",
     "accountsHint": "Names a browser can sign in with. An account's Screens are kept here, so they are the same at any address it signs in from. Same rights as the token.",
+    "ownerPass": "Owner passphrase",
+    "ownerPassHint": "Lets you change settings from a browser: the browser asks for it, and the change applies without this window's dialog. Agents on this machine hold the access token, but not this passphrase — without one, settings stay changeable only here.",
+    "ownerPassLanWarn": "The gateway is on your local network and speaks plain HTTP: this passphrase will cross it unencrypted each time you unlock. Prefer loopback with an SSH tunnel.",
+    "ownerPassSet": "A passphrase is set.",
+    "ownerPassNone": "No passphrase set — settings can only be changed in this window.",
+    "ownerPassSetAction": "Set passphrase",
+    "ownerPassChange": "Change",
+    "ownerPassClear": "Remove",
+    "ownerPassClearConfirm": "Remove the owner passphrase? Settings will no longer be changeable from a browser.",
+    "ownerPassSaved": "Owner passphrase saved. Browsers will ask for it before changing settings.",
+    "ownerPassCleared": "Owner passphrase removed.",
+    "ownerApplied": "Changed from your browser: {{keys}}",
     "accountNone": "No accounts yet.",
     "accountAdd": "Add",
     "accountAdded": "Account {{name}} added.",
@@ -664,12 +682,19 @@
     "verifying": "Checking…",
     "codeRefused": "Paste the code again from the page.",
     "retry": "Start again",
+    "againTitle": "Sign {{account}} in again",
+    "signInAgain": "Sign in again",
+    "signedInAgain": "Signed in again as {{account}}",
+    "webTitle": "Agent accounts",
+    "webHint": "The accounts the desktop's agents can run as. The sign-in command runs on the desktop; its link opens here, and the login never leaves the desktop.",
+    "webNone": "No accounts added yet.",
     "error": {
       "duplicateDefault": "{{account}} is this agent's own sign-in already. Sign in with another account.",
       "duplicate": "{{account}} is already in the list.",
       "notSignedIn": "Sign-in incomplete. Start again and finish it in the browser.",
       "notSignedInSaid": "Sign-in incomplete: {{said}}",
-      "failed": "Sign-in stopped: {{detail}}"
+      "failed": "Sign-in stopped: {{detail}}",
+      "wrongAccount": "That sign-in was {{account}}, not this account. Start again and sign in as the same account."
     }
   },
   "request": {
@@ -718,5 +743,13 @@
     "restartSession": "Restart session",
     "restartSessions": "Restart {{count}} sessions",
     "restartFailed": "Could not restart the session: {{detail}}"
+  },
+  "web": {
+    "ownerPassMissing": "To change settings from the browser, set an owner passphrase on the desktop: Settings › Remote access › Owner passphrase. Until then, these settings are read-only here.",
+    "unlockHint": "Settings are read-only here until you enter the owner passphrase.",
+    "unlock": "Unlock",
+    "needsUnlock": "Enter the owner passphrase above first.",
+    "registryHint": "Changes apply on the desktop right away.",
+    "remoteNote": "Enabling remote access, LAN exposure, the access mode and the port are changed on the desktop: flipping them from here could cut this browser's own connection."
   }
 }

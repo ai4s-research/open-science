@@ -3,7 +3,8 @@
     "save": "저장",
     "cancel": "취소",
     "remove": "제거",
-    "close": "닫기"
+    "close": "닫기",
+    "retry": "다시 시도"
   },
   "runtime": {
     "compact": {

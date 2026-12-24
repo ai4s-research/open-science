@@ -424,6 +424,12 @@
     "terminalHint": "Los clientes web con acceso completo —token o cuenta— pueden abrir una shell en este ordenador y ejecutar cualquier comando como tú.",
     "terminalReadonlyHint": "Requiere acceso completo: un token de solo lectura nunca obtiene una shell.",
     "terminalWarn": "Cualquiera con el token o con la contraseña de una cuenta podrá ejecutar cualquier comando en este ordenador como tú, desde un navegador. Sus terminales se cierran si desactivas esto, cambias a solo lectura o regeneras el token. ¿Continuar?",
+    "agents": "Permitir agentes",
+    "agentsHint": "Los clientes web con acceso completo — el token o una cuenta — pueden ejecutar los agentes configurados en Ajustes › Agentes en este equipo y aprobar lo que hacen, lo que permite ejecutar cualquier comando en tu nombre.",
+    "agentsReadonlyHint": "Requiere acceso completo: un token de solo lectura nunca obtiene un agente.",
+    "agentsWarn": "Cualquiera con el token, o con la contraseña de una cuenta, podrá ejecutar tus agentes configurados en este equipo desde un navegador y aprobar lo que hagan — incluida la ejecución de comandos en tu nombre. Sus agentes se detienen cuando desactivas esto, cambias a solo lectura o regeneras el token. ¿Continuar?",
+    "agentOwner": "propietario del escritorio",
+    "agentStop": "Detener",
     "signIn": "Iniciar sesión",
     "signInPrompt": "Inicia sesión con una cuenta creada en la app de escritorio (Ajustes › Acceso remoto).",
     "accountName": "Nombre",
@@ -434,6 +440,18 @@
     "useAccount": "Iniciar sesión con una cuenta",
     "accounts": "Cuentas",
     "accountsHint": "Nombres con los que un navegador puede iniciar sesión. Las pantallas de una cuenta se guardan aquí y son las mismas en cualquier dirección. Mismos permisos que el token.",
+    "ownerPass": "Contraseña del propietario",
+    "ownerPassHint": "Permite cambiar ajustes desde un navegador: el navegador la pide y el cambio se aplica sin el diálogo de esta ventana. Los agentes de esta máquina tienen el token de acceso, pero no esta contraseña — sin ella, los ajustes solo se cambian aquí.",
+    "ownerPassLanWarn": "La pasarela está en tu red local y usa HTTP sin cifrar: esta contraseña la cruzará en claro cada vez que desbloquees. Mejor loopback con un túnel SSH.",
+    "ownerPassSet": "Hay una contraseña establecida.",
+    "ownerPassNone": "Sin contraseña — los ajustes solo se cambian en esta ventana.",
+    "ownerPassSetAction": "Establecer contraseña",
+    "ownerPassChange": "Cambiar",
+    "ownerPassClear": "Quitar",
+    "ownerPassClearConfirm": "¿Quitar la contraseña del propietario? Los ajustes dejarán de poder cambiarse desde un navegador.",
+    "ownerPassSaved": "Contraseña del propietario guardada. Los navegadores la pedirán antes de cambiar ajustes.",
+    "ownerPassCleared": "Contraseña del propietario eliminada.",
+    "ownerApplied": "Cambiado desde tu navegador: {{keys}}",
     "accountNone": "Aún no hay cuentas.",
     "accountAdd": "Añadir",
     "accountAdded": "Cuenta {{name}} añadida.",
@@ -664,12 +682,19 @@
     "verifying": "Comprobando…",
     "codeRefused": "Copia de nuevo el código de la página y pégalo.",
     "retry": "Empezar de nuevo",
+    "againTitle": "Volver a iniciar sesión con {{account}}",
+    "signInAgain": "Volver a iniciar sesión",
+    "signedInAgain": "Sesión iniciada de nuevo como {{account}}",
+    "webTitle": "Cuentas de agentes",
+    "webHint": "Las cuentas con las que pueden ejecutarse los agentes del escritorio. El comando de inicio de sesión se ejecuta en el escritorio; su enlace se abre aquí, y las credenciales nunca salen del escritorio.",
+    "webNone": "Aún no hay cuentas añadidas.",
     "error": {
       "duplicateDefault": "{{account}} ya es el inicio de sesión propio de este agente. Inicia sesión con otra cuenta.",
       "duplicate": "{{account}} ya está en la lista.",
       "notSignedIn": "Inicio de sesión incompleto. Empieza de nuevo y termínalo en el navegador.",
       "notSignedInSaid": "Inicio de sesión incompleto: {{said}}",
-      "failed": "Inicio de sesión interrumpido: {{detail}}"
+      "failed": "Inicio de sesión interrumpido: {{detail}}",
+      "wrongAccount": "Ese inicio de sesión fue {{account}}, no esta cuenta. Empieza de nuevo e inicia sesión con la misma cuenta."
     }
   },
   "request": {
@@ -718,5 +743,13 @@
     "restartSession": "Reiniciar sesión",
     "restartSessions": "Reiniciar {{count}} sesiones",
     "restartFailed": "No se pudo reiniciar la sesión: {{detail}}"
+  },
+  "web": {
+    "ownerPassMissing": "Para cambiar ajustes desde el navegador, establece una contraseña de propietario en el escritorio: Ajustes › Acceso remoto › Contraseña del propietario. Hasta entonces, estos ajustes son de solo lectura aquí.",
+    "unlockHint": "Los ajustes son de solo lectura aquí hasta que introduzcas la contraseña del propietario.",
+    "unlock": "Desbloquear",
+    "needsUnlock": "Introduce primero la contraseña del propietario, arriba.",
+    "registryHint": "Los cambios se aplican de inmediato en el escritorio.",
+    "remoteNote": "Activar el acceso remoto, la exposición LAN, el modo de acceso y el puerto se cambian en el escritorio: alternarlos desde aquí podría cortar la conexión de este mismo navegador."
   }
 }

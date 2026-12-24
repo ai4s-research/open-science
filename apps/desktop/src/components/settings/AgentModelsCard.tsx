@@ -8,6 +8,9 @@ import { flattenModelOptions, selectableModelOptions, type ModelOption } from ".
 import { Row, Section } from "./Section";
 import { chipCls } from "./inputCls";
 import { cn } from "@/lib/cn";
+import { toast } from "@/lib/toast";
+import { isGatewayWeb } from "@/lib/webMode";
+import { elevationLive, needsElevation, useElevationStore } from "@/lib/webSettings";
 
 /** Utility agents the runtime runs on its own behalf — titling a session,
  *  summarizing, compacting context. They do short mechanical work, so a fast
@@ -130,7 +133,8 @@ export function AgentModelsCard({ providers }: { providers: ProviderInfo[] }) {
     setBusyAgent(agent);
     // Agents are constructed when the sidecar loads its config, so this restarts
     // it — done inside reloadRuntimeConfig so the surface survives the gap.
-    await reloadRuntimeConfig(async () => {
+    try {
+      await reloadRuntimeConfig(async () => {
       await setAgentModel(agent, model);
       // A pinned effort belongs to the model it was chosen for: the new model
       // may not offer that level at all, and OpenCode would reject the turn.
@@ -151,25 +155,39 @@ export function AgentModelsCard({ providers }: { providers: ProviderInfo[] }) {
         else delete next[agent];
         return next;
       });
-    });
+      });
+    } catch (e) {
+      // Over the gateway this needs the owner passphrase; surface it rather
+      // than leave the row spinning on a silent refusal.
+      toast.error(needsElevation(e) ? t("web.needsUnlock") : String(e instanceof Error ? e.message : e));
+    }
     setBusyAgent(null);
   };
 
   const chooseEffort = async (agent: string, variant: string) => {
     setBusyAgent(agent);
-    await reloadRuntimeConfig(async () => {
-      await setAgentVariant(agent, variant);
-      setEfforts((prev) => {
-        const next = { ...prev };
-        if (variant) next[agent] = variant;
-        else delete next[agent];
-        return next;
+    try {
+      await reloadRuntimeConfig(async () => {
+        await setAgentVariant(agent, variant);
+        setEfforts((prev) => {
+          const next = { ...prev };
+          if (variant) next[agent] = variant;
+          else delete next[agent];
+          return next;
+        });
       });
-    });
+    } catch (e) {
+      toast.error(needsElevation(e) ? t("web.needsUnlock") : String(e instanceof Error ? e.message : e));
+    }
     setBusyAgent(null);
   };
 
-  const anyBusy = busyAgent !== null;
+  // Over the gateway these rows write to the desktop, which takes the owner
+  // passphrase — locked like every other owner control on the page, instead
+  // of letting a pick fail only after it is made.
+  useElevationStore((s) => s.until);
+  const locked = isGatewayWeb && !elevationLive();
+  const anyBusy = busyAgent !== null || locked;
 
   /** One agent: what it is on the left, what it runs on the right. */
   const agentRow = (agent: { name: string; description: string }, utility: boolean) => {

@@ -4,7 +4,10 @@
 // functions the Settings page calls — so `osd settings` asks it. A read is
 // answered at once. A change is a request the user approves in the window: an
 // agent may ask for several settings in one go, with its reason, and the user
-// sees each one and decides. Nothing here changes a setting itself.
+// sees each one and decides. Nothing here changes a setting itself — with one
+// exception: a change the gateway marked `owner` (the owner passphrase was
+// typed, `web_accounts::owner_elevated`) is the user deciding, from their
+// browser, so the window applies it without the dialog and answers here.
 //
 // A request lives until the window answers it or it expires. A new request
 // from the same conversation replaces its unanswered one, so an agent cannot
@@ -25,6 +28,10 @@ struct Entry {
     /// The conversation that asked, if an agent did.
     origin: Option<String>,
     change: bool,
+    /// The gateway marked the request owner-elevated when it was opened. The
+    /// audit label comes from here, not from the window's answer: the record
+    /// of who skipped the dialog must not rest on a frontend claim.
+    owner: bool,
     answer: Option<Value>,
 }
 
@@ -41,7 +48,7 @@ fn store() -> &'static Store {
 
 /// Open a request and return its id. A change from a conversation supersedes
 /// that conversation's unanswered change, whose id is returned second.
-pub fn open(change: bool, origin: Option<String>) -> (String, Option<String>) {
+pub fn open(change: bool, origin: Option<String>, owner: bool) -> (String, Option<String>) {
     let id = format!("set_{}", crate::runtime::random_hex(8));
     let mut entries = store().entries.lock().unwrap();
     entries.retain(|_, e| e.created.elapsed() < CHANGE_TTL + Duration::from_secs(60));
@@ -59,22 +66,24 @@ pub fn open(change: bool, origin: Option<String>) -> (String, Option<String>) {
     } else {
         None
     };
-    entries.insert(id.clone(), Entry { created: Instant::now(), origin, change, answer: None });
+    entries.insert(id.clone(), Entry { created: Instant::now(), origin, change, owner, answer: None });
     store().answered.notify_all();
     (id, superseded)
 }
 
-/// The window's answer. False when there is no such request, or it was
+/// The window's answer: `Some(owner)` — was the request owner-elevated when
+/// the gateway opened it — or `None` when there is no such request, or it was
 /// already answered (superseded, expired).
-pub fn answer(id: &str, answer: Value) -> bool {
+pub fn answer(id: &str, answer: Value) -> Option<bool> {
     let mut entries = store().entries.lock().unwrap();
     match entries.get_mut(id) {
         Some(e) if e.answer.is_none() && e.created.elapsed() < CHANGE_TTL => {
             e.answer = Some(answer);
+            let owner = e.owner;
             store().answered.notify_all();
-            true
+            Some(owner)
         }
-        _ => false,
+        _ => None,
     }
 }
 
@@ -114,19 +123,22 @@ mod tests {
 
     #[test]
     fn a_change_waits_for_its_answer_and_is_answered_once() {
-        let (id, _) = open(true, Some("ses_a".into()));
+        let (id, _) = open(true, Some("ses_a".into()), false);
         assert_eq!(status(&id).unwrap()["status"], "pending");
-        assert!(answer(&id, json!({ "status": "approved", "applied": ["remote.terminal"] })));
+        // The answer hands back the owner flag the request was opened with.
+        assert_eq!(answer(&id, json!({ "status": "approved", "applied": ["remote.terminal"] })), Some(false));
         assert_eq!(status(&id).unwrap()["status"], "approved");
-        assert!(!answer(&id, json!({ "status": "denied" })), "an answer stands");
+        assert_eq!(answer(&id, json!({ "status": "denied" })), None, "an answer stands");
+        let (owned, _) = open(true, None, true);
+        assert_eq!(answer(&owned, json!({ "status": "approved" })), Some(true));
         assert!(status("set_nope").is_none());
     }
 
     #[test]
     fn a_new_change_from_the_same_conversation_supersedes_the_old() {
-        let (first, _) = open(true, Some("ses_b".into()));
-        let (other, _) = open(true, Some("ses_c".into()));
-        let (second, superseded) = open(true, Some("ses_b".into()));
+        let (first, _) = open(true, Some("ses_b".into()), false);
+        let (other, _) = open(true, Some("ses_c".into()), false);
+        let (second, superseded) = open(true, Some("ses_b".into()), false);
         assert_eq!(superseded.as_deref(), Some(first.as_str()));
         assert_eq!(status(&first).unwrap()["status"], "superseded");
         assert_eq!(status(&second).unwrap()["status"], "pending");
@@ -135,7 +147,7 @@ mod tests {
 
     #[test]
     fn a_read_returns_when_answered_or_times_out() {
-        let (id, _) = open(false, None);
+        let (id, _) = open(false, None, false);
         let reader = std::thread::spawn({
             let id = id.clone();
             move || wait(&id, Duration::from_secs(2))
@@ -143,7 +155,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(50));
         answer(&id, json!({ "settings": [] }));
         assert_eq!(reader.join().unwrap(), Some(json!({ "settings": [] })));
-        let (late, _) = open(false, None);
+        let (late, _) = open(false, None, false);
         assert_eq!(wait(&late, Duration::from_millis(50)), None);
     }
 }
