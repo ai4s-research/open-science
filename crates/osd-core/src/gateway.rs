@@ -1963,7 +1963,11 @@ fn v1(stream: &mut TcpStream, req: &Request, ctx: &Ctx, rest: &str, who: &Princi
                         &serde_json::json!({ "token": token, "expires": expires }).to_string(),
                     ),
                     Err(crate::web_accounts::LoginError::Invalid) => {
-                        respond_json(stream, 401, &err_json("wrong passphrase"))
+                        // 403, never 401: the TOKEN is fine. The web client
+                        // reads a same-origin 401 as a revoked token and drops
+                        // to the sign-in gate — a typo in the unlock bar must
+                        // show "wrong passphrase", not log the owner out.
+                        respond_json(stream, 403, &err_json("wrong passphrase"))
                     }
                     Err(crate::web_accounts::LoginError::Locked(d)) => respond_json(
                         stream,
@@ -4803,7 +4807,9 @@ mod tests {
         assert_eq!(call(port, "POST", "/v1/owner/elevate", r#"{"passphrase":"open sesame now"}"#).0, 409);
         crate::web_accounts::owner_set(&env, "open sesame now").unwrap();
         assert!(call(port, "GET", "/v1/whoami", "").1.contains("\"owner\":true"));
-        assert_eq!(call(port, "POST", "/v1/owner/elevate", r#"{"passphrase":"wrong wrong"}"#).0, 401);
+        // 403, not 401: a passphrase typo must not read as a dead token
+        // (the web client's auth guard logs out on any same-origin 401).
+        assert_eq!(call(port, "POST", "/v1/owner/elevate", r#"{"passphrase":"wrong wrong"}"#).0, 403);
         // Guessing locks out over HTTP like a sign-in does — and in parallel:
         // the guesses are serialized against the counter, so a burst cannot
         // all slip past the check before the first failure is written.
