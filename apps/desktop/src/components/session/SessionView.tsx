@@ -738,8 +738,52 @@ export function SessionView({
    *  it works in — the two things you reach for without opening a menu of the
    *  whole app — and then the layout actions the header buttons also carry, so
    *  the gesture works anywhere in the pane rather than only on its 32px strip. */
+  const toggleFiles = () => {
+    pinEphemeral();
+    setShowFiles(!showFiles, sid ?? undefined);
+  };
+  const toggleTrajectory = () => {
+    pinEphemeral();
+    setShowTrajectory(!showTrajectory, sid ?? undefined);
+  };
+  const toggleRuns = () => {
+    pinEphemeral();
+    setShowRuns(!showRuns, sid ?? undefined);
+  };
+  const toggleAgents = () => {
+    pinEphemeral();
+    setShowAgents(!showAgents, sid ?? undefined);
+  };
   const paneMenu = (
     <>
+      {/* Phone: the header's tools live here, under the bar's ⋯, not as a row
+          of icons in a bar the width of a thumb. */}
+      {toolSlot && eid && (
+        <>
+          <ContextMenuItem icon={<FolderOpen size={14} />} onSelect={toggleFiles}>
+            {t("live.filesToggle.default")}
+          </ContextMenuItem>
+          <ContextMenuItem icon={<IconBranchOutlineRegular size={14} />} onSelect={toggleTrajectory}>
+            {t("trajectory.title")}
+          </ContextMenuItem>
+          {hasRuns && (
+            <ContextMenuItem icon={<FlaskConical size={14} />} onSelect={toggleRuns}>
+              {t("live.runsToggle.label")}
+            </ContextMenuItem>
+          )}
+          {hasSubagents && (
+            <ContextMenuItem icon={<Bot size={14} />} onSelect={toggleAgents}>
+              {t("subagents.title")}
+            </ContextMenuItem>
+          )}
+          {terminalKind && (
+            <ContextMenuItem icon={<SquareTerminal size={14} strokeWidth={1.5} />} onSelect={() => setConfirmTerminal(true)}>
+              {t("terminal.continueInTerminal.label")}
+            </ContextMenuItem>
+          )}
+          <ContextMenuSeparator />
+        </>
+      )}
       <ContextMenuItem onSelect={() => setFinding(true)}>{t("find.find")}</ContextMenuItem>
       {(eid || !webReadOnly) && (
         <ContextMenuItem onSelect={() => void copyThisReference()}>{t("reference.copy")}</ContextMenuItem>
@@ -881,12 +925,9 @@ export function SessionView({
               "has-[[aria-expanded=true]]:opacity-100 [@media(hover:none)]:opacity-100",
             )}
           >
-          {eid && (
+          {!toolSlot && eid && (
             <button
-              onClick={() => {
-                pinEphemeral();
-                setShowFiles(!showFiles, sid ?? undefined);
-              }}
+              onClick={toggleFiles}
               className={cn(
                 "flex items-center gap-1 rounded-md px-1.5 py-1 text-xs transition-colors hover:bg-surface-2",
                 showFiles ? "bg-surface-2 text-text" : "text-muted",
@@ -895,8 +936,8 @@ export function SessionView({
               aria-pressed={showFiles}
             >
               <FolderOpen size={13} />
-              {/* Tiled panes and the phone bar are narrow — show just the icon, not the folder name. */}
-              {showToolLabels && !toolSlot && (
+              {/* Tiled panes are narrow — show just the icon, not the folder name. */}
+              {showToolLabels && (
                 <span className="max-w-[160px] truncate">
                   {sessionDir ? baseName(sessionDir) : t("live.filesToggle.default")}
                 </span>
@@ -905,12 +946,9 @@ export function SessionView({
           )}
           {/* Trajectory: every step of this conversation as one table
               (DeepSeek Harness's view) — an icon beside the folder. */}
-          {eid && (
+          {!toolSlot && eid && (
             <button
-              onClick={() => {
-                pinEphemeral();
-                setShowTrajectory(!showTrajectory, sid ?? undefined);
-              }}
+              onClick={toggleTrajectory}
               className={cn(
                 "flex items-center rounded-md p-1 transition-colors hover:bg-surface-2",
                 showTrajectory ? "bg-surface-2 text-text" : "text-muted",
@@ -922,12 +960,9 @@ export function SessionView({
               <IconBranchOutlineRegular size={14} />
             </button>
           )}
-          {eid && hasRuns && (
+          {!toolSlot && eid && hasRuns && (
             <button
-              onClick={() => {
-                pinEphemeral();
-                setShowRuns(!showRuns, sid ?? undefined);
-              }}
+              onClick={toggleRuns}
               className={cn(
                 "flex items-center gap-1 rounded-md px-1.5 py-1 text-xs transition-colors hover:bg-surface-2",
                 showRuns ? "bg-surface-2 text-text" : "text-muted",
@@ -941,12 +976,9 @@ export function SessionView({
           )}
           {/* Subagents: only offered once this conversation has spawned one,
               so a plain single-agent chat keeps a clean header. */}
-          {eid && hasSubagents && (
+          {!toolSlot && eid && hasSubagents && (
             <button
-              onClick={() => {
-                pinEphemeral();
-                setShowAgents(!showAgents, sid ?? undefined);
-              }}
+              onClick={toggleAgents}
               className={cn(
                 "flex items-center gap-1 rounded-md px-1.5 py-1 text-xs transition-colors hover:bg-surface-2",
                 showAgents ? "bg-surface-2 text-text" : "text-muted",
@@ -958,7 +990,7 @@ export function SessionView({
               {showToolLabels && <span>{t("subagents.title")}</span>}
             </button>
           )}
-          {terminalKind && (
+          {!toolSlot && terminalKind && (
             <button
               onClick={() => setConfirmTerminal(true)}
               className="rounded-md p-1 text-muted transition-colors hover:bg-surface-2 hover:text-text"
