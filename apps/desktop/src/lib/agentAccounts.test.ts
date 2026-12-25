@@ -38,6 +38,12 @@ it("finds the sign-in link in what the command printed", () => {
     "https://claude.com/cai/oauth/authorize?code=true&x=1",
   );
   expect(linkIn("Opening browser to sign in…")).toBeNull();
+  // Claude wraps the link in an OSC 8 terminal hyperlink; Codex colors it.
+  // Either escape glued to the URL would break the opened link.
+  expect(linkIn("Visit \u001b]8;;https://claude.ai/oauth?x=1\u001b\\https://claude.ai/oauth?x=1\u001b]8;;\u001b\\")).toBe(
+    "https://claude.ai/oauth?x=1",
+  );
+  expect(linkIn("\u001b[1mhttps://auth.openai.com/codex/device\u001b[0m")).toBe("https://auth.openai.com/codex/device");
 });
 
 describe("the account a new conversation starts on", () => {

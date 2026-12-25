@@ -422,6 +422,12 @@
     "terminalHint": "持完整权限的网页端（访问令牌或账号）可以在这台电脑上打开 shell，以你的身份运行任何命令。",
     "terminalReadonlyHint": "需要完整权限：只读令牌永远不能打开终端。",
     "terminalWarn": "拿到访问令牌或账号密码的人，将能在浏览器里以你的身份在这台电脑上运行任何命令。关闭此项、改为只读或重新生成令牌时，他们打开的终端会被关掉。继续吗？",
+    "agents": "允许代理",
+    "agentsHint": "拥有完全访问权限的网页客户端（令牌或账户）可以在这台电脑上运行「设置 › 代理」中配置的代理，并批准其操作，这意味着可以以你的身份运行任何命令。",
+    "agentsReadonlyHint": "需要完全访问权限：只读令牌永远不会获得代理。",
+    "agentsWarn": "任何持有令牌或账户密码的人都可以从浏览器在这台电脑上运行你配置的代理并批准其操作——包括以你的身份运行命令。当你关闭此开关、切换为只读或重新生成令牌时，这些代理会停止。要继续吗？",
+    "agentOwner": "桌面所有者",
+    "agentStop": "停止",
     "signIn": "登录",
     "signInPrompt": "用桌面端「设置 › 远程访问」里创建的账号登录。",
     "accountName": "用户名",
@@ -662,12 +668,19 @@
     "verifying": "验证中…",
     "codeRefused": "请从页面重新复制授权码再粘贴。",
     "retry": "重新开始",
+    "againTitle": "重新登录 {{account}}",
+    "signInAgain": "重新登录",
+    "signedInAgain": "已重新登录为 {{account}}",
+    "webTitle": "智能体账号",
+    "webHint": "桌面端智能体可使用的账号。登录命令在桌面端运行，链接在此处打开，登录凭据绝不会离开桌面端。",
+    "webNone": "尚未添加账号。",
     "error": {
       "duplicateDefault": "{{account}} 已经是本机登录的账号，请换一个账号登录。",
       "duplicate": "{{account}} 已在列表里。",
       "notSignedIn": "登录尚未完成。请重新开始，并在浏览器里完成登录。",
       "notSignedInSaid": "登录尚未完成：{{said}}",
-      "failed": "登录中断：{{detail}}"
+      "failed": "登录中断：{{detail}}",
+      "wrongAccount": "这次登录的是 {{account}}，不是该账号。请重新开始，并用同一账号登录。"
     }
   },
   "request": {

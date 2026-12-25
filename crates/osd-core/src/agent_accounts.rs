@@ -217,6 +217,21 @@ pub fn selection_file(data_dir: &Path, kind: AgentKind) -> PathBuf {
     selections_dir(data_dir).join(format!("{}.selected", kind.dir_name()))
 }
 
+/// The account chosen in Settings, by id; None for the agent's own sign-in.
+/// The file stores the folder (what terminals need); the id is for clients
+/// that name accounts, like the gateway's web client.
+pub fn selected_id(data_dir: &Path, kind: AgentKind) -> Option<String> {
+    let chosen = std::fs::read_to_string(selection_file(data_dir, kind)).ok()?;
+    let chosen = chosen.trim();
+    if chosen.is_empty() {
+        return None;
+    }
+    list(data_dir, kind)
+        .into_iter()
+        .find(|a| home_dir(data_dir, kind, &a.id).is_ok_and(|h| h.as_os_str() == std::ffi::OsStr::new(chosen)))
+        .map(|a| a.id)
+}
+
 /// The accounts added, oldest first. A folder without a readable record (a
 /// sign-in that never finished) is not an account.
 pub fn list(data_dir: &Path, kind: AgentKind) -> Vec<Account> {

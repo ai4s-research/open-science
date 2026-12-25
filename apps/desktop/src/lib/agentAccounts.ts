@@ -7,7 +7,9 @@
 // record made on an account resumes on it. No suffix is the agent's own
 // default login.
 import { create } from "zustand";
+import { loadAcpAgents } from "./acpAgents";
 import { isTauri } from "./tauri";
+import { gatewayGet, gatewayOrigin, gatewayToken, isGatewayWeb } from "./webMode";
 
 export type AccountKind = "claude" | "codex";
 
@@ -130,6 +132,19 @@ export const useAccountsStore = create<AccountsStore>((set, get) => ({
     set({ claudeRunningSessions: value });
   },
   load: async (kind) => {
+    if (isGatewayWeb) {
+      // The accounts live on the desktop; the gateway lists them (ids and a
+      // label, nothing more) for the owner's token only — an account client
+      // gets none, so its picker shows no account row. No agents offered
+      // means nothing to ask: the route itself answers 403 while agents are
+      // off.
+      if (loadAcpAgents().length === 0) return;
+      const listed = await webAccountsView(kind).catch(() => null);
+      if (!listed) return;
+      set({ byKind: { ...get().byKind, [kind]: listed.view } });
+      if (listed.chosen) seedWebAccountDefaults({ [kind]: listed.chosen });
+      return;
+    }
     if (!isTauri) return;
     const view = await call<AccountsView>("agent_accounts", { kind });
     set({ byKind: { ...get().byKind, [kind]: view } });
@@ -154,6 +169,57 @@ export const useAccountsStore = create<AccountsStore>((set, get) => ({
     return home;
   },
 }));
+
+/**
+ * A conversation this web client starts without an account pick runs as the
+ * desktop would run it: the account chosen in Settings, which the desktop
+ * keeps and the gateway serves as `defaults` (owner only). Seeded in memory
+ * at connect — BEFORE the first pick composes a draft id — and never over a
+ * key already set, so a pick made in this browser (persisted) keeps winning
+ * and a desktop change reaches the next connect.
+ */
+export function seedWebAccountDefaults(byKind: Partial<Record<string, unknown>> | undefined): void {
+  if (!isGatewayWeb || !byKind) return;
+  const { defaults } = useAccountsStore.getState();
+  const seeded = { ...defaults };
+  let changed = false;
+  for (const a of loadAcpAgents()) {
+    const kind = accountKindOf(a.id);
+    const chosen = kind ? byKind[kind] : undefined;
+    if (kind && typeof chosen === "string" && chosen && !(a.id in seeded)) {
+      seeded[a.id] = chosen;
+      changed = true;
+    }
+  }
+  if (changed) useAccountsStore.setState({ defaults: seeded });
+}
+
+/** What the gateway lists for the owner's token (`GET /v1/acp/agents`),
+ *  shaped into the store's view. The label stands in for the identity: emails
+ *  and org ids stay on the desktop. */
+async function webAccountsView(kind: AccountKind): Promise<{ view: AccountsView; chosen: string | null } | null> {
+  const payload = await gatewayGet<{
+    accounts?: Partial<Record<AccountKind, Array<{ id?: unknown; label?: unknown }>>>;
+    defaults?: Partial<Record<AccountKind, unknown>>;
+  }>("/v1/acp/agents");
+  const listed = payload?.accounts?.[kind];
+  if (!listed) return null;
+  const chosen = payload?.defaults?.[kind];
+  return {
+    view: {
+      default: null,
+      accounts: listed
+        .filter((a): a is { id: string; label?: unknown } => typeof a.id === "string" && !!a.id)
+        .map((a) => ({
+          id: a.id,
+          kind,
+          addedAtMs: 0,
+          ...(typeof a.label === "string" && a.label ? { orgName: a.label } : {}),
+        })),
+    },
+    chosen: typeof chosen === "string" && chosen ? chosen : null,
+  };
+}
 
 /** The agent in a terminal runs as the chosen account too, as in Orca: a new
  *  shell starts as it, and the shell's `claude` reads the choice at each start
@@ -198,18 +264,28 @@ export interface LoginHandlers {
 }
 
 /** How a sign-in ended. `error` is a code the UI words (`settings:accounts.error.*`);
- *  `detail` is what the agent itself last said, or the email of a duplicate. */
+ *  `detail` is what the agent itself last said, or the email of a duplicate
+ *  or of the wrong account. */
 export interface LoginResult {
   account?: AgentAccount;
-  error?: "duplicate-default" | "duplicate" | "not-signed-in" | "failed";
+  error?: "duplicate-default" | "duplicate" | "not-signed-in" | "wrong-account" | "failed";
   detail?: string;
 }
 
-/** Start `claude auth login` / `codex login` in a new account's folder. */
-export async function startLogin(
-  kind: AccountKind,
-  handlers: LoginHandlers,
-): Promise<{ loginId: string; input: (text: string) => Promise<void>; cancel: () => Promise<void> }> {
+/** One sign-in, started: where to type the code, and how to walk away. */
+export interface LoginSession {
+  loginId: string;
+  input: (text: string) => Promise<void>;
+  cancel: () => Promise<void>;
+}
+
+/** Start `claude auth login` / `codex login`: in a new account's folder, or —
+ *  with `again` — in an existing account's, whose expired login needs signing
+ *  in again. In the gateway web client the same sign-in runs on the desktop
+ *  and is relayed here; the link still opens in THIS browser, and the
+ *  credentials it ends in never leave the desktop. */
+export async function startLogin(kind: AccountKind, handlers: LoginHandlers, again?: string): Promise<LoginSession> {
+  if (isGatewayWeb) return startWebLogin(kind, handlers, again);
   const { listen } = await import("@tauri-apps/api/event");
   let loginId: string | null = null;
   // Events can arrive before the id comes back; hold them until it does.
@@ -229,7 +305,9 @@ export async function startLogin(
     }),
   );
   try {
-    loginId = await call<string>("agent_account_login", { kind });
+    loginId = again
+      ? await call<string>("agent_account_relogin", { kind, id: again })
+      : await call<string>("agent_account_login", { kind });
   } catch (err) {
     unlistenLine();
     unlistenDone();
@@ -248,9 +326,115 @@ export async function startLogin(
   };
 }
 
+/** `startLogin` over the gateway: `POST /v1/acp/login` starts the sign-in on
+ *  the desktop, its lines arrive over this tab's mux (`{"kind":"login"}`), and
+ *  the outcome rides the stream's `exit` frame — a JSON object the host
+ *  builds, never the command's own output. */
+async function startWebLogin(kind: AccountKind, handlers: LoginHandlers, again?: string): Promise<LoginSession> {
+  const token = gatewayToken();
+  const auth: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+  const post = (path: string, body: unknown) =>
+    fetch(`${gatewayOrigin()}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...auth },
+      body: JSON.stringify(body),
+    });
+  const res = await post("/v1/acp/login", again ? { kind, account: again } : { kind });
+  if (!res.ok) {
+    const detail = await res
+      .json()
+      .then((j: { error?: string }) => j.error)
+      .catch(() => null);
+    throw new Error(detail ?? `HTTP ${res.status}`);
+  }
+  const id = ((await res.json()) as { id: string }).id;
+
+  let over = false;
+  const done = (result: LoginResult) => {
+    if (over) return;
+    over = true;
+    stopFollow();
+    handlers.onDone(result);
+  };
+  const { follow } = await import("./gatewayMux");
+  const stopFollow = follow(
+    { kind: "login", id },
+    {
+      onOpen: () => {},
+      onData: (line) => {
+        if (!over) handlers.onLine(line);
+      },
+      onEnd: (why, detail) => {
+        if (why === "exit" && detail) {
+          try {
+            const outcome = JSON.parse(detail) as LoginResult & { account?: AgentAccount | null };
+            done({ account: outcome.account ?? undefined, error: outcome.error ?? undefined, detail: outcome.detail ?? undefined });
+            return;
+          } catch {
+            /* an unreadable outcome falls through to the generic failure */
+          }
+        }
+        if (why === "drop" && !over) {
+          // This tab's stream died (phones background it readily). The
+          // sign-in on the desktop would otherwise wait out its ten-minute
+          // timeout holding a slot — and its feed, attached once, cannot be
+          // picked up again — so end it; "Start again" mints a fresh one.
+          void fetch(`${gatewayOrigin()}/v1/acp/login/${encodeURIComponent(id)}`, { method: "DELETE", headers: auth }).catch(
+            () => {},
+          );
+        }
+        done({
+          error: "failed",
+          detail:
+            why === "drop"
+              ? "the connection to the desktop dropped"
+              : "the sign-in was ended on the desktop, or agents were turned off",
+        });
+      },
+    },
+  );
+  return {
+    loginId: id,
+    input: async (text) => {
+      const sent = await post(`/v1/acp/login/${encodeURIComponent(id)}/input`, { text });
+      if (!sent.ok) {
+        const why = await sent
+          .json()
+          .then((j: { error?: string }) => j.error)
+          .catch(() => null);
+        throw new Error(why ?? `HTTP ${sent.status}`);
+      }
+    },
+    cancel: async () => {
+      if (over) return;
+      over = true;
+      stopFollow();
+      await fetch(`${gatewayOrigin()}/v1/acp/login/${encodeURIComponent(id)}`, { method: "DELETE", headers: auth }).catch(
+        () => {},
+      );
+    },
+  };
+}
+
+/** A sign-in command's line without its terminal dressing: Codex colors its
+ *  links and codes, Claude wraps its link in an OSC 8 hyperlink — and either
+ *  escape glued to a URL breaks it. */
+export function plainLine(line: string): string {
+  return (
+    line
+      // OSC sequences (e.g. \x1b]8;;url\x1b\\ hyperlinks), target and all.
+      // eslint-disable-next-line no-control-regex
+      .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "")
+      // CSI sequences: colors and the rest.
+      // eslint-disable-next-line no-control-regex
+      .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "")
+      .trim()
+  );
+}
+
 /** The first web link in a line the sign-in printed. */
 export function linkIn(line: string): string | null {
-  return line.match(/https:\/\/\S+/)?.[0] ?? null;
+  return plainLine(line).match(/https:\/\/\S+/)?.[0] ?? null;
 }
 
 /** The folder an account runs in, for a terminal that resumes its session. */

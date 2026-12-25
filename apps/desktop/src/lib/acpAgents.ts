@@ -9,6 +9,8 @@
 // Stored locally rather than in OpenCode's config: it is app behaviour (which
 // runtime the desktop drives), and OpenCode must not be asked to describe a
 // runtime that replaces it.
+import { isGatewayWeb } from "./webMode";
+
 import type { CommandInfo } from "@ai4s/sdk";
 import type { AcpConfigOption } from "@ai4s/sdk/acp";
 
@@ -66,7 +68,33 @@ function sanitize(raw: unknown): AcpAgentConfig[] {
   return out;
 }
 
+/** The desktop's agents as the gateway lists them (web mode, `GET
+ *  /v1/acp/agents`): ids and names, refreshed at connect. The commands they
+ *  stand for live only on the desktop, so `command` here is empty — the web
+ *  transport sends the gateway an id, never a command. In memory on purpose:
+ *  a cached copy would keep offering agents the desktop no longer has. */
+let webAgents: AcpAgentConfig[] = [];
+/** Who re-reads when the list lands: it arrives from `/v1/acp/agents` AFTER
+ *  the first render of whatever is open, so a view of it must subscribe
+ *  (`useSyncExternalStore`) or it shows the empty before forever. */
+const webAgentsListeners = new Set<() => void>();
+
+export function setWebAcpAgents(agents: Array<{ id?: unknown; name?: unknown }>): void {
+  webAgents = agents
+    .filter((a): a is { id: string; name?: unknown } => typeof a.id === "string" && !!a.id)
+    .map((a) => ({ id: a.id, name: typeof a.name === "string" && a.name ? a.name : a.id, command: "", args: [] }));
+  webAgentsListeners.forEach((l) => l());
+}
+
+export function subscribeWebAcpAgents(listener: () => void): () => void {
+  webAgentsListeners.add(listener);
+  return () => {
+    webAgentsListeners.delete(listener);
+  };
+}
+
 export function loadAcpAgents(): AcpAgentConfig[] {
+  if (isGatewayWeb) return webAgents;
   const store = storage();
   if (!store) return [];
   try {
@@ -78,12 +106,16 @@ export function loadAcpAgents(): AcpAgentConfig[] {
 
 export function saveAcpAgents(agents: AcpAgentConfig[]): void {
   const store = storage();
-  if (!store) return;
+  if (!store || isGatewayWeb) return;
   try {
     store.setItem(AGENTS_KEY, JSON.stringify(sanitize(agents)));
   } catch {
     /* storage full/unavailable never blocks the picker */
   }
+  // The gateway resolves a web client's agent picks against the published
+  // list, so the desktop publishes every change. Imported lazily: `cliAgents`
+  // imports this module.
+  void import("./cliAgents").then((c) => c.publishAcpAgentList()).catch(() => {});
 }
 
 /** The agent new conversations start on, or null for the bundled OpenCode

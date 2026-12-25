@@ -358,6 +358,12 @@ export interface GatewayStatus {
   token: string;
   /** Web clients may open a shell here (full-access tokens only). */
   terminal: boolean;
+  /** Web clients may run the configured ACP agents here (full access only). */
+  acp: boolean;
+  /** Web-started agent children running now, each with the published agent id
+   *  it runs and the principal that started it — so the desktop can show and
+   *  stop a child whose browser is gone. */
+  remoteAgents: Array<{ id: string; agent: string; actor: string }>;
 }
 
 /** Current gateway status (desktop only; null in browser). */
@@ -455,10 +461,18 @@ export async function setGatewayConfig(
   mode: GatewayMode,
   port: number | null,
   terminal: boolean,
+  acp: boolean,
 ): Promise<GatewayStatus | null> {
   if (!isTauri) return null;
   const { invoke } = await import("@tauri-apps/api/core");
-  return await invoke<GatewayStatus>("set_gateway_config", { enabled, lan, mode, port, terminal });
+  return await invoke<GatewayStatus>("set_gateway_config", { enabled, lan, mode, port, terminal, acp });
+}
+
+/** Stop one web-started agent child (Settings › Remote access). */
+export async function stopRemoteAgent(id: string): Promise<void> {
+  if (!isTauri) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("gateway_stop_agent", { id });
 }
 
 /** Rotate the bearer token (old clients must re-enter the new one). */
@@ -526,6 +540,14 @@ export async function publishDesktopLayout(layout: string): Promise<void> {
   if (!isTauri) return;
   const { invoke } = await import("@tauri-apps/api/core");
   await invoke("publish_desktop_layout", { layout });
+}
+
+/** Hand the configured ACP agents to the gateway, which resolves a web
+ *  client's agent picks against them on this host (`acp_agents.rs`). */
+export async function publishAcpAgents(agents: unknown): Promise<void> {
+  if (!isTauri) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("publish_acp_agents", { agents: JSON.stringify(agents) });
 }
 
 /** uv download mirrors used only when provisioning Python tools (empty ⇒ default). */

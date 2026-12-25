@@ -60,9 +60,9 @@ async function gateway(): Promise<GatewayStatus> {
 }
 
 /** Change one field of the gateway config, keeping the rest as it is. */
-async function setGateway(patch: Partial<Pick<GatewayStatus, "enabled" | "lan" | "mode" | "terminal">>) {
+async function setGateway(patch: Partial<Pick<GatewayStatus, "enabled" | "lan" | "mode" | "terminal" | "acp">>) {
   const s = { ...(await gateway()), ...patch };
-  await setGatewayConfig(s.enabled, s.lan, s.mode, s.configuredPort, s.terminal);
+  await setGatewayConfig(s.enabled, s.lan, s.mode, s.configuredPort, s.terminal, s.acp);
 }
 
 const runtime = () => useRuntimeStore.getState();
@@ -125,6 +125,16 @@ export const SETTINGS: readonly SettingDef[] = [
     hint: "remote.terminalHint",
     read: async () => (await gateway()).terminal,
     write: (v) => setGateway({ terminal: v as boolean }),
+  },
+  {
+    key: "remote.acp",
+    section: "remote",
+    label: "remote.agents",
+    kind: "bool",
+    sensitive: true,
+    hint: "remote.agentsHint",
+    read: async () => (await gateway()).acp,
+    write: (v) => setGateway({ acp: v as boolean }),
   },
   {
     key: "approval.mode",
