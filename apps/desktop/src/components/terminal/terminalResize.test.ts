@@ -36,6 +36,16 @@ describe("readRepaint", () => {
   });
 });
 
+describe("readRepaint, two in a row", () => {
+  it("ends the first where the second begins, and keeps the second to be read in turn", () => {
+    const second = answer(5, [...turn.slice(0, -1), "✻ Brewed for 26s · done 10:37 PM", "❯"]);
+    const first = readRepaint(answer(5, turn) + second, 5)!;
+    expect(first.tail.startsWith("\x1b[?25h")).toBe(true);
+    expect(first.rest).toBe(second.slice(second.indexOf("\x1b[H")));
+    expect(readRepaint(first.rest, 5)!.lines).toContain("\x1b[3G✻ Brewed for 26s · done 10:37 PM\x1b[39m\r\r");
+  });
+});
+
 describe("spliceRepaint", () => {
   it("writes the repaint from the line the old top row starts, erasing from there down", () => {
     // The old screen starts at the second message; the first is in scrollback.
@@ -123,7 +133,10 @@ describe("spliceRepaint, a repaint of its own carrying new lines", () => {
     const screen = ["  80", "", rule, "❯", rule, `  ${status}`];
     const lines = ["⏺ Earlier reply, long enough to be found", "", rule, asked, rule, status];
     const splice = spliceRepaint(readRepaint(answer(6, lines), 6)!, screen, scrollback);
-    expect(splice.matched).toBe(false);
+    // One line taller than the screen: only the reply already in scrollback
+    // is left out, and the restored prompt is written.
+    expect(splice.skipped).toBe(1);
+    expect(splice.repaint).toContain(asked);
   });
 
   it("still lines up a repaint whose skipped lines went into scrollback", () => {
@@ -132,5 +145,67 @@ describe("spliceRepaint, a repaint of its own carrying new lines", () => {
     const splice = spliceRepaint(readRepaint(answer(5, turn), 5)!, screen, scrollback);
     expect(splice.matched).toBe(true);
     expect(splice.repaint).not.toContain("First message");
+  });
+});
+
+// 12-24 22:37 on a 22-row pane: at the end of a scheduled turn Claude Code
+// repainted 87 lines, from the middle of the reply BEFORE the turn, twice in a
+// row, the second with one line drawn twice. Written as sent, each left a copy
+// of 65 lines in scrollback, glued to the line above it (shortened here).
+describe("spliceRepaint, a repaint of its own taller than the screen", () => {
+  const table = [
+    "  ├────────────────────────┼───────┼───────┼────────────┤",
+    "  │ RA A2                  │ 52%   │ 38%   │ 改了       │",
+    "  ├────────────────────────┼───────┼───────┼────────────┤",
+    "  │ Lit Review IN          │ 62%   │ 61%   │ 没改       │",
+    "  └────────────────────────┴───────┴───────┴────────────┘",
+    "",
+    "  - 没改的活动也一起下降，所以这次下降不是改意图造成的。",
+    "✻ Brewed for 1m 45s · done 10:17 PM",
+    "",
+    "✻ Running scheduled task (Dec 24 10:37pm)",
+    "",
+    "⏺ Nothing has changed since my 14:13 check. The data was",
+    "  - Copy Test: unchanged.",
+  ];
+  const lab = "    - Lab data v2: 911 impressions, 9 clicks.";
+  const screen = [
+    "    - Engineering v2: 240 impressions, 2 clicks.",
+    "    - Manuscript revision: no impressions yet.",
+    "",
+    "✻ Brewing… (24s)",
+    "❯",
+  ];
+  const rows = screen.length;
+  const frame = (lines: string[]) => readRepaint(answer(rows, lines), rows)!;
+
+  it("leaves out what scrollback holds though one line differs, and loses no line", () => {
+    const repaint = frame([...table, lab, lab, ...screen.slice(0, 3), "✻ Brewed for 26s · done 10:37 PM", "❯"]);
+    const splice = spliceRepaint(repaint, screen, [...table, lab]);
+    expect(splice.matched).toBe(true);
+    expect(splice.clear).toBe("\x1b[1;1H\x1b[J");
+    // The doubled line too, both times: its text is in scrollback.
+    expect(splice.skipped).toBe(table.length + 2);
+    expect(splice.repaint).not.toContain("RA A2");
+    expect(splice.repaint).toContain("Engineering v2");
+    expect(splice.repaint).toContain("done 10:37 PM");
+  });
+
+  it("writes in full one whose start is not in scrollback: a conversation printed anew", () => {
+    const splice = spliceRepaint(frame([...table, lab, ...screen]), screen, ["% claude --resume abc"]);
+    expect(splice.matched).toBe(false);
+  });
+
+  it("never skips into what fits on the screen, though scrollback holds it", () => {
+    const tall = [...table, ...screen];
+    const splice = spliceRepaint(frame(tall), screen, tall);
+    expect(splice.skipped).toBe(tall.length + 1 - rows);
+    expect(splice.repaint).toContain("Brewing");
+  });
+
+  it("skips nothing for blanks and short rules alone, which scrollback always has", () => {
+    const repaint = frame(["", "───", "", "⏺ A reply that was never printed before now", ...screen]);
+    const splice = spliceRepaint(repaint, screen, ["", "───", ""]);
+    expect(splice.matched).toBe(false);
   });
 });

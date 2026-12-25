@@ -430,6 +430,20 @@ export function TerminalPane({
         /** Claude Code repaints on its own, not for a resize. */
         own: boolean;
       } | null = null;
+      // The shell's output, a chunk at a time. Also takes what came in while a
+      // repaint was written, which can hold the next repaint: written as it is,
+      // that one would stack a copy (see `applyResize`).
+      const onOutput = (chunk: string) => {
+        // Claude Code also repaints on its own, at the same size: when it
+        // folds tool calls it already printed, say. Written as it is, that
+        // lands below the copy already here like a resize's; spliced the same.
+        if (!reply && resizing && chunk.includes(REPAINT_START)) expectRepaint(term.cols, term.rows, true);
+        if (!reply) return writeOut(chunk);
+        reply.data += chunk;
+        if (reply.writing) return;
+        const repaint = readRepaint(reply.data, reply.rows);
+        if (repaint) applyResize(repaint);
+      };
       const unsubscribe = await terminalTransport.subscribe(
         leafId,
         {
@@ -442,15 +456,7 @@ export function TerminalPane({
           },
           onData: (chunk) => {
             first = false;
-            // Claude Code also repaints on its own, at the same size: when it
-            // folds tool calls it already printed, say. Written as it is, that
-            // lands below the copy already here like a resize's; spliced the same.
-            if (!reply && resizing && chunk.includes(REPAINT_START)) expectRepaint(term.cols, term.rows, true);
-            if (!reply) return writeOut(chunk);
-            reply.data += chunk;
-            if (reply.writing) return;
-            const repaint = readRepaint(reply.data, reply.rows);
-            if (repaint) applyResize(repaint);
+            onOutput(chunk);
           },
           onControl: (next) => {
             control = next;
@@ -496,16 +502,20 @@ export function TerminalPane({
         if (!reply || reply.writing) return;
         const { cols, rows, data, timer, own } = reply;
         clearTimeout(timer);
-        const resizeAndWrite = (text: string) => {
+        // `after`: output from after the repaint, read like any output.
+        const resizeAndWrite = (text: string, after = "") => {
           reply = null;
           term.resize(cols, rows);
           writeOut(text);
+          if (after) onOutput(after);
         };
         // Out of xterm's write callback first: xterm 6's resize flushes the
         // write queue, and inside a callback that replays the write and calls
         // the callback again (xtermjs/xterm.js#6271), so the repaint went in
-        // twice. Output arriving meanwhile still queues in `reply.data`.
-        const afterWrite = (text: () => string) => setTimeout(() => resizeAndWrite(text()));
+        // twice. Output arriving meanwhile still queues in `reply.data`, and
+        // goes after the repaint with what followed it in the same output.
+        const afterWrite = (text: string) =>
+          setTimeout(() => resizeAndWrite(text, (repaint?.rest ?? "") + (reply?.data ?? "")));
         if (repaint === null) {
           if (data) trace(`no repaint for ${cols}x${rows} in ${data.length} chars`);
           return resizeAndWrite(data);
@@ -525,11 +535,15 @@ export function TerminalPane({
             ? Array.from({ length: buffer.baseY }, (_, y) => buffer.getLine(y)?.translateToString(true) ?? "")
             : undefined;
           const splice = spliceRepaint(repaint, screen, scrollback);
-          trace(`repaint ${cols}x${rows} own=${own} matched=${splice.matched}`);
+          trace(
+            `repaint ${cols}x${rows} own=${own} matched=${splice.matched} lines=${repaint.lines.length} skipped=${splice.skipped}`,
+          );
           // A repaint of its own that lines up with nothing on screen is a new
           // screen, not a redraw: /clear draws its banner this way. As sent.
-          if (own && !splice.matched) return afterWrite(() => data.slice(repaint.before.length) + (reply?.data ?? ""));
-          draw(splice.clear, () => afterWrite(() => splice.repaint + (reply?.data ?? "")));
+          if (own && !splice.matched) {
+            return afterWrite(data.slice(repaint.before.length, data.length - repaint.rest.length));
+          }
+          draw(splice.clear, () => afterWrite(splice.repaint));
         });
       };
       // A view following another takes that view's size, and splices the

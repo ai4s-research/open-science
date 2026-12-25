@@ -21,8 +21,12 @@ export interface Repaint {
   before: string;
   /** The turn, one entry per line. */
   lines: string[];
-  /** From `CSI ?25h` on. */
+  /** From `CSI ?25h` up to the next repaint, or to the end. */
   tail: string;
+  /** From the next repaint on, when another follows in the same output: Claude
+   *  Code can repaint twice in a row (folding a turn, then marking it done).
+   *  It is read in turn, never written as it is. */
+  rest: string;
 }
 
 // eslint-disable-next-line no-control-regex -- escape sequences are the subject
@@ -42,10 +46,13 @@ export function readRepaint(data: string, rows: number): Repaint | null {
   const start = at + erase.length;
   const end = data.indexOf(SHOW_CURSOR, start);
   if (end < 0) return null;
+  const next = data.indexOf(REPAINT_START, end);
+  const stop = next < 0 ? data.length : next;
   return {
     before: data.slice(0, at),
     lines: data.slice(start, end).split("\n"),
-    tail: data.slice(end),
+    tail: data.slice(end, stop),
+    rest: data.slice(stop),
   };
 }
 
@@ -73,12 +80,24 @@ const MIN_MATCH_CHARS = 12;
  * just above it. Found anywhere is not enough: a rewind puts the message it
  * goes back to in the prompt, and that message is still in the scrollback.
  * Skip only what is shown to be there, never guess.
+ *
+ * Except that a repaint of its own taller than the screen cannot be written as
+ * sent without a copy: a terminal scrolls its top into the scrollback, below
+ * the lines it already printed there. Claude Code makes one when a turn's
+ * frame reaches back into the reply before it (seen at 87 lines on a 22-row
+ * screen, starting mid-table), and one line it draws differently the second
+ * time (a line doubled) fails the exact check above. So when nothing lines up,
+ * the lines it starts with that are each already in the recent scrollback are
+ * skipped, and the rest replaces the screen. Every line skipped is in the
+ * scrollback, so none is lost; a line not there ends the skip. Only lines that
+ * would scroll off are skipped: what fits on the screen (the prompt, the
+ * status) is always drawn as sent.
  */
 export function spliceRepaint(
   { lines, tail }: Repaint,
   oldScreen: string[],
   scrollback?: string[],
-): { clear: string; repaint: string; matched: boolean } {
+): { clear: string; repaint: string; matched: boolean; skipped: number } {
   const newText = lines.map(bare);
   const oldText = oldScreen.map(bare);
   const newJoined = newText.join("");
@@ -110,6 +129,21 @@ export function spliceRepaint(
     }
   }
 
+  if (row < 0 && scrollback && lines.length > oldScreen.length) {
+    const recent = new Set(scrollback.slice(-(lines.length + oldScreen.length)).map(bare));
+    const offScreen = lines.length - oldScreen.length;
+    let present = -1;
+    for (let l = 0; l < offScreen && (!newText[l] || recent.has(newText[l])); l++) {
+      if (newText[l]) present = l;
+    }
+    // Only on a line long enough to say something: blanks and short rules are
+    // everywhere.
+    if (newText.slice(0, present + 1).some((t) => t.length >= MIN_MATCH_CHARS)) {
+      row = 0;
+      from = present + 1;
+    }
+  }
+
   let clear: string;
   if (row >= 0) {
     clear = `\x1b[${row + 1};1H\x1b[J`;
@@ -127,5 +161,6 @@ export function spliceRepaint(
     clear,
     repaint: "\r" + colours.join("") + lines.slice(from).join("\n") + tail,
     matched: row >= 0,
+    skipped: from,
   };
 }
