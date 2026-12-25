@@ -225,6 +225,29 @@ describe("a terminal remembers where it was and what ran in it", () => {
     );
   });
 
+  it("a relaunch starts anew, in the same mode, an agent with nothing to resume yet", async () => {
+    // Claude Code was started and closed before its first message: it has a
+    // session id, but `claude --resume <id>` fails ("No conversation found").
+    const { S, terminalStartup, resumeCommand } = await fresh([group("g1", "P", terminal())]);
+    S().recordTerminal("t", {
+      cwd: "/w/start",
+      agent: { kind: "claude", sessionId: "abc-1", args: ["--dangerously-skip-permissions"], fresh: true },
+    });
+    const content = (S().tree as { content: { agent: TerminalAgent } }).content;
+    expect(terminalStartup(content)).toBe("claude --dangerously-skip-permissions");
+    // Nothing to offer from the menu once it exits, either.
+    expect(resumeCommand({ ...content.agent, running: false })).toBeNull();
+    // Its first message makes it resumable: the next probe says so.
+    S().recordTerminal("t", {
+      cwd: "/w/start",
+      agent: { kind: "claude", sessionId: "abc-1", args: ["--dangerously-skip-permissions"] },
+    });
+    const after = (S().tree as { content: { agent: TerminalAgent } }).content;
+    expect(terminalStartup(after)).toBe("claude --dangerously-skip-permissions --resume abc-1");
+    const codex = { kind: "codex" as const, sessionId: "c-1", running: true, args: ["--yolo"], fresh: true };
+    expect(terminalStartup({ agent: codex })).toBe("codex --yolo");
+  });
+
   it("keeps the flags once the agent has exited, for the menu's resume", async () => {
     const { S, resumeCommand } = await fresh([group("g1", "P", terminal())]);
     S().recordTerminal("t", { cwd: "/w/start", agent: { kind: "codex", sessionId: "c-9", args: ["--yolo"] } });

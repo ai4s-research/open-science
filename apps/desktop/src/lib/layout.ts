@@ -65,6 +65,10 @@ export interface TerminalAgent {
    *  (`--dangerously-skip-permissions`, Codex's `--yolo`…), so a resume starts
    *  it the same way rather than back at the agent's default. */
   args?: string[];
+  /** Started, with nothing in it to resume yet (a Claude Code session before
+   *  its first message): bringing it back starts the agent anew instead, since
+   *  resuming such a session fails. */
+  fresh?: boolean;
 }
 
 /** The terminal agents whose sessions the app can resume and move. */
@@ -88,31 +92,36 @@ export function terminalName(content: { name?: string; agent?: TerminalAgent }, 
 const AGENT_ACCOUNT_KIND: Partial<Record<TerminalAgentKind, AccountKind>> = { claude: "claude", codex: "codex" };
 
 /** The command that resumes `agent`'s session in a shell, with the flags it
- *  was started with, or null when the session id is not a plain id. When the
- *  session ran on an added account, the command sets that account's env so the
- *  agent finds the session. */
+ *  was started with; null when there is nothing to resume (`fresh`) or the
+ *  session id is not a plain id. */
 export function resumeCommand(agent: TerminalAgent): string | null {
+  return agent.fresh ? null : agentCommand(agent, true);
+}
+
+/** The command that brings `agent` back in a shell, in the mode it ran in:
+ *  its session resumed, or, when there is nothing in it yet, the agent anew. */
+export function restartCommand(agent: TerminalAgent): string | null {
+  return agentCommand(agent, !agent.fresh);
+}
+
+/** `agent` started in a shell with the flags it was started with, resuming its
+ *  session when `resume`. When it ran on an added account, the command sets
+ *  that account's env so the agent finds the session. */
+function agentCommand(agent: TerminalAgent, resume: boolean): string | null {
   const plain = /^[A-Za-z0-9_-]+$/;
-  if (!plain.test(agent.sessionId)) return null;
+  const id = agent.sessionId;
+  if (resume && !plain.test(id)) return null;
   // Typed into a shell: only plain words, as the probe reports them.
   const flags = (agent.args ?? []).every((a) => plain.test(a)) ? (agent.args ?? []) : [];
-  const mode = flags.map((a) => `${a} `).join("");
-  let cmd: string;
-  switch (agent.kind) {
-    case "claude":
-      cmd = `claude ${mode}--resume ${agent.sessionId}`;
-      break;
-    case "codex":
-      cmd = `codex resume ${mode}${agent.sessionId}`;
-      break;
-    case "pi":
-      cmd = `pi ${mode}--session ${agent.sessionId}`;
-      break;
-    case "agy":
-      // As Orca resumes Antigravity (agent-resume-argv.ts).
-      cmd = `agy ${mode}--conversation ${agent.sessionId}`;
-      break;
-  }
+  const session = (flag: string) => (resume ? [flag, id] : []);
+  const words = {
+    claude: ["claude", ...flags, ...session("--resume")],
+    codex: resume ? ["codex", "resume", ...flags, id] : ["codex", ...flags],
+    pi: ["pi", ...flags, ...session("--session")],
+    // As Orca resumes Antigravity (agent-resume-argv.ts).
+    agy: ["agy", ...flags, ...session("--conversation")],
+  }[agent.kind];
+  const cmd = words.join(" ");
   const kind = agent.accountHome && AGENT_ACCOUNT_KIND[agent.kind];
   if (kind) {
     return asAccountCommand(kind, agent.accountHome!, cmd, /Windows/i.test(navigator.userAgent)) ?? cmd;
@@ -129,6 +138,7 @@ export interface TerminalProbe {
     title?: string;
     accountHome?: string;
     args?: string[];
+    fresh?: boolean;
   } | null;
   /** The shell started before terminals followed the accounts chosen in Settings. */
   predatesAccounts?: boolean;
@@ -138,7 +148,7 @@ export interface TerminalProbe {
  *  agent's resume command, else the pane's own `command`. After a relaunch
  *  that brings the conversation back instead of starting over. */
 export function terminalStartup(content: { command?: string; agent?: TerminalAgent }): string | undefined {
-  return (content.agent?.running && resumeCommand(content.agent)) || content.command;
+  return (content.agent?.running && restartCommand(content.agent)) || content.command;
 }
 
 function isTerminalAgent(v: unknown): v is TerminalAgent {
@@ -151,7 +161,8 @@ function isTerminalAgent(v: unknown): v is TerminalAgent {
     typeof a.running === "boolean" &&
     (a.title === undefined || typeof a.title === "string") &&
     (a.accountHome === undefined || typeof a.accountHome === "string") &&
-    (a.args === undefined || (Array.isArray(a.args) && a.args.every((x) => typeof x === "string")))
+    (a.args === undefined || (Array.isArray(a.args) && a.args.every((x) => typeof x === "string"))) &&
+    (a.fresh === undefined || typeof a.fresh === "boolean")
   );
 }
 
@@ -688,7 +699,8 @@ function sameAgent(a: TerminalAgent | undefined, b: TerminalAgent | undefined): 
     a.running === b.running &&
     a.title === b.title &&
     a.accountHome === b.accountHome &&
-    (a.args ?? []).join(" ") === (b.args ?? []).join(" ")
+    (a.args ?? []).join(" ") === (b.args ?? []).join(" ") &&
+    !!a.fresh === !!b.fresh
   );
 }
 

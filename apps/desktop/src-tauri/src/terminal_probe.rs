@@ -74,6 +74,12 @@ pub struct AgentProbe {
     /// asking (`mode_flags`), for its resume to start it the same way.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub args: Vec<String>,
+    /// Started, with nothing in it to resume yet: Claude Code records a
+    /// session when it starts but writes its transcript only with the first
+    /// message, and resuming it before that fails ("No conversation found").
+    /// A relaunch then starts the agent anew, in the same mode.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub fresh: bool,
 }
 
 /// The account folders added in Settings, per agent.
@@ -178,8 +184,10 @@ fn claude_project_dir_name(cwd: &str) -> String {
     cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
 }
 
-fn claude_transcript(session_id: &str, cwd: Option<&str>) -> Option<PathBuf> {
-    let projects = claude_config_dir()?.join("projects");
+/// A Claude Code session's transcript, in `home`: the config folder the
+/// session runs in (an added account's, or the default one).
+fn claude_transcript(home: &Path, session_id: &str, cwd: Option<&str>) -> Option<PathBuf> {
+    let projects = home.join("projects");
     let file = format!("{session_id}.jsonl");
     if let Some(cwd) = cwd {
         let path = projects.join(claude_project_dir_name(cwd)).join(&file);
@@ -305,13 +313,12 @@ fn claude_first_prompt(path: &Path) -> Option<String> {
     Some(prompt)
 }
 
-fn claude_title(session_id: &str, cwd: Option<&str>) -> Option<String> {
-    let transcript = claude_transcript(session_id, cwd)?;
-    let names = follow(&transcript, Some(CLAUDE_TAIL), parse_claude_title)?;
+fn claude_title(transcript: &Path) -> Option<String> {
+    let names = follow(transcript, Some(CLAUDE_TAIL), parse_claude_title)?;
     ["agent", "custom", "ai", "summary"]
         .iter()
         .find_map(|kind| clean_title(names.get(*kind)))
-        .or_else(|| clean_title(claude_first_prompt(&transcript).as_ref()))
+        .or_else(|| clean_title(claude_first_prompt(transcript).as_ref()))
 }
 
 /// How far from the end Claude Code itself reads a transcript for its title.
@@ -672,11 +679,14 @@ fn agent_of(pid: u32, accounts: &Accounts) -> Option<AgentProbe> {
 /// The agent session process `pid` runs, without its flags.
 fn session_in(pid: u32, accounts: &Accounts) -> Option<AgentProbe> {
     if let Some((session_id, cwd, account_home)) = claude_session_of(pid, &accounts.claude) {
-        let title = claude_title(&session_id, cwd.as_deref());
+        // In the folder the session runs in: an account keeps its own.
+        let home = account_home.as_ref().map(PathBuf::from).or_else(claude_config_dir);
+        let transcript = home.and_then(|home| claude_transcript(&home, &session_id, cwd.as_deref()));
         return Some(AgentProbe {
             kind: "claude",
+            title: transcript.as_deref().and_then(claude_title),
+            fresh: transcript.is_none(),
             session_id,
-            title,
             account_home,
             args: Vec::new(),
         });
@@ -688,6 +698,7 @@ fn session_in(pid: u32, accounts: &Accounts) -> Option<AgentProbe> {
             session_id,
             account_home: account.map(|a| a.display().to_string()),
             args: Vec::new(),
+            fresh: false,
         });
     }
     if platform::process_name(pid).is_some_and(|name| name == "agy") {
@@ -697,10 +708,11 @@ fn session_in(pid: u32, accounts: &Accounts) -> Option<AgentProbe> {
             title: None,
             account_home: None,
             args: Vec::new(),
+            fresh: false,
         });
     }
     if let Some((session_id, title)) = pi_session_of(pid) {
-        return Some(AgentProbe { kind: "pi", session_id, title, account_home: None, args: Vec::new() });
+        return Some(AgentProbe { kind: "pi", session_id, title, account_home: None, args: Vec::new(), fresh: false });
     }
     None
 }
@@ -1369,6 +1381,36 @@ mod tests {
     }
 
     #[test]
+    fn a_claude_session_with_nothing_in_it_yet_is_fresh_until_its_first_message() {
+        // Claude Code records the session at start and writes the transcript,
+        // in the folder it runs in, only with the first message.
+        let home = std::env::temp_dir().join(format!("osd-probe-fresh-{}", std::process::id()));
+        std::fs::create_dir_all(home.join("sessions")).unwrap();
+        let pid = u32::MAX - 9;
+        std::fs::write(
+            home.join("sessions").join(format!("{pid}.json")),
+            format!("{{\"pid\":{pid},\"sessionId\":\"fresh-session\",\"cwd\":\"/w/p\"}}"),
+        )
+        .unwrap();
+        let accounts = Accounts { claude: vec![home.clone()], codex: Vec::new() };
+        let agent = session_in(pid, &accounts).unwrap();
+        assert!(agent.fresh);
+        assert_eq!(agent.title, None);
+
+        let project = home.join("projects").join(claude_project_dir_name("/w/p"));
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(
+            project.join("fresh-session.jsonl"),
+            "{\"type\":\"custom-title\",\"customTitle\":\"build\",\"sessionId\":\"fresh-session\"}\n",
+        )
+        .unwrap();
+        let agent = session_in(pid, &accounts).unwrap();
+        assert!(!agent.fresh, "a transcript in the ACCOUNT's folder is found");
+        assert_eq!(agent.title.as_deref(), Some("build"));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
     fn a_shell_at_its_prompt_has_no_agent() {
         // Foreground == the shell itself: nothing is running in it.
         let me = std::process::id();
@@ -1502,6 +1544,7 @@ mod tests {
                 title: Some("Fix the build".into()),
                 account_home: None,
                 args: Vec::new(),
+                fresh: false,
             })
         );
         assert_eq!(
@@ -1534,6 +1577,7 @@ mod tests {
                 title: Some("Review the parser".into()),
                 account_home: None,
                 args: Vec::new(),
+                fresh: false,
             })
         );
 

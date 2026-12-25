@@ -310,7 +310,7 @@ export function SessionView({
           kind: "terminal",
           cwd: acpRecord.directory,
           // Running: the terminal resumes it on open (`terminalStartup`).
-          // `accountHome` on the agent lets `resumeCommand` set the account's
+          // `accountHome` on the agent lets `restartCommand` set the account's
           // env so the agent finds the session in the right folder.
           agent: { kind: terminalKind, sessionId: eid, running: true, accountHome: home },
         },
