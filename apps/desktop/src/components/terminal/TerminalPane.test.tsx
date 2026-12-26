@@ -29,6 +29,9 @@ const xterm = vi.hoisted(() => ({
   /** Inside a write's callback; a resize there is counted. */
   inWrite: 0,
   resizesInWrite: 0,
+  /** What xterm's `onData` was given: typing, and xterm's own answers to a
+   *  program's queries. */
+  input: null as ((data: string) => void) | null,
 }));
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
@@ -69,7 +72,8 @@ vi.mock("@xterm/xterm", () => ({
         xterm.inWrite--;
       }
     }
-    onData() {
+    onData(fn: (data: string) => void) {
+      xterm.input = fn;
       return { dispose() {} };
     }
     onResize() {
@@ -329,6 +333,57 @@ describe("TerminalPane control", () => {
 });
 
 describe("TerminalPane off display", () => {
+  const hidden = async (run: () => Promise<void>) => {
+    const proto = HTMLElement.prototype as { checkVisibility?: () => boolean };
+    const had = proto.checkVisibility;
+    proto.checkVisibility = () => false;
+    try {
+      await run();
+    } finally {
+      proto.checkVisibility = had;
+    }
+  };
+
+  it("takes no control on xterm's own answer to a program's query, with no box to measure", async () => {
+    // A pane built again on a hidden Screen, nobody in control yet: Codex asks
+    // where the cursor is, xterm answers. Taking over there sized the shell
+    // 11x5 from the unlaid box.
+    await hidden(async () => {
+      vi.mocked(invoke).mockClear();
+      render(<TerminalPane leafId="off-2" />);
+      await waitFor(() => expect(invoke).toHaveBeenCalledWith("terminal_subscribe", expect.anything()));
+      act(() => xterm.input?.("\x1b[12;1R"));
+      await new Promise((r) => setTimeout(r, 100));
+      expect(invoke).not.toHaveBeenCalledWith("terminal_claim", expect.anything());
+      expect(invoke).not.toHaveBeenCalledWith("terminal_resize", expect.anything());
+    });
+  });
+
+  it("is not built again while off display, however long a write takes", async () => {
+    await hidden(async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        vi.mocked(invoke).mockClear();
+        render(<TerminalPane leafId="off-3" />);
+        await waitFor(() => expect(invoke).toHaveBeenCalledWith("terminal_subscribe", expect.anything()));
+        const call = vi.mocked(invoke).mock.calls.find(([cmd]) => cmd === "terminal_subscribe")!;
+        const send = (m: unknown) => (call[1] as { onEvent: { onmessage: (m: unknown) => void } }).onEvent.onmessage(m);
+        const first = xterm.last;
+        vi.mocked(invoke).mockClear();
+        xterm.stalled = true;
+        act(() => send({ kind: "data", data: "slowed, not stuck" }));
+        act(() => void vi.advanceTimersByTime(20_000));
+        // A rebuild opens the terminal again, a moment later.
+        await new Promise((r) => setTimeout(r, 300));
+        expect(invoke).not.toHaveBeenCalledWith("terminal_open", expect.anything());
+        expect(xterm.last).toBe(first);
+      } finally {
+        xterm.stalled = false;
+        vi.useRealTimers();
+      }
+    });
+  });
+
   it("tells the shell no size while its Screen is not on display", async () => {
     // A warm Screen: laid out by nobody (content-visibility: hidden), so its
     // box is not zero but its size is nonsense.

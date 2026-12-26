@@ -405,6 +405,15 @@ export function TerminalPane({
         });
       };
       const stuckCheck = setInterval(() => {
+        // Only time on display counts. xterm's write queue runs on timers,
+        // which the WebView slows on a hidden Screen and in a window in the
+        // background, so writes lag there with nothing wrong; and a pane built
+        // again there measures a box that is not laid out (see `takeOver`).
+        // A pane that is truly stuck is built again once it is shown.
+        if (!isOnDisplay(container) || document.visibilityState !== "visible") {
+          lastDrawn = Date.now();
+          return;
+        }
         if (!drawing || Date.now() - lastDrawn < DRAW_STUCK_MS) return;
         clearInterval(stuckCheck);
         void logDebug(`[terminal ${leafId}] ${drawing} writes not drawn for ${DRAW_STUCK_MS}ms; building the pane again`);
@@ -577,8 +586,13 @@ export function TerminalPane({
           timer: setTimeout(() => applyResize(null), RESIZE_REPLY_MS),
         };
       };
-      // Take control at this pane's own size.
+      // Take control at this pane's own size. Never from a pane off display:
+      // its box is not laid out and measures nonsense (11x5, and Claude Code
+      // and Codex laid out every line 11 columns wide), and xterm's own answers
+      // to a program's queries reach `onData` there with no one typing. The
+      // pane sizes the shell when it is shown (`tellShell`).
       const takeOver = () => {
+        if (!isOnDisplay(container)) return;
         const size = fit.proposeDimensions();
         if (!size) return;
         if (reply?.writing) {
