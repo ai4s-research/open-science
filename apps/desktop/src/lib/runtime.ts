@@ -2245,6 +2245,7 @@ async function performTurn(
   // onto the real id mid-turn — track the current key so the lock moves with it
   // (and the finally clears the right one).
   let lockKey = echoKey;
+  let failed = false;
   // Goal mode's resume nudge is a turn the app sends on the session's behalf —
   // echoing it would put words in the user's mouth, and reloaded history hides
   // it too (historyToThread), so the live thread must agree.
@@ -2354,6 +2355,7 @@ async function performTurn(
     void logDebug("turn OK");
     return sid;
   } catch (err) {
+    failed = true;
     const msg = err instanceof Error ? err.message : String(err);
     void logDebug(`turn FAILED: ${msg}`);
     // The failure belongs next to the message that caused it. This must be the
@@ -2397,6 +2399,23 @@ async function performTurn(
       delete sendingSessions[lockKey];
       return { sendingSessions, sending: Object.keys(sendingSessions).length > 0 };
     });
+    // A sync turn (ACP, shell/command) holds the send lock until the turn is
+    // over, and its `session.idle` arrives BEFORE the POST settles. The drain
+    // listener below runs on that idle while the lock is still held, so
+    // `sendQueuedPrompt` returns early. Now that the lock is gone, hand the
+    // next queued message to the idle session — a stopped or failed turn keeps
+    // its queue, exactly as it does for an async turn.
+    const sid = lockKey;
+    const s = get();
+    if (
+      !failed &&
+      !s.runningSessions[sid] &&
+      !interruptedSessions.has(sid) &&
+      !erroredSessions.has(sid)
+    ) {
+      const head = s.queuedPrompts[sid]?.[0];
+      if (head) queueMicrotask(() => useRuntimeStore.getState().sendQueuedPrompt(sid, head.id));
+    }
   }
 }
 

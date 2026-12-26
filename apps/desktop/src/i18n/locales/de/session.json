@@ -313,6 +313,7 @@
       "waiting": "Warte auf die Antwort…",
       "readOnly": "Nur-Lese-Zugriff — nur Ansicht",
       "queue": "Enter reiht für danach ein, Cmd/Strg+Enter schiebt jetzt ein",
+      "queueOnly": "Enter reiht für danach ein",
       "steerQueue": "Cmd/Strg+Enter schiebt alle wartenden Nachrichten jetzt ein",
       "compacting": "Kontext wird komprimiert…"
     }

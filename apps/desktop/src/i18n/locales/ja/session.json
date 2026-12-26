@@ -309,6 +309,7 @@
       "waiting": "返信を待っています…",
       "readOnly": "読み取り専用アクセス — 閲覧のみ",
       "queue": "Enter でこのターンの後にキュー、Cmd/Ctrl+Enter で今すぐ割り込み",
+      "queueOnly": "Enter でこのターンの後にキュー",
       "steerQueue": "Cmd/Ctrl+Enter でキュー内のすべてを今すぐ割り込み送信",
       "compacting": "コンテキストを圧縮中…"
     }

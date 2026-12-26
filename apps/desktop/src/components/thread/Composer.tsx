@@ -145,6 +145,7 @@ export function Composer({
   onSend,
   onQueue,
   onSteerQueued,
+  canSteer = true,
   onRunShell,
   onRunCommand,
   commands = [],
@@ -176,6 +177,9 @@ export function Composer({
   onQueue?: (text: string, attachments?: string[]) => void;
   /** Send every queued message now (Cmd/Ctrl+Enter on an empty input). */
   onSteerQueued?: () => void;
+  /** Whether the runtime can take a message mid-turn (steer). ACP cannot, so
+   *  Cmd/Ctrl+Enter queues there too instead of dropping the message. */
+  canSteer?: boolean;
   onRunShell?: (command: string) => void;
   onRunCommand?: (name: string, args: string) => void;
   commands?: ComposerCommand[];
@@ -520,7 +524,7 @@ export function Composer({
     // names let the send turn images into real multimodal parts (#88). Passed
     // only when there are chips, so a plain send keeps its one-argument shape.
     const attachments = files.length > 0 ? [...files] : null;
-    const deliver = working && onQueue && !now ? onQueue : onSend;
+    const deliver = working && onQueue && (!now || !canSteer) ? onQueue : onSend;
     const send = (t: string) => (attachments ? deliver?.(t, attachments) : deliver?.(t));
     if (refSessions.length > 0) {
       // Referenced conversations are fetched and condensed before sending, so
@@ -615,7 +619,7 @@ export function Composer({
     }
     // Cmd/Ctrl+Enter on an empty input mid-turn steers the whole queue.
     if (now && working && !text && files.length === 0 && refSessions.length === 0) {
-      onSteerQueued?.();
+      if (canSteer) onSteerQueued?.();
       return;
     }
     if (!sendMessage(text, now)) return;
@@ -1333,7 +1337,7 @@ export function Composer({
             <button
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-text ring-1 ring-border hover:bg-surface-2"
               aria-label={t("composer.queue.add")}
-              title={t("composer.queue.addTitle")}
+              title={canSteer ? t("composer.queue.addTitle") : t("composer.queue.add")}
               onClick={() => submit()}
             >
               <ArrowUp size={16} />

@@ -1278,20 +1278,30 @@ export function SessionView({
                 outside the space-y gap. */}
             <div>
               {eid && <TodoDock sessionId={eid} />}
-              {eid && <QueueDock sessionId={eid} />}
+              {eid && <QueueDock sessionId={eid} canSteer={!acp} />}
               <Composer
                 onSend={onSend}
                 // Typing on while the agent works: Enter queues for after the
                 // turn, Cmd/Ctrl+Enter steers in now (the plain send above).
                 onQueue={eid ? (text, files) => enqueuePrompt(eid, text, files) : undefined}
-                onSteerQueued={eid ? () => sendQueuedPrompt(eid) : undefined}
+                onSteerQueued={eid && !acp ? () => sendQueuedPrompt(eid) : undefined}
+                canSteer={!acp}
                 onRunShell={(c) => void onRunShell(c)}
                 onRunCommand={(n, a) => void onRunCommand(n, a)}
                 onInteract={pinEphemeral}
                 commands={composerCommands}
                 // The runtime's own compaction runs inside a turn: typing on
                 // queues as it does for any turn. A manual one locks the box.
-                disabled={!connected || sending || (compacting && !running) || webReadOnly}
+                // An ACP turn is synchronous, so its send lock spans the whole
+                // turn; while the turn is running the composer stays live and
+                // queues (the lock only holds before the turn starts / after
+                // idle until the POST settles).
+                disabled={
+                  !connected ||
+                  (acp ? sending && !running : sending) ||
+                  (compacting && !running) ||
+                  webReadOnly
+                }
                 working={running}
                 onStop={() => void interrupt(sid ?? undefined)}
                 placeholder={
@@ -1300,7 +1310,13 @@ export function SessionView({
                     : compacting
                       ? t("live.placeholder.compacting")
                       : running
-                      ? t(queued ? "live.placeholder.steerQueue" : "live.placeholder.queue")
+                      ? t(
+                          acp
+                            ? "live.placeholder.queueOnly"
+                            : queued
+                              ? "live.placeholder.steerQueue"
+                              : "live.placeholder.queue",
+                        )
                       : sending
                       ? t("live.placeholder.waiting")
                       : connecting
