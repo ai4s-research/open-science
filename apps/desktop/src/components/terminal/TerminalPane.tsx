@@ -310,12 +310,12 @@ export function TerminalPane({
       container.addEventListener("input", onInput, true);
       // GPU renderer, as in VS Code and Orca: box-drawing and block characters
       // are drawn as exact cell-sized shapes instead of font glyphs, so rules
-      // and borders join up as in a native terminal. Only while its Screen is
-      // the one on display: the WebView has 16 contexts for every terminal of
-      // every Screen (see terminalGpu). Elsewhere, xterm's DOM renderer.
+      // and borders join up as in a native terminal. Made the first time its
+      // Screen is on display and kept from then on; the WebView's 16 contexts
+      // go to the terminals shown most recently (see terminalGpu).
       deferPausedSelectionRepaint(term);
       const gpu = terminalGpu(term, () => new WebglAddon());
-      const syncGpu = () => (onActiveScreen(leafId) ? gpu.attach() : gpu.release());
+      const syncGpu = () => (onActiveScreen(leafId) ? gpu.show() : gpu.hide());
       syncGpu();
       const unwatchScreen = useLayoutStore.subscribe(syncGpu);
       if (isOnDisplay(container)) fit.fit();
@@ -405,16 +405,20 @@ export function TerminalPane({
         });
       };
       const stuckCheck = setInterval(() => {
+        // Nothing waiting, nothing stuck: the next write starts the clock.
+        if (!drawing) return;
         // Only time on display counts. xterm's write queue runs on timers,
         // which the WebView slows on a hidden Screen and in a window in the
         // background, so writes lag there with nothing wrong; and a pane built
         // again there measures a box that is not laid out (see `takeOver`).
-        // A pane that is truly stuck is built again once it is shown.
-        if (!isOnDisplay(container) || document.visibilityState !== "visible") {
+        // A pane that is truly stuck is built again once it is shown. The
+        // Screen is asked first: `isOnDisplay` reads the box, which lays out
+        // the page if anything changed, and every terminal asks every second.
+        if (document.visibilityState !== "visible" || !onActiveScreen(leafId) || !isOnDisplay(container)) {
           lastDrawn = Date.now();
           return;
         }
-        if (!drawing || Date.now() - lastDrawn < DRAW_STUCK_MS) return;
+        if (Date.now() - lastDrawn < DRAW_STUCK_MS) return;
         clearInterval(stuckCheck);
         void logDebug(`[terminal ${leafId}] ${drawing} writes not drawn for ${DRAW_STUCK_MS}ms; building the pane again`);
         rebuildTerminal(leafId);
@@ -626,12 +630,18 @@ export function TerminalPane({
         tellShell();
       };
       if (control) applyControl();
-      const observer = new ResizeObserver(() => {
+      // The box as the observer last saw it: read from its entries, never from
+      // the element, so a Screen switch (one entry per terminal of both
+      // Screens) lays out nothing between the scroll writes below.
+      let boxShown = false;
+      const observer = new ResizeObserver((entries) => {
+        const box = entries[entries.length - 1]?.contentRect;
+        boxShown = !!box && box.width > 0 && box.height > 0;
         if (queued) return;
         queued = requestAnimationFrame(() => {
           queued = 0;
           // Parked, or on a Screen that is not on display (see `isOnDisplay`).
-          if (!isOnDisplay(container)) return;
+          if (!boxShown || !container.isConnected || !onActiveScreen(leafId)) return;
           // A box out of display loses its scroll position, and xterm does
           // not notice: it still draws the bottom while the scrollbar sits at
           // the top, so wheeling up does nothing and wheeling down jumps to

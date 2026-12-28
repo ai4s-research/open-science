@@ -152,8 +152,9 @@ describe("TerminalPane resize", () => {
     vi.stubGlobal(
       "ResizeObserver",
       class {
-        constructor(cb: () => void) {
-          onResize = cb;
+        // Called as the browser does: with an entry for the observed box.
+        constructor(cb: (entries: { contentRect: { width: number; height: number } }[]) => void) {
+          onResize = () => cb([{ contentRect: { width: 600, height: 400 } }]);
         }
         observe() {}
         disconnect() {}
