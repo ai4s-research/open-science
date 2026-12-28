@@ -8,6 +8,7 @@
 //   called from inside a conversation says where it comes from. The gateway
 //   records it in the audit log and limits how fast one conversation may
 //   message others, so two agents cannot talk to each other without end.
+// - The server ends with the app that started it, however the app ends.
 //
 // OpenCode supplies `@opencode/plugin` to the plugins it loads; nothing here is
 // installed from npm.
@@ -18,6 +19,7 @@ import { applyBrowserLease } from "./browser";
 import { ShellOrigins } from "./origin";
 import { COMPACTION_EVENTS, CompactionPolicy } from "./compaction";
 import { computerTool, runComputer } from "./computer";
+import { exitWithParent } from "./lifetime";
 import { sshConnect, sshConnectTool } from "./ssh";
 
 type ToolContext = {
@@ -31,6 +33,8 @@ type ToolContext = {
 export default Plugin.define({
   id: "open-science-desktop",
   async setup(ctx: any) {
+    exitWithParent();
+
     // The folder a session works in: tools run for many sessions, and the
     // plugin's own location is only where it was loaded.
     const workspaceOf = async (sessionID: string): Promise<string> => {

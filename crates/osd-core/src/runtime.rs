@@ -1198,8 +1198,9 @@ fn spawn_tied_to_our_lifetime(mut cmd: std::process::Command) -> std::io::Result
 }
 
 /// Everywhere else this is just a spawn: macOS has no equivalent of
-/// PR_SET_PDEATHSIG, and Windows uses the console handler installed in
-/// `osd server` plus the job the desktop app runs in.
+/// PR_SET_PDEATHSIG, so the app's plugin watches for this process to go
+/// (`OSD_PARENT_PID`, set in `spawn_sidecar`), and Windows uses the console
+/// handler installed in `osd server` plus the job the desktop app runs in.
 #[cfg(not(target_os = "linux"))]
 fn spawn_tied_to_our_lifetime(mut cmd: std::process::Command) -> std::io::Result<Child> {
     cmd.spawn()
@@ -1734,6 +1735,10 @@ fn spawn_sidecar(env: &Env, port: u16, generation: u64) -> Result<Child, String>
         // the recording app version into provenance — they run outside the app
         // and can't otherwise know it.
         .env("OPENSCIENCE_APP_VERSION", env.version())
+        // The app's plugin exits the server once this process is gone, however
+        // it ends (runtime/osd-plugin/lifetime.ts): macOS has no parent-death
+        // signal, and a server left behind runs on beside the next one.
+        .env("OSD_PARENT_PID", std::process::id().to_string())
         // GUI-launched apps get a minimal PATH; give the agent the user's real tools.
         .env("PATH", enriched_path())
         .current_dir(workspace)
