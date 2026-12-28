@@ -197,6 +197,20 @@ pub struct LocalPath {
     pub is_dir: bool,
 }
 
+/// On macOS `/home` is the autofs auto_home trigger, not a local home folder.
+/// Canonicalizing anything under it makes `automountd` run `od_user_homes` and
+/// query OpenDirectory, so remote Linux `/home/...` paths in conversations or
+/// anchors turn into a system-wide mount storm. Local homes live under `/Users`.
+#[cfg(target_os = "macos")]
+fn is_autofs_home(p: &Path) -> bool {
+    p.starts_with("/home")
+}
+
+#[cfg(not(target_os = "macos"))]
+fn is_autofs_home(_p: &Path) -> bool {
+    false
+}
+
 /// Resolve a path as printed in a conversation or a terminal to an existing
 /// file or folder: under home as "home", anywhere else as "disk". Absolute and
 /// `~/…` paths are taken literally (on Windows a WSL shell's Linux paths are
@@ -210,6 +224,9 @@ pub struct LocalPath {
 pub fn locate_local(home: &Path, path: &str, cwd: Option<&str>, anchors: &[String]) -> Option<LocalPath> {
     let home = home.canonicalize().ok()?;
     let local = |p: &Path| -> Option<LocalPath> {
+        if is_autofs_home(p) {
+            return None;
+        }
         let full = p.canonicalize().ok()?;
         let (root, rel) = if full.starts_with(&home) {
             ("home", scope_path(&home, &full).filter(|r| !r.is_empty())?) // not home itself
@@ -261,7 +278,7 @@ pub fn locate_local(home: &Path, path: &str, cwd: Option<&str>, anchors: &[Strin
     let mut tried = std::collections::HashSet::new();
     for anchor in anchors {
         let anchor = full_path(anchor);
-        if !anchor.is_absolute() {
+        if !anchor.is_absolute() || is_autofs_home(&anchor) {
             continue;
         }
         // The deepest part of it that still exists, in canonical form.
@@ -1029,6 +1046,26 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
     use std::path::{Path, PathBuf};
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn locate_local_never_probes_macos_autofs_home() {
+        let home = std::env::temp_dir().join(format!("osd-autofs-home-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        assert_eq!(locate_local(&home, "/home", None, &[]), None);
+        assert_eq!(locate_local(&home, "/home/remote-user/strata/model.bin", None, &[]), None);
+        assert_eq!(
+            locate_local(&home, "model.bin", Some("/home/remote-user"), &["/home/remote-user/models/a.bin".into()]),
+            None
+        );
+        assert_eq!(
+            locate_local(&home, "model.bin", None, &["/home/remote-user/models/a.bin".into()]),
+            None
+        );
+        std::fs::write(home.join("local.txt"), "ok").unwrap();
+        assert!(locate_local(&home, home.join("local.txt").to_str().unwrap(), None, &[]).is_some());
+        let _ = std::fs::remove_dir_all(home);
+    }
 
     #[test]
     fn local_links_resolve_under_home_or_as_full_paths() {

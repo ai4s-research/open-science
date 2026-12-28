@@ -153,10 +153,10 @@ interface LocalPath {
 }
 
 /** Lookups are cached: a terminal asks again every time the pointer crosses a
- *  line. A miss is remembered briefly only — the file may be written a moment
- *  later, and the next hover should find it. */
+ *  line. A miss is remembered for a minute only — the file may be written a
+ *  moment later, and the next hover will find it. */
 const cache = new Map<string, { at: number; value: Promise<LocalPath | null> }>();
-const MISS_TTL_MS = 5_000;
+const MISS_TTL_MS = 60_000;
 
 function locateLocal(path: string, cwd: string | undefined, anchors: readonly string[]): Promise<LocalPath | null> {
   const key = `${cwd ?? ""}\n${path}\n${anchors.join("\n")}`;
@@ -168,8 +168,11 @@ function locateLocal(path: string, cwd: string | undefined, anchors: readonly st
   })().catch(() => null);
   cache.set(key, { at: Date.now(), value });
   void value.then((found) => {
-    // Found things stay found.
-    if (found) cache.set(key, { at: Number.POSITIVE_INFINITY, value });
+    if (cache.get(key)?.value !== value) return;
+    // Found things stay found. A miss's TTL starts when the lookup finishes, not
+    // when it started: a slow lookup must not already be expired on arrival, or
+    // every re-render immediately fires it again.
+    cache.set(key, { at: found ? Number.POSITIVE_INFINITY : Date.now(), value });
   });
   return value;
 }
