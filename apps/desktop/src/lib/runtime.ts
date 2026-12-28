@@ -1281,8 +1281,9 @@ export interface CompactProgress {
   auto: boolean;
 }
 
-/** The history holds a compaction finished since `startedAt`. Clocks of the app
- *  and the runtime are the same machine's, so a small margin is enough. */
+/** The history holds a compaction ended since `startedAt`, done or failed.
+ *  Clocks of the app and the runtime are the same machine's, so a small margin
+ *  is enough. */
 export function compactionFinishedSince(messages: HistoryMessage[], startedAt: number): boolean {
   return messages.some(
     (m) => (m.created ?? 0) >= startedAt - 5_000 && m.parts.some((p) => p.type === "compaction"),
@@ -6165,6 +6166,8 @@ export function historyToThread(messages: HistoryMessage[], commands?: CommandIn
     // model's view with nothing on screen to say why.
     const compaction = m.parts.find((p) => p.type === "compaction");
     if (compaction) {
+      // One that failed or was interrupted compacted nothing: no marker.
+      if (compaction.failed) continue;
       const c = compaction as unknown as { auto?: boolean; overflow?: boolean; summary?: string; tokens?: number };
       blocks.push({
         kind: "compaction",

@@ -7,6 +7,7 @@ import {
   turnStillStreaming,
   foldCarriageReturns,
   foldEvent,
+  compactionFinishedSince,
   historyToThread,
   humanizeCommand,
   lastAgentMode,
@@ -577,6 +578,18 @@ describe("historyToThread", () => {
     ]);
     expect(t.blocks.map((b) => b.kind)).toEqual(["user", "compaction", "agent"]);
     expect(t.blocks[1]).toMatchObject({ kind: "compaction", auto: true, at: 9_100 });
+  });
+
+  // 2026-12-27: an interrupted compaction read back as "Context compacted".
+  it("draws no marker for a compaction that failed, yet counts it as ended", () => {
+    const messages: HistoryMessage[] = [
+      { role: "user", parts: [{ type: "text", text: "go" }] },
+      { role: "user", created: 9_100, parts: [{ type: "compaction", auto: false, failed: true }] },
+      { role: "assistant", parts: [{ type: "text", text: "carrying on" }] },
+    ];
+    expect(historyToThread(messages).blocks.map((b) => b.kind)).toEqual(["user", "agent"]);
+    // A composer locked by a compaction whose failure event was missed unlocks.
+    expect(compactionFinishedSince(messages, 9_000)).toBe(true);
   });
 
   it("keeps the last todo list of a reopened conversation for the composer, not the thread", () => {

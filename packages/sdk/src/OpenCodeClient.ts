@@ -562,7 +562,11 @@ export function toHistory(wire: WireMessage[]): HistoryMessage[] {
           role: "user",
           id: m.id,
           ...(created ? { created } : {}),
-          parts: [{ type: "compaction", auto: m.reason !== "manual", ...compactionFacts(m.summary, m.tokens) }],
+          parts: [
+            m.status === "completed"
+              ? { type: "compaction", auto: m.reason !== "manual", ...compactionFacts(m.summary, m.tokens) }
+              : { type: "compaction", auto: m.reason !== "manual", failed: true },
+          ],
         });
         break;
       case "idle":

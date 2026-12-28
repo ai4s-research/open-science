@@ -393,6 +393,9 @@ export interface HistoryPart {
   /** On a `compaction` part: the summary, and the context it summarized in tokens. */
   summary?: string;
   tokens?: number;
+  /** On a `compaction` part: it failed or was interrupted, so the model still
+   *  sees everything before it. It ended all the same. */
+  failed?: boolean;
   /** True on runtime-generated text (e.g. the "tool was executed by the user"
    *  marker a "!" shell run leaves in history) — not something the user typed. */
   synthetic?: boolean;

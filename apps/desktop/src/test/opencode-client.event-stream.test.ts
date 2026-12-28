@@ -291,6 +291,18 @@ describe("toHistory (OpenCode 2 messages → the app's history)", () => {
     expect(done.slice(-1)[0]?.completed).toBe(3);
   });
 
+  it("reads a compaction that failed as failed, with nothing of a finished one", () => {
+    // As stored on 2026-12-27: an interrupted one, then one that completed.
+    const h = toHistory([
+      { id: "f", type: "compaction", status: "failed", reason: "manual", time: { created: 1 }, error: { type: "compaction.interrupted", message: "Compaction was interrupted" } },
+      { id: "c", type: "compaction", status: "completed", reason: "manual", summary: "s", time: { created: 2 }, tokens: { input: 142_053, output: 1, reasoning: 0, cache: { read: 22_272, write: 0 } } },
+    ]);
+    expect(h.map((m) => m.parts[0])).toEqual([
+      { type: "compaction", auto: false, failed: true },
+      { type: "compaction", auto: false, summary: "s", tokens: 164_325 },
+    ]);
+  });
+
   it("reads a user shell run as the synthetic marker and bash result the thread expects", () => {
     const h = toHistory([
       { id: "sh", type: "shell", time: { created: 1, completed: 2 }, command: "ls", status: "exited", shellID: "sh_1", output: { output: "a\nb\n" } },
