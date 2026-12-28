@@ -455,9 +455,12 @@ interface RuntimeState {
   setServerUrl: (url: string) => void;
   loadCatalog: () => Promise<void>;
   detectTools: () => Promise<void>;
-  connect: () => Promise<void>;
+  /** `rescope`: the connection was healthy and only the folder changes (a
+   *  session in another folder was opened), so the lists every folder shares
+   *  (sessions, projects) and the running locks are already current. */
+  connect: (opts?: { rescope?: boolean }) => Promise<void>;
   /** Resolves true once connected, false when the retry window is exhausted. */
-  connectRetry: (tries?: number) => Promise<boolean>;
+  connectRetry: (tries?: number, opts?: { rescope?: boolean }) => Promise<boolean>;
   /** Tell the user, once, that an unreadable OpenCode config was moved aside
    *  and rebuilt — otherwise settings they had (providers, MCP servers) are
    *  simply gone with no explanation (#118). */
@@ -3599,7 +3602,7 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
     }
   },
 
-  connect: async () => {
+  connect: async (opts) => {
     const generation = ++connectGeneration;
     const attempt = async (): Promise<void> => {
       // This attempt failed. Inside a retry loop that is a step, not an outcome:
@@ -4371,15 +4374,21 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
         // nothing and the store would sit on the "connecting" this attempt set.
         lastConnectError = null;
         set({ error: null, status: c.getStatus() });
-        await get().refreshSessions();
-        void get().refreshProjects();
+        // A rescope reads nothing every folder shares: re-reading the session
+        // list held the opened conversation's history behind it on every
+        // Screen switch between folders.
+        if (!opts?.rescope) {
+          await get().refreshSessions();
+          void get().refreshProjects();
+        }
         // Catalog (skills/agents/commands) fills in behind the page — a session
         // switch must not wait on it to show the conversation.
         void get().loadCatalog();
         // Every reconnect is a window where session.idle can have been missed
         // (the event stream is directory-scoped and torn down on purpose) —
         // check any session still holding a running lock against the server.
-        void get().reconcileRunning();
+        // A rescope's caller (openSession) checks right after.
+        if (!opts?.rescope) void get().reconcileRunning();
         // Older versions wrote a blind 128k context limit for custom-endpoint
         // models with an unknown window; on models whose real window is larger
         // that guess made OpenCode manufacture a context-overflow and abort (#52).
@@ -4419,7 +4428,7 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
   // fail against a sidecar that is spawned but not yet listening, which used to
   // strobe the page connecting→error→connecting four times a second. The last
   // error is surfaced only if the whole retry window is exhausted.
-  connectRetry: async (tries = 120) => {
+  connectRetry: async (tries = 120, opts) => {
     // Same hold the SDK's own reconnect gets: a deliberate reconnect that
     // succeeds immediately must not repaint every status consumer on the way
     // through. Switching Screens goes openSession → setWorkspace →
@@ -4450,7 +4459,7 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
     connectRetryDepth++;
     try {
       for (let i = 0; i < tries; i++) {
-        await get().connect();
+        await get().connect(opts);
         if (get().status === "ready") {
           set({ modelSwitchError: null });
           void get().reportQuarantinedConfig();
@@ -4899,9 +4908,13 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
         // webview's per-host connection pool is exhausted and every later
         // session hangs on load. The winner (latest seq) does the reconnect.
         if (seq !== openSessionSeq) return;
-        await kernelReset().catch(() => {});
-        if (seq !== openSessionSeq) return;
-        const reconnected = await get().connectRetry();
+        // The kernel follows on its own: waiting for it held the conversation
+        // up to ~120ms on a Screen switch, and nothing below needs it.
+        void kernelReset().catch(() => {});
+        // Only a healthy connection is rescoped; one coming back from a failure
+        // reads everything again.
+        const rescope = get().status === "ready";
+        const reconnected = await get().connectRetry(undefined, { rescope });
         if (seq !== openSessionSeq) return;
         // A reconnect window that ran out of patience means the runtime is not
         // there. Nothing below — pending-request recovery, the history fetch —

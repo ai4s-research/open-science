@@ -1562,7 +1562,7 @@ function SettingsPageContent() {
                     {t("runtime.disconnect")}
                   </button>
                 ) : (
-                  <button onClick={connect} className={btnAccent()}>
+                  <button onClick={() => void connect()} className={btnAccent()}>
                     {t("runtime.connect")}
                   </button>
                 )}

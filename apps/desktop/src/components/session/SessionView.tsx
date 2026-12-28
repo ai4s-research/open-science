@@ -1054,7 +1054,7 @@ export function SessionView({
               <>
                 <ConnBadge status={displayStatus} />
                 <button
-                  onClick={connect}
+                  onClick={() => void connect()}
                   className="flex items-center gap-1.5 rounded-input bg-accent px-2.5 py-0.5 text-xs font-medium text-accent-fg hover:opacity-90"
                 >
                   <PlugZap size={13} />
