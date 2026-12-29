@@ -51,6 +51,7 @@ import { installTapToType } from "./terminalTouch";
 import { PANE_MENU_ATTR } from "@/components/session/mobileChrome";
 import { deferPausedSelectionRepaint, terminalGpu } from "./terminalGpu";
 import { keepInputMethodOutOfDrags } from "./terminalSelect";
+import { holdSynchronizedUpdates } from "./terminalSync";
 
 /**
  * A real shell in a pane.
@@ -457,6 +458,11 @@ export function TerminalPane({
         const repaint = readRepaint(reply.data, reply.rows);
         if (repaint) applyResize(repaint);
       };
+      // A synchronized update goes on whole (see terminalSync).
+      const whole = holdSynchronizedUpdates((text) => {
+        first = false;
+        onOutput(text);
+      });
       const unsubscribe = await terminalTransport.subscribe(
         leafId,
         {
@@ -464,21 +470,25 @@ export function TerminalPane({
           // its size (see terminal_screen.rs), whatever the pane drew before:
           // a pane built again (see `rebuildTerminal`) starts over.
           onScreen: ({ cols, rows }) => {
+            whole.drop();
             term.reset();
             if (cols !== term.cols || rows !== term.rows) term.resize(cols, rows);
           },
-          onData: (chunk) => {
-            first = false;
-            onOutput(chunk);
-          },
+          onData: (chunk) => whole.push(chunk),
           onControl: (next) => {
             control = next;
             term.options.disableStdin = following();
             setTerminalFollowing(leafId, following() ? (next.by?.kind ?? null) : null);
             applyControl();
           },
-          onExit: () => draw(`\r\n${t("terminal.exited")}\r\n`),
-          onReset: () => term.reset(),
+          onExit: () => {
+            whole.flush();
+            draw(`\r\n${t("terminal.exited")}\r\n`);
+          },
+          onReset: () => {
+            whole.drop();
+            term.reset();
+          },
         },
       );
       const input = term.onData((data) => {
@@ -688,6 +698,7 @@ export function TerminalPane({
           container.removeEventListener("input", onInput, true);
           untouch();
           drags?.dispose();
+          whole.drop();
           clearTimeout(pasteWait);
           input.dispose();
           links.dispose();
