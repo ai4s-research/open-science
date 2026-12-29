@@ -16,8 +16,8 @@ function setup() {
   container.addEventListener("mousedown", () => textarea.focus());
   textarea.focus();
   const focus = vi.fn(() => textarea.focus());
-  const undo = keepInputMethodOutOfDrags(container, textarea, focus);
-  return { container, textarea, focus, undo };
+  const guard = keepInputMethodOutOfDrags(container, textarea, focus);
+  return { container, textarea, focus, guard };
 }
 
 const press = (el: HTMLElement, init?: { button?: number; pointerType?: string }) => {
@@ -40,6 +40,21 @@ describe("keepInputMethodOutOfDrags", () => {
     window.dispatchEvent(pointer("pointerup"));
     expect(focus).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(textarea);
+  });
+
+  it("owns the focus changes it makes, and only those", () => {
+    const { container, textarea, guard } = setup();
+    // xterm reports focus from inside the blur and focus events.
+    const seen: boolean[] = [];
+    textarea.addEventListener("blur", () => seen.push(guard.ownFocusChange()));
+    textarea.addEventListener("focus", () => seen.push(guard.ownFocusChange()));
+    press(container);
+    window.dispatchEvent(pointer("pointerup"));
+    expect(seen).toEqual([true, true]);
+    expect(guard.ownFocusChange()).toBe(false);
+    // The user leaving the terminal is theirs.
+    textarea.blur();
+    expect(seen).toEqual([true, true, false]);
   });
 
   it("leaves a right button and a touch alone", () => {

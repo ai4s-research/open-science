@@ -15,19 +15,34 @@
  * button goes down (after xterm's own press handler, which focuses it), and
  * takes the keyboard back on release. Waiting for the first move is too late:
  * that move is itself stuck behind the input method.
+ *
+ * The terminal keeps the user's focus all the while, so a program that asked
+ * for focus reports must not hear of it: `ownFocusChange` is true while xterm
+ * reports this letting go and taking back. Told, Codex dropped every click,
+ * a press, focus lost, focus back, a release, and its links did nothing.
  */
 export function keepInputMethodOutOfDrags(
   container: HTMLElement,
   textarea: HTMLTextAreaElement,
   focus: () => void,
-): () => void {
+): { dispose: () => void; ownFocusChange: () => boolean } {
   let pressed = false;
   let released = false;
+  let own = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // xterm reports a focus change from inside the blur or focus that makes it.
+  const quietly = (change: () => void) => {
+    own = true;
+    try {
+      change();
+    } finally {
+      own = false;
+    }
+  };
   const release = () => {
     if (!pressed || document.activeElement !== textarea) return;
     released = true;
-    textarea.blur();
+    quietly(() => textarea.blur());
   };
   const onUp = () => {
     window.removeEventListener("mousedown", release);
@@ -36,7 +51,7 @@ export function keepInputMethodOutOfDrags(
     window.removeEventListener("pointercancel", onUp, true);
     clearTimeout(timer);
     pressed = false;
-    if (released) focus();
+    if (released) quietly(focus);
     released = false;
   };
   const onDown = (e: PointerEvent) => {
@@ -53,8 +68,11 @@ export function keepInputMethodOutOfDrags(
     window.addEventListener("pointercancel", onUp, true);
   };
   container.addEventListener("pointerdown", onDown, true);
-  return () => {
-    container.removeEventListener("pointerdown", onDown, true);
-    onUp();
+  return {
+    dispose: () => {
+      container.removeEventListener("pointerdown", onDown, true);
+      onUp();
+    },
+    ownFocusChange: () => own,
   };
 }

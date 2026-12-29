@@ -265,9 +265,9 @@ export function TerminalPane({
       });
       term.open(container);
       const untouch = installTapToType(container, term.textarea);
-      const undrag = term.textarea
+      const drags = term.textarea
         ? keepInputMethodOutOfDrags(container, term.textarea, () => term.focus())
-        : () => {};
+        : undefined;
       // Files copied in Finder or Explorer reach the paste event with no
       // usable text, so xterm pasted nothing: paste their paths instead.
       // Caught before xterm's own listener; text pastes are left to it.
@@ -482,6 +482,9 @@ export function TerminalPane({
         },
       );
       const input = term.onData((data) => {
+        // The input method guard letting go of the keyboard and taking it back
+        // (see terminalSelect): the terminal kept the focus.
+        if (drags?.ownFocusChange() && (data === "\x1b[O" || data === "\x1b[I")) return;
         if (following()) return;
         // Held while the pane asks whether to restart its Codex (Orca's rule).
         if (useCodexNotices.getState()[leafId]) return;
@@ -684,7 +687,7 @@ export function TerminalPane({
           container.removeEventListener("paste", onPaste, true);
           container.removeEventListener("input", onInput, true);
           untouch();
-          undrag();
+          drags?.dispose();
           clearTimeout(pasteWait);
           input.dispose();
           links.dispose();
