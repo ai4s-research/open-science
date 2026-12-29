@@ -9,10 +9,13 @@ import { PaneTree } from "./PaneTree";
  *  the assertions below see exactly what React preserves or discards. It also
  *  counts its own mounts, which is the whole point of keeping screens alive. */
 const mounts = new Map<string, number>();
+const renders = new Map<string, number>();
 vi.mock("./SessionView", () => ({
+  ThreadSkeleton: () => null,
   SessionView: ({ sessionId, visible }: { sessionId: string | null; visible?: boolean }) => {
     const [text, setText] = useState("");
     const id = sessionId ?? "draft";
+    renders.set(id, (renders.get(id) ?? 0) + 1);
     const counted = useRef(false);
     useEffect(() => {
       if (counted.current) return;
@@ -64,6 +67,7 @@ function group(id: string, tree: PaneNode) {
 describe("PaneTree screen switching", () => {
   beforeEach(() => {
     mounts.clear();
+    renders.clear();
     const soloA = makeLeaf("session-a");
     const soloB = makeLeaf("session-b");
     useLayoutStore.setState({
@@ -120,5 +124,24 @@ describe("PaneTree screen switching", () => {
 
     expect(c).toHaveValue("only in pane one");
     expect(d).toHaveValue("");
+  });
+});
+
+describe("a pane new to the window", () => {
+  it("is a skeleton until it is shown, and showing it leaves the pane beside it alone", () => {
+    const a = makeLeaf("session-a");
+    const tree = insertLeaf(a, a.id, "right", makeLeaf("session-b"));
+    const b = tree.kind === "split" ? tree.children[1] : a;
+    const g = group("screen-t", tree);
+    const { rerender } = render(<PaneTree group={g} active laidOut shown={new Set([a.id])} />);
+    expect(screen.getByLabelText(/composer session-a/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/composer session-b/)).not.toBeInTheDocument();
+    expect(screen.getAllByTestId("pane-skeleton")).toHaveLength(1);
+
+    const before = renders.get("session-a");
+    rerender(<PaneTree group={g} active laidOut shown={new Set([a.id, b.id])} />);
+    expect(screen.getByLabelText(/composer session-b/)).toBeInTheDocument();
+    expect(screen.queryByTestId("pane-skeleton")).not.toBeInTheDocument();
+    expect(renders.get("session-a")).toBe(before);
   });
 });

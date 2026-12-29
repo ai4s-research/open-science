@@ -565,6 +565,24 @@ body {
     background-position: 0 0;
   }
 }
+/* A pane's skeleton (PaneTree): invisible for its first 90ms, so content that
+   arrives within a frame or two replaces it without a flash. */
+.pane-skeleton {
+  animation: pane-skeleton-in 160ms ease-out 90ms both;
+}
+@keyframes pane-skeleton-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pane-skeleton {
+    animation: none;
+  }
+}
 /* After the @supports block, so it wins on equal specificity. */
 @media (prefers-reduced-motion: reduce) {
   .shimmer-text {

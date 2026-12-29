@@ -31,7 +31,7 @@ import {
   rootSessionOf,
   useRuntimeStore,
 } from "@/lib/runtime";
-import { useLayoutStore } from "@/lib/layout";
+import { onActiveScreen, useLayoutStore } from "@/lib/layout";
 import { accountHome, accountKindOf, splitAgentId } from "@/lib/agentAccounts";
 import { startPaneDrag } from "@/lib/dragPane";
 import { allowsNativeMenu } from "@/lib/nativeMenu";
@@ -507,11 +507,14 @@ export function SessionView({
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      // `focused` lags a Screen switch by a frame or two: an Esc in that window
+      // belongs to the Screen now shown, not to a turn on the one just left.
+      if (!onActiveScreen(leafId)) return;
       void interrupt(sid ?? undefined);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [running, focused, interrupt, sid]);
+  }, [running, focused, interrupt, sid, leafId]);
 
   // The oldest unanswered request for THIS session (subagent asks resolve
   // through the parent chain to their root session).
@@ -641,6 +644,7 @@ export function SessionView({
     if (!focused || !visible) return;
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.key !== "f") return;
+      if (!onActiveScreen(leafId)) return;
       // An editor or a terminal in another pane binds its own ⌘F; this one is
       // for the conversation, so it only fires when the keystroke was not
       // already claimed by a field.
@@ -651,7 +655,7 @@ export function SessionView({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [focused, visible]);
+  }, [focused, visible, leafId]);
 
   // Per field, for the same reason as the runtime selectors above: a bare
   // `useUiStore()` subscribes this pane to the whole UI store, so anything that
@@ -1428,7 +1432,7 @@ function ZoomMenu({ zoom, onPick }: { zoom: number; onPick: (z: number) => void 
 }
 
 /** Loading placeholder mirroring the thread's real shapes. */
-function ThreadSkeleton() {
+export function ThreadSkeleton() {
   return (
     <div className="animate-pulse space-y-4" aria-hidden>
       <div className="h-11 rounded-card bg-surface-2" />

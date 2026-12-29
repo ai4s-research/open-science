@@ -35,6 +35,7 @@ import { keepCodex, restartCodex, restartHere, useCodexNotices } from "@/lib/ter
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import {
   findLeaf,
+  onActiveScreen,
   resumeCommand,
   terminalAgentName,
   terminalStartup,
@@ -1100,13 +1101,6 @@ function isOnDisplay(el: HTMLElement): boolean {
   return el.isConnected && el.clientWidth > 0 && el.clientHeight > 0 && (el.checkVisibility?.() ?? true);
 }
 
-/** Whether a terminal's pane is on the Screen on display. A pane in no Screen
- *  (the single-session view of the web and the phone) is on display. */
-function onActiveScreen(leafId: string): boolean {
-  const { groups, activeGroupId } = useLayoutStore.getState();
-  const home = groups.find((g) => g.tree && findLeaf(g.tree, leafId));
-  return !home || home.id === activeGroupId;
-}
 
 /** Waits for the terminal's own font before a terminal opens. xterm measures
  *  its cell when it opens and again on every resize, and JetBrains Mono is a

@@ -16,7 +16,7 @@ import { cn } from "@/lib/cn";
 import { hasParkedDraft } from "@/lib/composerStash";
 import { draftKeyFor } from "@/lib/runtime";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { SessionView } from "./SessionView";
+import { SessionView, ThreadSkeleton } from "./SessionView";
 import { PresentedArtifactPane } from "./PresentedArtifactPane";
 import { ContentPane } from "./ContentPane";
 import { PaneScope } from "./PaneScope";
@@ -44,9 +44,13 @@ export const PaneTree = memo(function PaneTree({
   group,
   active,
   laidOut,
+  shown,
 }: {
   group: LayoutGroup;
   active: boolean;
+  /** Panes whose content has been shown; the others are a skeleton until it
+   *  comes (see LiveSessionPage). Absent: every pane shows its content. */
+  shown?: ReadonlySet<string>;
   /** This screen has layout boxes — it is on display, or hidden in a way that
    *  keeps them. Separate from `active` because they answer different
    *  questions: `active` is "the user is looking at this" (side effects),
@@ -78,6 +82,7 @@ export const PaneTree = memo(function PaneTree({
           active={active}
           laidOut={laidOut}
           solo
+          placeholder={!!shown && !shown.has(zoomed.id)}
         />
       );
     }
@@ -91,6 +96,7 @@ export const PaneTree = memo(function PaneTree({
       laidOut={laidOut}
       solo={solo}
       defaultZoom={defaultZoom}
+      shown={shown}
     />
   );
 });
@@ -102,6 +108,7 @@ function Node({
   laidOut,
   solo,
   defaultZoom,
+  shown,
 }: {
   node: PaneNode;
   focusedLeafId: string;
@@ -109,6 +116,7 @@ function Node({
   laidOut: boolean;
   solo: boolean;
   defaultZoom: number;
+  shown?: ReadonlySet<string>;
 }) {
   if (node.kind === "leaf") {
     return (
@@ -124,6 +132,7 @@ function Node({
         active={active}
         laidOut={laidOut}
         solo={solo}
+        placeholder={!!shown && !shown.has(node.id)}
       />
     );
   }
@@ -134,6 +143,7 @@ function Node({
       active={active}
       laidOut={laidOut}
       defaultZoom={defaultZoom}
+      shown={shown}
     />
   );
 }
@@ -160,12 +170,14 @@ function Split({
   active,
   laidOut,
   defaultZoom,
+  shown,
 }: {
   node: PaneSplit;
   focusedLeafId: string;
   active: boolean;
   laidOut: boolean;
   defaultZoom: number;
+  shown?: ReadonlySet<string>;
 }) {
   const setSplitSizes = useLayoutStore((s) => s.setSplitSizes);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -205,6 +217,7 @@ function Split({
             laidOut={laidOut}
             solo={false}
             defaultZoom={defaultZoom}
+            shown={shown}
           />
         </FragmentChild>
       ))}
@@ -301,14 +314,16 @@ function contentNeedsConfirm(leaf: PaneLeaf): boolean {
 }
 
 /** One pane, whatever it holds. Exported for the phone, which shows the
- *  active Screen's focused pane alone. */
-export function Leaf({
+ *  active Screen's focused pane alone. Memoized: revealing one pane, or any
+ *  change to the tree around it, must not re-render a conversation next to it. */
+export const Leaf = memo(function Leaf({
   leaf,
   zoom,
   focused,
   active,
   laidOut,
   solo,
+  placeholder = false,
 }: {
   leaf: Extract<PaneNode, { kind: "leaf" }>;
   zoom: number;
@@ -318,6 +333,8 @@ export function Leaf({
   /** …and it has layout boxes (see PaneTree). */
   laidOut: boolean;
   solo: boolean;
+  /** A skeleton in place of the content, which comes in a later frame. */
+  placeholder?: boolean;
 }) {
   const leafId = leaf.id;
   // The ring is a per-screen mark (and invisible while the screen is hidden),
@@ -353,7 +370,9 @@ export function Leaf({
     >
       {/* GroupTabs owns the window titlebar on desktop, so panes never do.
           The sole pane can't be closed (nothing to promote) → no ✕. */}
-      {leaf.content ? (
+      {placeholder ? (
+        <PaneSkeleton terminal={leaf.content?.kind === "terminal"} />
+      ) : leaf.content ? (
         <ContentPane
           content={leaf.content}
           leafId={leafId}
@@ -412,6 +431,30 @@ export function Leaf({
     </div>
     )}
     </PaneScope>
+  );
+});
+
+/**
+ * What a pane shows in the frame it appears, before its content is built: a
+ * terminal's few lines, or a conversation's turns. It fades in only after a
+ * moment, so a pane that is ready within a frame or two never flashes it.
+ */
+function PaneSkeleton({ terminal }: { terminal: boolean }) {
+  return (
+    <div className="pane-skeleton h-full w-full overflow-hidden" aria-hidden data-testid="pane-skeleton">
+      {terminal ? (
+        <div className="space-y-2 px-3 pt-4 motion-safe:animate-pulse">
+          <div className="h-2.5 w-3/5 rounded bg-surface-2" />
+          <div className="h-2.5 w-4/5 rounded bg-surface-2" />
+          <div className="h-2.5 w-2/5 rounded bg-surface-2" />
+          <div className="h-2.5 w-1/4 rounded bg-surface-2 opacity-60" />
+        </div>
+      ) : (
+        <div className="mx-auto max-w-3xl px-6 pt-14">
+          <ThreadSkeleton />
+        </div>
+      )}
+    </div>
   );
 }
 

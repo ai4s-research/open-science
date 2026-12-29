@@ -254,6 +254,17 @@ export function findLeaf(node: PaneNode, id: string): PaneLeaf | null {
   return leaves(node).find((l) => l.id === id) ?? null;
 }
 
+/** Whether a pane is on the Screen on display, asked of the store at the
+ *  moment: a pane's own `active` prop follows a Screen switch a few frames
+ *  late (LiveSessionPage), so a key or a timer acting for a pane asks here. A
+ *  pane in no Screen (the single-session view of the web and the phone) is on
+ *  display. */
+export function onActiveScreen(leafId: string): boolean {
+  const { groups, activeGroupId } = useLayoutStore.getState();
+  const home = groups.find((g) => g.tree && findLeaf(g.tree, leafId));
+  return !home || home.id === activeGroupId;
+}
+
 /**
  * Canonicalize a tree: collapse a split that has fallen to one child into that
  * child, and merge a child split whose direction matches its parent up into the

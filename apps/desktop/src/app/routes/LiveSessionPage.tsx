@@ -1,32 +1,24 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useRuntimeStore } from "@/lib/runtime";
 import { findLeaf, leaves, recentScreens, useLayoutStore } from "@/lib/layout";
 import { projectIdForGroup } from "@/lib/projectScope";
 import { useIsMobile } from "@/lib/useIsMobile";
-import { cn } from "@/lib/cn";
 import { Leaf, PaneTree } from "@/components/session/PaneTree";
 import { GroupTabs } from "@/components/session/GroupTabs";
 import { EmptyGroup } from "@/components/session/EmptyGroup";
 import { MobileScreenBar } from "@/components/session/MobileScreenBar";
 import { MobileToolSlot, PANE_MENU_ATTR } from "@/components/session/mobileChrome";
 
-/** How many screens are kept alive at once (the active one plus the last nine
- *  visited) — enough that a working set of screens is always instant to switch
- *  between. An older screen is rebuilt on the click that returns to it, so the
- *  memory a whole screen's DOM holds stays bounded however many the workbench
- *  accumulates. Rebuilding loses nothing that matters: unsent text, scroll
+/** How many screens are kept alive at once, the active one and the ones
+ *  visited before it, every one of them warm (see `screenVisibility`). A warm
+ *  Screen costs no layout while hidden, and returning to one keeps its layout,
+ *  where one rebuilt from `display: none` or from scratch costs 30-250ms of
+ *  layout in the frame that shows it. Twenty covers a workbench of fifteen
+ *  Screens in rotation (2026-12-28); past it the least recent is dropped, and
+ *  rebuilding it later loses nothing that matters: unsent text, scroll
  *  positions, threads and running turns all live outside the components. */
-const MOUNTED_SCREENS = 10;
-
-/** How many of those keep their LAYOUT (see the render below). Measured on a
- *  real workbench, this is the difference between a switch that costs ~3ms of
- *  React and one that costs 30-250ms rebuilding layout, so it covers the
- *  screens actually in rotation. It is still well under the mount cap because
- *  layout is not free: a window resize re-lays out every warm screen, and a
- *  background turn streaming into one costs layout it would not pay while
- *  display:none. */
-const WARM_SCREENS = 5;
+const MOUNTED_SCREENS = 20;
 
 /**
  * Live agent surface. Owns the split-layout ↔ runtime plumbing: it keeps the
@@ -38,26 +30,24 @@ const WARM_SCREENS = 5;
  * wrapper never reads them, so a background pane's SSE folds don't repaint it.
  */
 /**
- * How a Screen is hidden, which is three different states.
- *
- * - Active: on display.
- * - Warm: kept mounted so switching back is instant. It must be BOTH
- *   `invisible` and `content-visibility: hidden`. `content-visibility` alone
- *   skips its layout — the point of keeping it warm cheaply — but the element
- *   still takes part in HIT TESTING, so a warm Screen sat over the live one as
- *   an invisible sheet that swallowed every wheel, click and keystroke: the
- *   conversation would not scroll and no terminal would take input.
- *   `visibility: hidden` is what makes a subtree untouchable.
- * - Cold: `display: none`, nothing kept at all.
+ * How a Screen is hidden: kept mounted and warm, so switching back is instant.
+ * It must be BOTH `invisible` and `content-visibility: hidden`.
+ * `content-visibility` alone skips its layout, the point of keeping it warm
+ * cheaply, but the element still takes part in HIT TESTING, so a warm Screen
+ * sat over the live one as an invisible sheet that swallowed every wheel,
+ * click and keystroke: the conversation would not scroll and no terminal would
+ * take input. `visibility: hidden` is what makes a subtree untouchable.
  */
-export function screenVisibility(
-  isActive: boolean,
-  isWarm: boolean,
-): { className: string; style?: React.CSSProperties } {
-  return {
-    className: cn("absolute inset-0", isWarm && "invisible", !isActive && !isWarm && "hidden"),
-    style: isWarm ? { contentVisibility: "hidden" } : undefined,
-  };
+export function screenVisibility(isActive: boolean): { className: string; style?: React.CSSProperties } {
+  return isActive
+    ? { className: "absolute inset-0" }
+    : { className: "absolute inset-0 invisible", style: { contentVisibility: "hidden" } };
+}
+
+/** The panes of `leafIds` still waiting to be shown, the focused one first. */
+export function revealOrder(leafIds: string[], focused: string | null, shown: ReadonlySet<string>): string[] {
+  const waiting = leafIds.filter((id) => !shown.has(id));
+  return focused && waiting.includes(focused) ? [focused, ...waiting.filter((id) => id !== focused)] : waiting;
 }
 
 export function LiveSessionPage() {
@@ -274,8 +264,41 @@ export function LiveSessionPage() {
     [activeGroupId, recent, groups],
   );
   const mounted = useMemo(() => new Set(live), [live]);
-  /** Kept laid out and painted, so revealing one is a compositor change. */
-  const warm = useMemo(() => new Set(live.slice(0, WARM_SCREENS)), [live]);
+  // The Screen on display changes in the frame of the click. Telling the panes
+  // of both Screens which one is on display re-renders every conversation in
+  // them (40-100ms for one with a long thread, measured 2026-12-28), so that
+  // follows as a transition, which React interrupts for the next click.
+  const shownGroupId = useDeferredValue(activeGroupId);
+  // Panes whose content has been shown. A pane new to the window (on a Screen
+  // visited for the first time, or just added) is a skeleton in the frame of
+  // the click, and its content comes after that frame is painted, one pane per
+  // frame, the focused one first: building a conversation and laying out its
+  // thread is the expensive part, and all at once it held the next click for
+  // hundreds of milliseconds.
+  const [shownLeaves, setShownLeaves] = useState<ReadonlySet<string>>(
+    () => new Set(tree ? leaves(tree).map((l) => l.id) : []),
+  );
+  const nextLeaf = useMemo(
+    () => revealOrder(tree ? leaves(tree).map((l) => l.id) : [], focusedLeafId, shownLeaves)[0],
+    [tree, focusedLeafId, shownLeaves],
+  );
+  useEffect(() => {
+    if (!nextLeaf) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A timeout from inside a frame callback runs after that frame's paint.
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(() => startTransition(() => setShownLeaves((s) => new Set(s).add(nextLeaf))));
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [nextLeaf]);
+  // A Screen dropped past MOUNTED_SCREENS is built again from skeletons.
+  useEffect(() => {
+    const kept = new Set(groups.filter((g) => mounted.has(g.id) && g.tree).flatMap((g) => leaves(g.tree!).map((l) => l.id)));
+    setShownLeaves((s) => ([...s].every((id) => kept.has(id)) ? s : new Set([...s].filter((id) => kept.has(id)))));
+  }, [groups, mounted]);
   /** Phone: where the pane on display puts its tools, and the box it is in. */
   const [toolSlot, setToolSlot] = useState<HTMLElement | null>(null);
   const paneBox = useRef<HTMLDivElement>(null);
@@ -305,39 +328,24 @@ export function LiveSessionPage() {
   return (
     <div className="flex h-full min-w-0 flex-col">
       <GroupTabs />
-      {/* Three tiers, by how recently the user was in a screen. Switching used
-          to swap the whole tree, so each pane was torn down and rebuilt — every
-          message re-parsed, every scroll position and unsent line restored from
-          scratch. Now:
+      {/* Every Screen visited lately stays mounted. Switching used to swap the
+          whole tree, so each pane was torn down and rebuilt: every message
+          re-parsed, every scroll position and unsent line restored from
+          scratch. The hidden ones are warm (see `screenVisibility`): they keep
+          their layout boxes, so revealing one costs a paint and nothing inside
+          it is measured again (see `laidOut`).
 
-          WARM (the active screen and the last few before it) keep their layout,
-          hidden with `visibility` — so revealing one costs a paint, and nothing
-          inside it has to be measured again (see `laidOut`). `display:none`
-          instead throws away the layout boxes of a whole screen, and rebuilding
-          them lands in the frame that reveals it. Measured on a real workbench:
-          keeping the layout roughly halves the React phase of a switch, because
-          the pane's own measurements stop forcing layout mid-commit.
+          (An earlier attempt kept them PAINTED too, `opacity-0` on its own
+          compositing layer, hoping the flip would be compositor-only. The
+          probe said otherwise: paint stayed 40-60ms, so WebKit does not keep
+          raster for a fully transparent layer.)
 
-          (An earlier attempt kept them PAINTED too — `opacity-0` on its own
-          compositing layer — hoping the flip would be compositor-only. The
-          probe said otherwise: paint stayed 40-60ms whether the screen was warm
-          or cold, so WebKit does not keep raster for a fully transparent layer.
-          Reverted rather than pay GPU memory for nothing.)
-
-          COLD (mounted, older) go `display:none` — no layout at all, so they
-          cost nothing while they sit there and while a background turn streams
-          into them. The first return to one pays that one-time layout.
-
-          Beyond MOUNTED_SCREENS the oldest is dropped entirely: a mounted
-          screen costs memory for as long as it lives, and a workbench can
-          accumulate screens without limit. Even that loses nothing that
-          matters — unsent text, scroll positions, threads and running turns all
-          live outside the components. */}
+          Beyond MOUNTED_SCREENS the oldest is dropped entirely: a workbench can
+          accumulate Screens without limit. */}
       <div className="relative min-h-0 flex-1">
         {groups.map((g) => {
           const isActive = g.id === activeGroupId;
           if (!mounted.has(g.id)) return null;
-          const isWarm = !isActive && warm.has(g.id);
           return (
             <div
               key={g.id}
@@ -351,10 +359,10 @@ export function LiveSessionPage() {
               // `content-visibility: hidden` keeps the subtree and its state
               // while skipping its layout entirely, which is exactly what a
               // warm-but-hidden Screen wants.
-              {...screenVisibility(isActive, isWarm)}
+              {...screenVisibility(isActive)}
             >
               {g.tree ? (
-                <PaneTree group={g} active={isActive} laidOut={isActive || isWarm} />
+                <PaneTree group={g} active={g.id === shownGroupId} laidOut shown={shownLeaves} />
               ) : isActive ? (
                 <EmptyGroup />
               ) : null}
