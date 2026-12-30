@@ -621,6 +621,24 @@ pub fn serve(dir: &Path) -> Result<(), String> {
     run(dir, Some(IDLE_EXIT), &build_of(&exe)?)
 }
 
+/// Run the host of `osd`'s build for `dir` inside this process, and return
+/// once it answers: what `Hosts::ensure(dir, osd)` then reaches without
+/// starting one. For tests of the host's clients; it never exits the process.
+pub fn serve_in_process(dir: &Path, osd: &Path) -> Result<(), String> {
+    let version = build_of(osd)?;
+    let state = state_path(dir, &version);
+    let (dir, run_as) = (dir.to_path_buf(), version.clone());
+    std::thread::spawn(move || run(&dir, None, &run_as));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match Client::connect_at(&state) {
+            Ok(_) => return Ok(()),
+            Err(e) if Instant::now() > deadline => return Err(format!("host {version} never came up: {e}")),
+            Err(_) => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+}
+
 /// Which build a host is: its version and the size of its binary. Two builds
 /// of one version (a test package over a release) are two hosts, or the newer
 /// app would keep using the older host's code until every terminal closed.
@@ -1209,6 +1227,39 @@ impl Hosts {
         Ok(all)
     }
 
+    /// `id` where it runs, on any host. None when no host runs it.
+    pub fn find(&mut self, id: &str) -> Result<Option<Info>, String> {
+        Ok(self.list()?.into_iter().find(|t| t.id == id))
+    }
+
+    /// `id`'s output for an app's views: a copy that starts where the host's
+    /// screen of it ends (see `Output::follow_screen`), and the stream of what
+    /// comes after. A host that keeps no screen sends the output it has.
+    pub fn follow(&mut self, id: &str) -> Result<(Output, Box<dyn Iterator<Item = String> + Send>), String> {
+        let screen = self.snapshot(id).transpose()?;
+        let host = self.client_for(id);
+        Ok(match screen {
+            Some(screen) => {
+                let (recent, from, stream) = host.attach_from(id, screen.end)?;
+                let mut output = Output::starting_at(from);
+                output.push(&recent);
+                (output, Box::new(stream))
+            }
+            None if host.welcome.offsets => {
+                let (recent, from, stream) = host.attach_from(id, 0)?;
+                let mut output = Output::starting_at(from);
+                output.push(&recent);
+                (output, Box::new(stream))
+            }
+            None => {
+                let (recent, stream) = host.attach_recent(id)?;
+                let mut output = Output::default();
+                output.push(&recent);
+                (output, Box::new(stream.into_iter()))
+            }
+        })
+    }
+
     /// The host that runs `id`: an older one only for a terminal it already has.
     pub fn client_for(&self, id: &str) -> &Client {
         self.owners.get(id).map_or(&self.current, |&i| &self.older[i])
@@ -1505,7 +1556,7 @@ mod tests {
 
     /// Read `attached` until `want` shows up, or fail after a few seconds.
     #[cfg(unix)]
-    fn read_until(attached: Attached, want: &str) -> String {
+    fn read_until(attached: impl Iterator<Item = String> + Send + 'static, want: &str) -> String {
         let (tx, rx) = channel();
         std::thread::spawn(move || {
             let mut seen = String::new();
@@ -1634,6 +1685,53 @@ mod tests {
         assert!(!state_path(&dir, "0.0.1").exists(), "the old host withdrew its state file");
         assert!(older_state_paths(&dir, VERSION).is_empty());
         hosts.close("new-term").unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An app that starts after the one that opened its terminals (a restart,
+    /// an update) reaches each where it runs, whether or not it has shown it
+    /// yet: before 2026-12-30 a message sent to a terminal on a Screen not
+    /// opened since the restart was "no such terminal" for half an hour.
+    #[cfg(unix)]
+    #[test]
+    fn a_new_client_reaches_terminals_it_never_opened_where_they_run() {
+        let dir = std::env::temp_dir().join(format!("osd-termd-unopened-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let spawn = Spawn::from_command(&CommandBuilder::new("/bin/sh"), 80, 24);
+
+        // The last app: a terminal on an older build's host, one on this build's.
+        let mut old = host_of(&dir, "0.0.1");
+        old.open("p-old", &spawn).unwrap();
+        drop(old);
+        let mut last = Hosts::around(host_of(&dir, VERSION), &dir, VERSION);
+        last.open("p-new", &spawn).unwrap();
+        last.write("p-new", "echo before-$((40+2))\n").unwrap();
+        read_until(last.client_for("p-new").attach("p-new").unwrap(), "before-42");
+        drop(last);
+
+        // A new app: it has opened nothing.
+        let mut hosts = Hosts::around(Client::connect_at(&state_path(&dir, VERSION)).unwrap(), &dir, VERSION);
+        assert_eq!(hosts.find("p-old").unwrap().map(|t| t.id).as_deref(), Some("p-old"));
+        assert_eq!(hosts.find("p-new").unwrap().map(|t| (t.cols, t.rows)), Some((80, 24)));
+        for (id, host) in [("p-old", "0.0.1"), ("p-new", VERSION)] {
+            assert_eq!(hosts.client_for(id).welcome.version, host);
+            let (output, stream) = hosts.follow(id).unwrap();
+            drop(output);
+            hosts.write(id, "echo sent-$((6*7))\n").unwrap();
+            read_until(stream, "sent-42");
+        }
+        // The screen it follows from holds what came before it.
+        let shot = hosts.snapshot("p-new").unwrap().unwrap();
+        assert!(shot.data.contains("before-42"), "{:?}", shot.data);
+
+        // Running nowhere: the host says so.
+        assert_eq!(hosts.find("p9").unwrap().map(|t| t.id), None);
+        assert_eq!(hosts.write("p9", "x"), Err("no such terminal".to_string()));
+        assert!(hosts.follow("p9").is_err());
+
+        hosts.close("p-old").unwrap();
+        hosts.close("p-new").unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 

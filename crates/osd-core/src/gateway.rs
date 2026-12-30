@@ -282,6 +282,11 @@ pub trait Terminals: Send + Sync {
     fn subscribe(&self, id: &str) -> Option<Receiver<String>>;
     /// The pane's size as (rows, cols). None when it is not running or not known.
     fn size(&self, id: &str) -> Option<(u16, u16)>;
+    /// Whether the terminal is running, asked of what runs it, with no side
+    /// effect. A terminal the desktop has not shown since it started (its
+    /// Screen not opened yet) is running all the same, and every call above
+    /// reaches it.
+    fn running(&self, id: &str) -> bool;
 }
 
 /// A build with no web client bundled. Serving still works — `/v1` is a
@@ -2202,8 +2207,8 @@ fn terminal_route(stream: &mut TcpStream, req: &Request, ctx: &Ctx, id: &str, re
                 return respond_json(stream, 400, "{\"error\":\"bad body\"}");
             };
             // Only ids this gateway owns, or new ones: an id the desktop window
-            // is using must not be adopted from the web.
-            if !ours && terminals.subscribe(id).is_some() {
+            // is using must not be adopted from the web, shown on a Screen or not.
+            if !ours && terminals.running(id) {
                 return respond_json(stream, 409, "{\"error\":\"terminal id in use\"}");
             }
             match terminals.open(id, o.cwd.filter(|d| !d.trim().is_empty()), o.cols, o.rows) {
@@ -3964,6 +3969,9 @@ mod tests {
         fn size(&self, _id: &str) -> Option<(u16, u16)> {
             None
         }
+        fn running(&self, id: &str) -> bool {
+            self.live.lock().unwrap().contains_key(id)
+        }
     }
 
     /// One request against a running gateway; returns (status, body).
@@ -4017,6 +4025,10 @@ mod tests {
         assert_eq!(status, 200, "{body}");
         let read: serde_json::Value = serde_json::from_str(&body).unwrap();
         assert_eq!((read["kind"].as_str(), read["text"].as_str()), (Some("shell"), Some("echo:x")));
+        // One that runs nowhere is no such terminal, to read and to type into.
+        let (status, body) = call_as(port, "POST", "/v1/terminals/p9/input", token, r#"{"data":"x"}"#);
+        assert_eq!((status, body.as_str()), (400, r#"{"error":"no such terminal"}"#));
+        assert_eq!(call_as(port, "GET", "/v1/terminals/p9/read", token, "").0, 404);
         assert_eq!(call_as(port, "GET", "/v1/terminals/desktop-pane/read", Some(&account), "").0, 404);
         // An account reaches only what it opened.
         assert_eq!(call_as(port, "POST", "/v1/terminals/desktop-pane", Some(&account), open).0, 409);
