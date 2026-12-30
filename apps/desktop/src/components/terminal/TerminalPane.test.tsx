@@ -275,10 +275,13 @@ describe("TerminalPane reopen", () => {
     act(() => send({ kind: "control", by: null, cols: 61, rows: 22 }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("terminal_resize", { id: "reopen-3", cols: 80, rows: 24 }));
     expect(box().style.visibility).toBe("hidden");
+    // Out of sight, but not blank: the skeleton covers it (index.css).
+    expect(box()).toHaveAttribute("data-pending");
 
     const erase = `\x1b[H${"\x1b[2K\x1b[1B".repeat(24)}\x1b[H`;
     act(() => send({ kind: "data", data: `${erase}turn line 1 of the latest turn\nturn line 2\x1b[?25h` }));
     await waitFor(() => expect(box().style.visibility).toBe(""));
+    expect(box()).not.toHaveAttribute("data-pending");
     expect([xterm.last!.cols, xterm.last!.rows]).toEqual([80, 24]);
     xterm.screen = [];
   });

@@ -37,12 +37,16 @@ export function ContentPane({
   leafId,
   onClose,
   solo = false,
+  placeholder = false,
 }: {
   content: PaneContent;
   leafId: string;
   onClose: () => void;
   /** The Screen's only pane: the terminal's header shows on hover only. */
   solo?: boolean;
+  /** Not built yet (see LiveSessionPage): a terminal shows its header and a
+   *  skeleton, and is built in a later frame. */
+  placeholder?: boolean;
 }) {
   const { t } = useTranslation(["session", "nav"]);
   const openContentPane = useLayoutStore((s) => s.openContentPane);
@@ -180,6 +184,9 @@ export function ContentPane({
             />
           )}
           <div className="min-h-0 flex-1 overflow-hidden">
+            {placeholder ? (
+              <div className="term-skeleton relative h-full w-full bg-surface" aria-hidden data-testid="pane-skeleton" />
+            ) : (
             <TerminalPane
               leafId={leafId}
               cwd={content.cwd}
@@ -200,6 +207,7 @@ export function ContentPane({
               onRename={() => setRenaming(true)}
               onClose={onClose}
             />
+            )}
           </div>
         </div>
       );

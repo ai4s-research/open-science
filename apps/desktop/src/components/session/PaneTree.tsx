@@ -370,13 +370,12 @@ export const Leaf = memo(function Leaf({
     >
       {/* GroupTabs owns the window titlebar on desktop, so panes never do.
           The sole pane can't be closed (nothing to promote) → no ✕. */}
-      {placeholder ? (
-        <PaneSkeleton terminal={leaf.content?.kind === "terminal"} />
-      ) : leaf.content ? (
+      {leaf.content ? (
         <ContentPane
           content={leaf.content}
           leafId={leafId}
           solo={solo}
+          placeholder={placeholder}
           onClose={() =>
             contentNeedsConfirm(leaf) ? setConfirmClose(true) : closePane(leafId)
           }
@@ -388,6 +387,8 @@ export const Leaf = memo(function Leaf({
           sessionId={leaf.sessionId}
           onClose={() => closePane(leafId)}
         />
+      ) : placeholder ? (
+        <SessionSkeleton />
       ) : (
         <SessionView
           sessionId={leaf.sessionId}
@@ -434,26 +435,14 @@ export const Leaf = memo(function Leaf({
   );
 });
 
-/**
- * What a pane shows in the frame it appears, before its content is built: a
- * terminal's few lines, or a conversation's turns. It fades in only after a
- * moment, so a pane that is ready within a frame or two never flashes it.
- */
-function PaneSkeleton({ terminal }: { terminal: boolean }) {
+/** A conversation's pane in the frame it appears, before it is built: its
+ *  turns as a skeleton, from that frame on (a terminal's is in ContentPane). */
+function SessionSkeleton() {
   return (
-    <div className="pane-skeleton h-full w-full overflow-hidden" aria-hidden data-testid="pane-skeleton">
-      {terminal ? (
-        <div className="space-y-2 px-3 pt-4 motion-safe:animate-pulse">
-          <div className="h-2.5 w-3/5 rounded bg-surface-2" />
-          <div className="h-2.5 w-4/5 rounded bg-surface-2" />
-          <div className="h-2.5 w-2/5 rounded bg-surface-2" />
-          <div className="h-2.5 w-1/4 rounded bg-surface-2 opacity-60" />
-        </div>
-      ) : (
-        <div className="mx-auto max-w-3xl px-6 pt-14">
-          <ThreadSkeleton />
-        </div>
-      )}
+    <div className="h-full w-full overflow-hidden" aria-hidden data-testid="pane-skeleton">
+      <div className="mx-auto max-w-3xl px-6 pt-14">
+        <ThreadSkeleton />
+      </div>
     </div>
   );
 }

@@ -32,6 +32,10 @@ vi.mock("./SessionView", () => ({
   },
 }));
 
+vi.mock("@/components/terminal/TerminalPane", () => ({
+  TerminalPane: () => <div>terminal built</div>,
+}));
+
 /** What LiveSessionPage renders: every screen mounted, the active one shown. */
 function Screens() {
   const groups = useLayoutStore((s) => s.groups);
@@ -143,5 +147,20 @@ describe("a pane new to the window", () => {
     expect(screen.getByLabelText(/composer session-b/)).toBeInTheDocument();
     expect(screen.queryByTestId("pane-skeleton")).not.toBeInTheDocument();
     expect(renders.get("session-a")).toBe(before);
+  });
+});
+
+describe("a terminal pane new to the window", () => {
+  it("keeps its header and shows a skeleton for its body until it is shown", () => {
+    const leaf: PaneNode = { kind: "leaf", id: "t-new", sessionId: null, content: { kind: "terminal", cwd: "/tmp" } };
+    const a = makeLeaf("session-a");
+    const tree = insertLeaf(a, a.id, "right", leaf);
+    const g = group("screen-term", tree);
+    const { rerender } = render(<PaneTree group={g} active laidOut shown={new Set([a.id])} />);
+    expect(screen.getByTestId("pane-skeleton")).toHaveClass("term-skeleton");
+    expect(screen.queryByText("terminal built")).not.toBeInTheDocument();
+    rerender(<PaneTree group={g} active laidOut shown={new Set([a.id, "t-new"])} />);
+    expect(screen.getByText("terminal built")).toBeInTheDocument();
+    expect(screen.queryByTestId("pane-skeleton")).not.toBeInTheDocument();
   });
 });

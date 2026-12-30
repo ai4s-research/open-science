@@ -188,7 +188,18 @@ export function TerminalPane({
       // hidden: a hidden box still scrolls, and the browser scrolls it to keep
       // an input method's composition in view, shifting the whole grid left
       // under the text being typed at the right edge.
-      container.className = "h-full w-full overflow-clip";
+      container.className = "term-box relative h-full w-full overflow-clip";
+      // A skeleton over the terminal while it has nothing to show (see
+      // index.css): until it is open and drawn at its size, and while its GPU
+      // context is suspended (see terminalGpu). Both, or either.
+      const waiting = new Set<string>(["open"]);
+      const pend = (why: "open" | "gpu", on: boolean) => {
+        if (on) waiting.add(why);
+        else waiting.delete(why);
+        if (waiting.size) container.dataset.pending = "";
+        else delete container.dataset.pending;
+      };
+      container.dataset.pending = "";
       parent.appendChild(container);
 
       const term = new Terminal({
@@ -316,7 +327,7 @@ export function TerminalPane({
       // Screen is on display and kept from then on; the WebView's 16 contexts
       // go to the terminals shown most recently (see terminalGpu).
       deferPausedSelectionRepaint(term);
-      const gpu = terminalGpu(term, () => new WebglAddon());
+      const gpu = terminalGpu(term, () => new WebglAddon(), (pending) => pend("gpu", pending));
       const syncGpu = () => (onActiveScreen(leafId) ? gpu.show() : gpu.hide());
       syncGpu();
       const unwatchScreen = useLayoutStore.subscribe(syncGpu);
@@ -339,6 +350,7 @@ export function TerminalPane({
         // nothing is registered, so the next build starts from scratch.
         const message = err instanceof Error ? err.message : String(err);
         void logDebug(`[terminal ${leafId}] open failed: ${message}`);
+        pend("open", false);
         term.write(`\r\n${t("terminal.openFailed", { message, seconds: OPEN_RETRY_MS / 1000 })}\r\n`);
         const retry = setTimeout(
           () => useTerminalBuild.setState((s) => ({ ...s, [leafId]: (s[leafId] ?? 0) + 1 })),
@@ -371,11 +383,14 @@ export function TerminalPane({
       let veiled = !created;
       let sized = false;
       if (veiled) container.style.visibility = "hidden";
+      // A new shell has nothing to wait for: its prompt is drawn as it comes.
+      else pend("open", false);
       const unveil = (force = false) => {
         if (!veiled || (!force && (!sized || first || reply || drawing))) return;
         veiled = false;
         clearTimeout(veilTimer);
         container.style.visibility = "";
+        pend("open", false);
       };
       const veilTimer = setTimeout(() => unveil(true), VEIL_MAX_MS);
 
@@ -867,7 +882,9 @@ export function TerminalPane({
             onDismiss={() => setOldShellSeen(true)}
           />
         )}
-        <div ref={host} className="min-h-0 w-full flex-1 bg-surface p-2" />
+        {/* Empty until the terminal is built, and a skeleton while it is (see
+            index.css, `.term-host:empty`). */}
+        <div ref={host} className="term-host relative min-h-0 w-full flex-1 bg-surface p-2" />
         {searching && (
           <TerminalSearch
             addon={getTerminal(leafId)?.search ?? null}

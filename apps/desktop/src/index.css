@@ -565,21 +565,66 @@ body {
     background-position: 0 0;
   }
 }
-/* A pane's skeleton (PaneTree): invisible for its first 90ms, so content that
-   arrives within a frame or two replaces it without a flash. */
-.pane-skeleton {
-  animation: pane-skeleton-in 160ms ease-out 90ms both;
+/* A terminal with nothing to show yet: a skeleton over it, from the frame it
+   appears, never a blank box. On three elements that hold the same place:
+   - `.term-skeleton`: the pane's body before the pane is built (ContentPane);
+   - `.term-host:empty`: the pane is built, its terminal not yet (TerminalPane);
+   - `.term-box[data-pending]`: the terminal, until it is open and drawn at its
+     size, and while its GPU context is suspended (terminalGpu).
+   The bars sit where the first lines of output will. `visibility: visible`
+   because the terminal is kept `visibility: hidden` until it is drawn at its
+   size; `pointer-events: none` so a click still reaches the terminal under it. */
+.term-skeleton,
+.term-host:empty {
+  --term-skeleton-x: 12px;
+  --term-skeleton-y: 14px;
 }
-@keyframes pane-skeleton-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
+.term-box {
+  --term-skeleton-x: 4px;
+  --term-skeleton-y: 6px;
+}
+.term-skeleton::before,
+.term-host:empty::before,
+.term-box[data-pending]::before,
+.term-skeleton::after,
+.term-host:empty::after,
+.term-box[data-pending]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  visibility: visible;
+}
+.term-skeleton::before,
+.term-host:empty::before,
+.term-box[data-pending]::before {
+  background: var(--surface);
+}
+.term-skeleton::after,
+.term-host:empty::after,
+.term-box[data-pending]::after {
+  background-image: linear-gradient(var(--surface-2), var(--surface-2)),
+    linear-gradient(var(--surface-2), var(--surface-2)),
+    linear-gradient(var(--surface-2), var(--surface-2)),
+    linear-gradient(var(--surface-2), var(--surface-2));
+  background-repeat: no-repeat;
+  background-size: min(60%, 420px) 10px, min(80%, 560px) 10px, min(40%, 280px) 10px, min(25%, 180px) 10px;
+  background-position: var(--term-skeleton-x) var(--term-skeleton-y),
+    var(--term-skeleton-x) calc(var(--term-skeleton-y) + 18px),
+    var(--term-skeleton-x) calc(var(--term-skeleton-y) + 36px),
+    var(--term-skeleton-x) calc(var(--term-skeleton-y) + 54px);
+  animation: term-skeleton-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+@keyframes term-skeleton-pulse {
+  50% {
+    opacity: 0.5;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pane-skeleton {
+  .term-skeleton::after,
+  .term-host:empty::after,
+  .term-box[data-pending]::after {
     animation: none;
   }
 }
