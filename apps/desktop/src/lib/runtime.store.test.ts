@@ -3896,6 +3896,62 @@ describe("stream coalescing (#157)", () => {
     ...(messageID ? { messageID } : {}),
   });
 
+  it("keeps completed history when queued text and tool updates outlive a missed idle", async () => {
+    await useRuntimeStore.getState().sendPrompt("hi");
+    vi.useFakeTimers();
+    try {
+      const bash = {
+        type: "tool.updated", sessionId: "ses_new", callId: "late-bash", tool: "bash",
+        status: "running", title: "ls",
+      };
+      mocks.fireEvent({ ...bash, partialOutput: "a" });
+      mocks.fireEvent({ ...bash, partialOutput: "ab" });
+      mocks.fireEvent(text("o"));
+      mocks.fireEvent(text("old"));
+      mocks.messages = [
+        { role: "user", parts: [{ type: "text", text: "hi" }] },
+        { role: "assistant", completed: 123, parts: [{ type: "text", text: "finished" }] },
+      ];
+      const reconcile = useRuntimeStore.getState().reconcileRunning();
+      mocks.fireEvent({ ...text("b"), sessionId: "other" });
+      mocks.fireEvent({ ...text("busy"), sessionId: "other" });
+      await reconcile;
+      const restored = useRuntimeStore.getState().threads.ses_new;
+      expect(restored.blocks).toMatchObject([
+        { kind: "user", text: "hi" },
+        { kind: "agent", markdown: "finished" },
+      ]);
+      vi.advanceTimersByTime(300);
+      expect(useRuntimeStore.getState().threads.ses_new.blocks).toEqual(restored.blocks);
+      expect(useRuntimeStore.getState().threads.other.blocks).toMatchObject([{ markdown: "busy" }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ignores an in-flight history snapshot if the same session streams newer output", async () => {
+    await useRuntimeStore.getState().sendPrompt("hi");
+    vi.useFakeTimers();
+    try {
+      mocks.messages = [
+        { role: "assistant", completed: 123, parts: [{ type: "text", text: "previous" }] },
+      ];
+      const reconcile = useRuntimeStore.getState().reconcileRunning();
+      mocks.fireEvent(text("new"));
+      mocks.fireEvent(text("new answer"));
+      await reconcile;
+      vi.advanceTimersByTime(120);
+      const state = useRuntimeStore.getState();
+      expect(state.runningSessions.ses_new).toBe(true);
+      expect(state.threads.ses_new.blocks).toMatchObject([
+        { kind: "user", text: "hi" },
+        { kind: "agent", markdown: "new answer" },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("folds the first delta instantly, then at most once per window", async () => {
     await useRuntimeStore.getState().sendPrompt("hi");
     vi.useFakeTimers();
