@@ -12,7 +12,15 @@ const NO_QUEUE: QueuedPrompt[] = [];
  * sends the head by itself when a turn ends on its own (see `queuedPrompts`).
  * Renders nothing when the queue is empty.
  */
-export function QueueDock({ sessionId }: { sessionId: string }) {
+export function QueueDock({
+  sessionId,
+  canSteer = true,
+}: {
+  sessionId: string;
+  /** Whether the runtime can take a message mid-turn (steer). ACP cannot, so
+   *  the mid-turn button is withheld rather than shown doing nothing. */
+  canSteer?: boolean;
+}) {
   const { t } = useTranslation("session");
   const queue = useRuntimeStore((s) => s.queuedPrompts[sessionId] ?? NO_QUEUE);
   const running = useRuntimeStore((s) => !!s.runningSessions[sessionId]);
@@ -79,14 +87,16 @@ export function QueueDock({ sessionId }: { sessionId: string }) {
               <button className={iconButton} aria-label={t("composer.queue.remove")} title={t("composer.queue.remove")} onClick={() => remove(sessionId, q.id)}>
                 <Trash2 size={13} />
               </button>
-              <button
-                className={iconButton}
-                aria-label={running ? t("composer.queue.steer") : t("composer.queue.sendNow")}
-                title={running ? t("composer.queue.steer") : t("composer.queue.sendNow")}
-                onClick={() => sendNow(sessionId, q.id)}
-              >
-                <ArrowUp size={13} />
-              </button>
+              {!(running && !canSteer) && (
+                <button
+                  className={iconButton}
+                  aria-label={running ? t("composer.queue.steer") : t("composer.queue.sendNow")}
+                  title={running ? t("composer.queue.steer") : t("composer.queue.sendNow")}
+                  onClick={() => sendNow(sessionId, q.id)}
+                >
+                  <ArrowUp size={13} />
+                </button>
+              )}
             </>
           )}
         </li>

@@ -472,6 +472,28 @@ describe("typing while the agent works", () => {
     expect(onSteerQueued).toHaveBeenCalledTimes(1);
   });
 
+  it("queues Cmd/Ctrl+Enter too when steering is unavailable", () => {
+    const onSend = vi.fn();
+    const onQueue = vi.fn();
+    const onSteerQueued = vi.fn();
+    render(
+      <Composer
+        onSend={onSend}
+        onQueue={onQueue}
+        onSteerQueued={onSteerQueued}
+        working
+        canSteer={false}
+      />,
+    );
+    fireEvent.change(input(), { target: { value: "after this" } });
+    fireEvent.keyDown(input(), { key: "Enter", metaKey: true });
+    expect(onQueue).toHaveBeenCalledWith("after this");
+    expect(onSend).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true });
+    expect(onSteerQueued).not.toHaveBeenCalled();
+  });
+
   it("refuses a runtime command mid-turn and keeps what was typed", () => {
     const onRunCommand = vi.fn();
     render(

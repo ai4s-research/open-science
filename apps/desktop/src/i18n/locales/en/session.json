@@ -313,6 +313,7 @@
       "waiting": "Waiting for the reply…",
       "readOnly": "Read-only access — viewing only",
       "queue": "Enter queues for after this turn, Cmd/Ctrl+Enter steers in now",
+      "queueOnly": "Enter queues for after this turn",
       "steerQueue": "Cmd/Ctrl+Enter steers all queued messages in now",
       "compacting": "Compressing context…"
     }
