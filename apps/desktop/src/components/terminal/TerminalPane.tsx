@@ -51,7 +51,7 @@ import { readCopiedFiles } from "./terminalPaste";
 import { installTapToType } from "./terminalTouch";
 import { PANE_MENU_ATTR } from "@/components/session/mobileChrome";
 import { deferPausedSelectionRepaint, terminalGpu } from "./terminalGpu";
-import { keepInputMethodOutOfDrags } from "./terminalSelect";
+import { keepInputMethodOutOfDrags, keepSelectionInMouseApps, registerOsc52Clipboard } from "./terminalSelect";
 import { holdSynchronizedUpdates } from "./terminalSync";
 
 /**
@@ -277,6 +277,7 @@ export function TerminalPane({
         return true;
       });
       term.open(container);
+      keepSelectionInMouseApps(term, isMacUA());
       const untouch = installTapToType(container, term.textarea);
       const drags = term.textarea
         ? keepInputMethodOutOfDrags(container, term.textarea, () => term.focus())
@@ -523,6 +524,11 @@ export function TerminalPane({
         markTerminalUsed(leafId);
         void terminalTransport.write(leafId, data);
       });
+      const osc52 = registerOsc52Clipboard(
+        term,
+        copyText,
+        () => !veiled && !following() && onActiveScreen(leafId) && isOnDisplay(container),
+      );
 
       // The pane is resizable and tiled; the shell has to be told, or every
       // full-screen program keeps drawing into the old box.
@@ -717,6 +723,7 @@ export function TerminalPane({
           whole.drop();
           clearTimeout(pasteWait);
           input.dispose();
+          osc52.dispose();
           links.dispose();
           observer.disconnect();
           themeWatch.disconnect();
