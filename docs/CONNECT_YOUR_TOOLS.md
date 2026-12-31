@@ -43,6 +43,34 @@ bridge. In Settings → **MCP servers**, use the add form:
 The entry is written to the bundled OpenCode's config and applies immediately;
 its live status (connected / failed) shows in the same list.
 
+### Persistent cross-session memory (Claude-Mem)
+
+For persistent, workspace-isolated memory across research sessions (tracking
+prior decisions, experiment notes, and literature findings without bloating the
+context window), you can attach
+[Claude-Mem](https://github.com/thedotmack/claude-mem) (Apache-2.0) as a
+**local** stdio server in Settings → **MCP servers**:
+
+- **Name:** `claude-mem`
+- **Type:** `local`
+- **Command:** `npx -y claude-mem@17.18.1 mcp`
+
+Local SQLite/FTS5 MCP reads (`search` → `timeline` → `get_observations`) require
+Node.js `20.19+` (or `22.12+`) and Bun, with **zero API key or cloud account**.
+If you edit `opencode.json` by hand, keep `command` as an argv array so
+Settings → **MCP servers** and ACP load it cleanly:
+
+```jsonc
+{
+  "mcp": {
+    "claude-mem": {
+      "type": "local",
+      "command": ["npx", "-y", "claude-mem@17.18.1", "mcp"]
+    }
+  }
+}
+```
+
 ### Minimal local MCP server (Python)
 
 ```python
