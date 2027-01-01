@@ -5345,11 +5345,15 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
       const c = clientForSession(get, sid);
       if (!c) continue;
       try {
+        const lastEvent = sseLast.get(sid);
         const messages = await c.getMessages(sid);
-        // Still ours to answer for? The lock may have cleared while we fetched.
-        const over = turnIsOver(messages) || turnOrphaned(messages, get().runtimeStartedAt);
-        if (!over || !get().runningSessions[sid]) continue;
+        // A newer stream update may already belong to the next turn.
+        if (!get().runningSessions[sid] || sseLast.get(sid) !== lastEvent) continue;
+        if (!turnIsOver(messages) && !turnOrphaned(messages, get().runtimeStartedAt)) continue;
         void logDebug(`reconcile: missed idle for ${sid} — unlocking`);
+        // As on session.idle, no queued partial output may outlive this turn.
+        clearLiveFolds(sid);
+        clearStreamCoalesce(sid);
         set((s) => {
           const runningSessions = { ...s.runningSessions };
           const shellTurns = { ...s.shellTurns };
