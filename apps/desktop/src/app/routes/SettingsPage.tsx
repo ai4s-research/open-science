@@ -69,6 +69,7 @@ import { RemoteAccessCard } from "@/components/settings/RemoteAccessCard";
 import { TerminalCliCard } from "@/components/settings/TerminalCliCard";
 import { ConversationSyncCard } from "@/components/settings/ConversationSyncCard";
 import { AgentsCard } from "@/components/settings/AgentsCard";
+import { WebAgentAccounts } from "@/components/settings/WebAgentAccounts";
 import { ModalCard } from "@/components/settings/ModalCard";
 import { DataFlowCard } from "@/components/settings/DataFlowCard";
 import { ComputerUseCard } from "@/components/settings/ComputerUseCard";
@@ -1084,6 +1085,7 @@ function SettingsPageContent() {
 
         {/* ---- Agents: which ones run conversations, their accounts ---- */}
         {section === "agents" && <AgentsCard />}
+        {section === "agents" && isGatewayWeb && <WebAgentAccounts />}
 
         {/* ---- OpenCode: default model ---- */}
         {section === "agents" && (

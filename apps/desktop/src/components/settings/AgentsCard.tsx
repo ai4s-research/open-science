@@ -22,11 +22,12 @@ import {
   CLI_AGENTS,
   ensureCliAgent,
   installCommand,
+  runsCatalogCommand,
   useDetectedAgents,
   useInstalledAgents,
   type CliAgent,
 } from "@/lib/cliAgents";
-import { OPENCODE_NAME, runsCatalogCommand } from "@/lib/agentChoices";
+import { OPENCODE_NAME } from "@/lib/agentChoices";
 import { AgentAccounts } from "./AgentAccounts";
 
 const isWindows = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
@@ -40,8 +41,9 @@ const isWindows = typeof navigator !== "undefined" && /Windows/i.test(navigator.
  * not installed sit under "Available to install" with the vendor's command.
  * Any other command that speaks ACP can be added by hand.
  *
- * Desktop only: an agent is a process on this host, which the gateway web client
- * (a phone) does not have.
+ * Desktop only: the commands and accounts configured here live on this host.
+ * A web client picks from the published list in the composer instead (when
+ * Settings › Remote access › Allow agents is on) and edits nothing.
  */
 export function AgentsCard() {
   const { t } = useTranslation(["settings", "common"]);

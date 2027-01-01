@@ -424,6 +424,12 @@
     "terminalHint": "Web-Clients mit Vollzugriff – Token oder Konto – können auf diesem Computer eine Shell öffnen und jeden Befehl als Sie ausführen.",
     "terminalReadonlyHint": "Erfordert Vollzugriff: Ein Nur-Lesen-Token bekommt nie eine Shell.",
     "terminalWarn": "Wer das Token oder das Passwort eines Kontos hat, kann dann aus einem Browser jeden Befehl auf diesem Computer als Sie ausführen. Seine Terminals werden geschlossen, wenn Sie dies ausschalten, auf Nur-Lesen wechseln oder das Token neu erzeugen. Fortfahren?",
+    "agents": "Agenten erlauben",
+    "agentsHint": "Web-Clients mit Vollzugriff — das Token oder ein Konto — können die unter Einstellungen › Agenten konfigurierten Agenten auf diesem Computer ausführen und deren Aktionen genehmigen, wodurch beliebige Befehle unter Ihrem Namen laufen können.",
+    "agentsReadonlyHint": "Erfordert Vollzugriff: Ein Nur-Lese-Token erhält nie einen Agenten.",
+    "agentsWarn": "Jeder mit dem Token oder dem Passwort eines Kontos kann Ihre konfigurierten Agenten auf diesem Computer aus einem Browser ausführen und deren Aktionen genehmigen — einschließlich Befehlen unter Ihrem Namen. Diese Agenten stoppen, wenn Sie dies ausschalten, auf Nur-Lesen wechseln oder das Token neu erzeugen. Fortfahren?",
+    "agentOwner": "Desktop-Besitzer",
+    "agentStop": "Stoppen",
     "signIn": "Anmelden",
     "signInPrompt": "Mit einem Konto aus der Desktop-App anmelden (Einstellungen › Fernzugriff).",
     "accountName": "Name",
@@ -664,12 +670,19 @@
     "verifying": "Wird geprüft…",
     "codeRefused": "Den Code bitte erneut von der Seite kopieren und einfügen.",
     "retry": "Neu beginnen",
+    "againTitle": "{{account}} erneut anmelden",
+    "signInAgain": "Erneut anmelden",
+    "signedInAgain": "Erneut angemeldet als {{account}}",
+    "webTitle": "Agent-Konten",
+    "webHint": "Die Konten, mit denen die Agents des Desktops laufen können. Der Anmeldebefehl läuft auf dem Desktop; sein Link öffnet sich hier, und die Anmeldung verlässt den Desktop nie.",
+    "webNone": "Noch keine Konten hinzugefügt.",
     "error": {
       "duplicateDefault": "{{account}} ist bereits die eigene Anmeldung dieses Agenten. Mit einem anderen Konto anmelden.",
       "duplicate": "{{account}} steht bereits in der Liste.",
       "notSignedIn": "Anmeldung unvollständig. Neu beginnen und im Browser abschließen.",
       "notSignedInSaid": "Anmeldung unvollständig: {{said}}",
-      "failed": "Anmeldung abgebrochen: {{detail}}"
+      "failed": "Anmeldung abgebrochen: {{detail}}",
+      "wrongAccount": "Diese Anmeldung war {{account}}, nicht dieses Konto. Neu beginnen und mit demselben Konto anmelden."
     }
   },
   "request": {

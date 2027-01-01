@@ -71,6 +71,7 @@ import { followEvents } from "./gatewayMux";
 import {
   activeAcpAgent,
   loadAcpAgents,
+  setWebAcpAgents,
   loadAcpSessions,
   saveAcpAgentOptions,
   loadAcpAgentCommands,
@@ -80,7 +81,8 @@ import {
   setActiveAcpAgentId,
   type AcpSessionRecord,
 } from "./acpAgents";
-import { accountKindOf, splitAgentId, withDefaultAccount } from "./agentAccounts";
+import { accountKindOf, accountLabel, seedWebAccountDefaults, splitAgentId, useAccountsStore, withDefaultAccount } from "./agentAccounts";
+import { acpGatewayTransport } from "./acpGatewayTransport";
 import { acpTransport } from "./acpTransport";
 import { hasParkedDraft } from "./composerStash";
 import { isWithin, samePath } from "./workspacePath";
@@ -508,6 +510,8 @@ interface RuntimeState {
   webReadOnly: boolean;
   /** Web client: the desktop lets this token open terminals. */
   webTerminal: boolean;
+  /** Web client: the desktop lets this client run its ACP agents. */
+  webAcp: boolean;
   /** Web client: the account signed in, or null when it used the bare token. */
   webUser: string | null;
   /** Folder a pending draft's session must be created in, keyed by draft slot
@@ -951,7 +955,9 @@ async function startAcpRuntime(agentId: string, cwd: string): Promise<AcpRuntime
   const agent = loadAcpAgents().find((a) => a.id === base);
   if (!agent) {
     throw new Error(
-      `The agent this conversation runs on is no longer configured (${base}). Add it again in Settings → Agents.`,
+      isGatewayWeb
+        ? `The agent this conversation runs on (${base}) is not offered over remote access. On the desktop, check Settings → Remote access → Allow agents and Settings → Agents.`
+        : `The agent this conversation runs on is no longer configured (${base}). Add it again in Settings → Agents.`,
     );
   }
   const accountKind = accountKindOf(base);
@@ -961,12 +967,40 @@ async function startAcpRuntime(agentId: string, cwd: string): Promise<AcpRuntime
       live.close();
       acpRuntimes.delete(agentId);
     }
-    const transport = await acpTransport(agentId, agent.command, agent.args, runAs);
+    // The same line transport, from the host that has the child: the desktop
+    // supervises its own; a web client asks the gateway to run one FOR it.
+    const openTransport = () =>
+      isGatewayWeb ? acpGatewayTransport(agentId, base, runAs) : acpTransport(agentId, agent.command, agent.args, runAs);
+    let transport;
+    try {
+      transport = await openTransport();
+    } catch (err) {
+      // The gateway caps children per client. This browser's other agents'
+      // runtimes hold most of them: close those (their conversations resume on
+      // a fresh child, as after a reload) and ask once more.
+      const capped = isGatewayWeb && err instanceof Error && err.message.startsWith("too many running agents");
+      if (!capped) throw err;
+      for (const [id, other] of [...acpRuntimes]) {
+        if (id === agentId) continue;
+        acpRuntimes.delete(id);
+        other.close();
+      }
+      transport = await openTransport();
+    }
     const rt = new AcpRuntime({
       transport,
       cwd,
       name: agent.name,
       onCommands: (commands) => rememberAgentCommands(agentId, commands),
+      // The account's label, for the one message that needs it: an
+      // `auth_required` refusal should send the user to the account's
+      // "Sign in again", not to a terminal.
+      account: runAs
+        ? accountLabel(
+            useAccountsStore.getState().byKind[runAs.kind]?.accounts.find((a) => a.id === runAs.id),
+            runAs.id,
+          )
+        : undefined,
     });
     try {
       if (sharedEventHandler) rt.onEvent(sharedEventHandler);
@@ -1021,10 +1055,11 @@ function acpRuntimeOf(get: StoreGet, sid: string): AcpRuntime | null {
   return rt && rt.getStatus() === "ready" ? rt : null;
 }
 
-/** ACP sessions as sidebar rows. None on the web client: the agent is a child
- *  process of the desktop, which a phone has no way to reach. */
+/** ACP sessions as sidebar rows. Each client lists its own records: a
+ *  conversation's agent child has one driver, so the desktop's conversations
+ *  are not offered to a browser (nor a browser's to the desktop) — the gateway
+ *  relays the browser's own (docs/rfc/remote-access-gateway.md). */
 function acpSessionRows(records: Record<string, AcpSessionRecord>): SessionMeta[] {
-  if (isGatewayWeb) return [];
   return Object.entries(records).map(([id, r]) => ({
     id,
     title: r.title,
@@ -3249,6 +3284,7 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
   webWorkspace: null,
   webReadOnly: false,
   webTerminal: false,
+  webAcp: false,
   webUser: null,
   draftWorkspaces: {},
   movingSessions: {},
@@ -3633,6 +3669,7 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
         directory = null;
         let readOnly = false;
         let terminal = false;
+        let acp = false;
         let user: string | null = null;
         try {
           const r = await fetch(`${baseUrl}/v1/whoami`, {
@@ -3643,6 +3680,7 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
               directory?: string;
               mode?: string;
               terminal?: boolean;
+              acp?: boolean;
               user?: string | null;
             };
             // The folder this browser opened, if any; otherwise the host's.
@@ -3651,13 +3689,38 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
             // instead of letting "New session" / the composer fail opaquely.
             readOnly = who.mode === "read-only";
             terminal = who.terminal === true;
+            acp = who.acp === true;
             user = who.user ?? null;
           }
         } catch {
           /* whoami is best-effort; the client still connects */
         }
-        set({ serverUrl: baseUrl, workspace: directory, webReadOnly: readOnly, webTerminal: terminal, webUser: user });
+        set({ serverUrl: baseUrl, workspace: directory, webReadOnly: readOnly, webTerminal: terminal, webAcp: acp, webUser: user });
         setSignedInAccount(user);
+        // The agents this client may pick, as the desktop published them. Read
+        // live at connect — a cached list would offer agents the desktop no
+        // longer has — and cleared when the switch is off.
+        if (acp) {
+          try {
+            const list = await fetch(`${baseUrl}/v1/acp/agents`, {
+              headers: password ? { Authorization: `Bearer ${password}` } : {},
+            });
+            const payload = list.ok
+              ? ((await list.json()) as {
+                  agents?: Array<{ id?: unknown; name?: unknown }>;
+                  defaults?: Partial<Record<string, unknown>>;
+                })
+              : {};
+            setWebAcpAgents(payload.agents ?? []);
+            // Before the first pick composes a draft id: a conversation
+            // started here without an account pick runs as the desktop would.
+            seedWebAccountDefaults(payload.defaults);
+          } catch {
+            setWebAcpAgents([]);
+          }
+        } else {
+          setWebAcpAgents([]);
+        }
         // An account's Screens live on the desktop, the same at every address;
         // the token shares the desktop window's own, live.
         void import("./layoutSync").then(({ adoptAccountLayout, mirrorDesktopLayout }) =>
@@ -4610,7 +4673,10 @@ export const useRuntimeStore = create<RuntimeState>((set, get) => ({
         // path for parent links after a reload (no live task event to learn from).
         const sessionParents = { ...s.sessionParents };
         for (const m of listed) if (m.parentId) sessionParents[m.id] = m.parentId;
-        return { sessions: [...listed, ...acpSessionRows(s.acpSessions)], sessionParents };
+        // A browser only lists its ACP conversations while the desktop offers
+        // agents at all: rows that can only error when opened help nobody.
+        const acpRows = !isGatewayWeb || s.webAcp ? acpSessionRows(s.acpSessions) : [];
+        return { sessions: [...listed, ...acpRows], sessionParents };
       });
     } catch {
       /* ignore transient list failures */

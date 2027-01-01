@@ -424,6 +424,12 @@
     "terminalHint": "Les clients web à accès complet — jeton ou compte — peuvent ouvrir un shell sur cet ordinateur et exécuter n’importe quelle commande en votre nom.",
     "terminalReadonlyHint": "Nécessite l’accès complet : un jeton en lecture seule n’obtient jamais de shell.",
     "terminalWarn": "Quiconque possède le jeton ou le mot de passe d’un compte pourra exécuter n’importe quelle commande sur cet ordinateur en votre nom, depuis un navigateur. Ses terminaux sont fermés si vous désactivez cette option, passez en lecture seule ou régénérez le jeton. Continuer ?",
+    "agents": "Autoriser les agents",
+    "agentsHint": "Les clients web avec accès complet — le jeton ou un compte — peuvent exécuter les agents configurés dans Réglages › Agents sur cet ordinateur et approuver leurs actions, ce qui permet d’exécuter n’importe quelle commande en votre nom.",
+    "agentsReadonlyHint": "Nécessite l’accès complet : un jeton en lecture seule n’obtient jamais d’agent.",
+    "agentsWarn": "Quiconque possède le jeton, ou le mot de passe d’un compte, pourra exécuter vos agents configurés sur cet ordinateur depuis un navigateur et approuver leurs actions — y compris l’exécution de commandes en votre nom. Leurs agents s’arrêtent quand vous désactivez ceci, passez en lecture seule ou régénérez le jeton. Continuer ?",
+    "agentOwner": "propriétaire du bureau",
+    "agentStop": "Arrêter",
     "signIn": "Se connecter",
     "signInPrompt": "Connectez-vous avec un compte créé dans l’application de bureau (Réglages › Accès à distance).",
     "accountName": "Nom",
@@ -664,12 +670,19 @@
     "verifying": "Vérification…",
     "codeRefused": "Copiez à nouveau le code depuis la page, puis collez-le.",
     "retry": "Recommencer",
+    "againTitle": "Reconnecter {{account}}",
+    "signInAgain": "Se reconnecter",
+    "signedInAgain": "Reconnecté en tant que {{account}}",
+    "webTitle": "Comptes d'agents",
+    "webHint": "Les comptes sous lesquels les agents du bureau peuvent s'exécuter. La commande de connexion s'exécute sur le bureau ; son lien s'ouvre ici, et les identifiants ne quittent jamais le bureau.",
+    "webNone": "Aucun compte ajouté pour l'instant.",
     "error": {
       "duplicateDefault": "{{account}} est déjà la connexion propre à cet agent. Connectez-vous avec un autre compte.",
       "duplicate": "{{account}} figure déjà dans la liste.",
       "notSignedIn": "Connexion inachevée. Recommencez et terminez-la dans le navigateur.",
       "notSignedInSaid": "Connexion inachevée : {{said}}",
-      "failed": "Connexion interrompue : {{detail}}"
+      "failed": "Connexion interrompue : {{detail}}",
+      "wrongAccount": "Cette connexion était {{account}}, pas ce compte. Recommencez et connectez-vous avec le même compte."
     }
   },
   "request": {

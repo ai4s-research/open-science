@@ -88,6 +88,11 @@ export interface AcpRuntimeOptions {
   /** Called with the agent's slash commands each time it announces them
    *  (`available_commands_update`), so a client can offer them before asking. */
   onCommands?: (commands: CommandInfo[]) => void;
+  /** The label of the managed account the agent runs as, when it runs as one
+   *  (`lib/agentAccounts.ts`). Only changes what an `auth_required` refusal
+   *  says: a managed account is signed in again from Settings → Agents, not
+   *  from a terminal. */
+  account?: string;
 }
 
 /** Pages of `session/list` to walk. A bound, not a policy: an agent with a
@@ -129,6 +134,7 @@ export class AcpRuntime extends BaseAgentRuntime implements AgentRuntime {
    *  while the agent process stays. */
   private cwd: string;
   private readonly label?: string;
+  private readonly account?: string;
   /** Sessions the AGENT told us about (`session/list`), by id: their folder and
    *  title. Not sessions of ours — this is what lets a conversation created in
    *  an earlier run be restored into the folder it belongs to. */
@@ -162,6 +168,7 @@ export class AcpRuntime extends BaseAgentRuntime implements AgentRuntime {
     super();
     this.cwd = opts.cwd;
     this.label = opts.name;
+    this.account = opts.account;
     this.onCommands = opts.onCommands;
     this.peer = new JsonRpcPeer(opts.transport, {
       onNotification: (method, params) => this.onNotification(method, params),
@@ -605,6 +612,15 @@ export class AcpRuntime extends BaseAgentRuntime implements AgentRuntime {
    */
   private explainAuthRequired(err: unknown): unknown {
     if (!(err instanceof JsonRpcError) || err.code !== AUTH_REQUIRED) return err;
+    // A managed account is different: the app DOES hold its sign-in (a config
+    // folder of its own), and Settings → Agents signs it in again.
+    if (this.account) {
+      return new Error(
+        `${this.displayName} is not signed in: ${err.message}. ` +
+          `The account (${this.account}) needs signing in again — Settings → Agents, "Sign in again" — ` +
+          `then send the message again.`,
+      );
+    }
     const offers = this.authMethods.map((m) => m.name ?? m.id).filter(Boolean);
     return new Error(
       `${this.displayName} is not signed in: ${err.message}. ` +

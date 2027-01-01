@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, Copy, ExternalLink, Loader2, Plus, X } from "lucide-react";
+import { Check, Copy, ExternalLink, Loader2, Plus, RotateCw, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { copyText } from "@/lib/clipboard";
 import { toast } from "@/lib/toast";
@@ -11,6 +11,7 @@ import {
   accountHome,
   accountLabel,
   linkIn,
+  plainLine,
   startLogin,
   useAccountsStore,
   type AccountKind,
@@ -41,7 +42,8 @@ function AccountsList({ kind, agentId, agentName }: { kind: AccountKind; agentId
   const load = useAccountsStore((s) => s.load);
   const remove = useAccountsStore((s) => s.remove);
   const setDefault = useAccountsStore((s) => s.setDefault);
-  const [adding, setAdding] = useState(false);
+  /** The sign-in panel: adding a new account, or one row signed in again. */
+  const [signin, setSignin] = useState<{ again?: { id: string; label: string } } | null>(null);
   const running = useAccountsStore((s) => s.claudeRunningSessions);
   const setRunning = useAccountsStore((s) => s.setClaudeRunningSessions);
 
@@ -104,37 +106,49 @@ function AccountsList({ kind, agentId, agentName }: { kind: AccountKind; agentId
                 {row.detail && <span className="shrink-0 text-xs text-muted">{row.detail}</span>}
               </button>
               {row.id && (
-                <button
-                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-input text-muted opacity-0 transition-colors hover:text-error focus-visible:opacity-100 group-hover:opacity-100"
-                  aria-label={t("accounts.remove")}
-                  title={t("accounts.remove")}
-                  onClick={() => {
-                    if (!window.confirm(t("accounts.removeConfirm", { account: row.label }))) return;
-                    void remove(kind, row.id!).catch((err) => toast.error(String(err)));
-                  }}
-                >
-                  <X size={13} />
-                </button>
+                <>
+                  <button
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-input text-muted opacity-0 transition-colors hover:text-text focus-visible:opacity-100 group-hover:opacity-100"
+                    aria-label={t("accounts.signInAgain")}
+                    title={t("accounts.signInAgain")}
+                    onClick={() => setSignin({ again: { id: row.id!, label: row.label } })}
+                  >
+                    <RotateCw size={13} />
+                  </button>
+                  <button
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-input text-muted opacity-0 transition-colors hover:text-error focus-visible:opacity-100 group-hover:opacity-100"
+                    aria-label={t("accounts.remove")}
+                    title={t("accounts.remove")}
+                    onClick={() => {
+                      if (!window.confirm(t("accounts.removeConfirm", { account: row.label }))) return;
+                      void remove(kind, row.id!).catch((err) => toast.error(String(err)));
+                    }}
+                  >
+                    <X size={13} />
+                  </button>
+                </>
               )}
             </div>
           );
         })}
       </div>
 
-      {adding ? (
+      {signin ? (
         <SignIn
           kind={kind}
           agentName={agentName}
+          again={signin.again}
           onClose={(added) => {
-            setAdding(false);
+            const wasAgain = !!signin.again;
+            setSignin(null);
             void load(kind).catch(() => {});
-            if (added) toast.success(t("accounts.added", { account: added }));
+            if (added) toast.success(t(wasAgain ? "accounts.signedInAgain" : "accounts.added", { account: added }));
           }}
         />
       ) : (
         <button
           className="mt-1 flex h-7 items-center gap-1.5 text-xs text-accent hover:underline"
-          onClick={() => setAdding(true)}
+          onClick={() => setSignin({})}
         >
           <Plus size={12} />
           {t("accounts.add")}
@@ -169,24 +183,33 @@ type Phase =
 
 /**
  * Adding an account, in two steps: open the sign-in link, then paste the code
- * the page shows (Claude Code) or finish in the browser (Codex).
+ * the page shows (Claude Code) or finish in the browser (Codex). With `again`
+ * it signs an EXISTING account in again — what an expired login needs — in
+ * the same two steps. In the gateway web client the sign-in runs on the
+ * desktop and is relayed (`startLogin`), so this panel works there unchanged.
  *
  * The panel stays until the agent answers: "verifying" while a pasted code is
  * checked, and on a failure it says why and offers to start again, rather than
  * vanishing into a toast.
  */
-function SignIn({
+export function SignIn({
   kind,
   agentName,
+  again,
   onClose,
 }: {
   kind: AccountKind;
   agentName: string;
+  /** The existing account to sign in again; absent adds a new one. */
+  again?: { id: string; label: string };
   onClose: (added?: string) => void;
 }) {
   const { t } = useTranslation(["settings", "common"]);
   const [phase, setPhase] = useState<Phase>({ name: "starting" });
   const [link, setLink] = useState<string | null>(null);
+  /** What the sign-in printed after its link: Codex's device flow puts the
+   *  one-time code to type into the page there, so it must be shown. */
+  const [said, setSaid] = useState<string[]>([]);
   const [code, setCode] = useState("");
   const [copied, setCopied] = useState(false);
   const [codeError, setCodeError] = useState<string | null>(null);
@@ -201,32 +224,43 @@ function SignIn({
     let ended = false;
     setPhase({ name: "starting" });
     setLink(null);
+    setSaid([]);
     setCode("");
     setCodeError(null);
-    void startLogin(kind, {
-      onLine: (line) => {
-        if (!live) return;
-        const found = linkIn(line);
-        if (found) {
-          setLink((prev) => prev ?? found);
-          setPhase((p) => (p.name === "starting" ? { name: "ready" } : p));
-          return;
-        }
-        // Asked for the code again after one was sent: that one was refused.
-        if (line.endsWith(">") && phaseRef.current.name === "verifying") {
-          setCodeError(lastSaid.current || t("accounts.codeRefused"));
-          setPhase({ name: "ready" });
-          return;
-        }
-        if (!line.endsWith(">")) lastSaid.current = line;
+    void startLogin(
+      kind,
+      {
+        onLine: (raw) => {
+          if (!live) return;
+          const line = plainLine(raw);
+          const found = linkIn(line);
+          if (found) {
+            setLink((prev) => prev ?? found);
+            setPhase((p) => (p.name === "starting" ? { name: "ready" } : p));
+            return;
+          }
+          // Asked for the code again after one was sent: that one was refused.
+          if (line.endsWith(">") && phaseRef.current.name === "verifying") {
+            setCodeError(lastSaid.current || t("accounts.codeRefused"));
+            setPhase({ name: "ready" });
+            return;
+          }
+          if (!line.endsWith(">")) {
+            lastSaid.current = line;
+            // Keep the tail of what it said after the link appeared — the
+            // device flow's one-time code arrives there.
+            setSaid((prev) => (line ? [...prev, line].slice(-4) : prev));
+          }
+        },
+        onDone: (result) => {
+          ended = true;
+          if (!live) return;
+          if (result.account) onClose(accountLabel(result.account, result.account.id));
+          else setPhase({ name: "failed", result });
+        },
       },
-      onDone: (result) => {
-        ended = true;
-        if (!live) return;
-        if (result.account) onClose(accountLabel(result.account, result.account.id));
-        else setPhase({ name: "failed", result });
-      },
-    })
+      again?.id,
+    )
       .then((s) => {
         if (!live) void s.cancel();
         else session.current = s;
@@ -241,7 +275,7 @@ function SignIn({
     };
     // One sign-in per attempt.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, attempt]);
+  }, [kind, attempt, again?.id]);
 
   const copyLink = useCallback(async () => {
     if (!link) return;
@@ -259,7 +293,11 @@ function SignIn({
     if (!value || !session.current || phase.name !== "ready") return;
     setCodeError(null);
     setPhase({ name: "verifying" });
-    void session.current.input(value).catch(() => setPhase({ name: "ready" }));
+    void session.current.input(value).catch((err) => {
+      // The refusal has a reason (too long, the sign-in ended): show it.
+      setCodeError(err instanceof Error ? err.message : String(err));
+      setPhase({ name: "ready" });
+    });
   };
 
   const failed = phase.name === "failed" ? phase.result : null;
@@ -267,7 +305,9 @@ function SignIn({
   return (
     <div className="mt-2 space-y-4 pb-1 pt-2">
       <div className="flex items-baseline gap-3">
-        <span className="flex-1 text-[13px] font-medium text-text">{t("accounts.addTitle", { agent: agentName })}</span>
+        <span className="flex-1 text-[13px] font-medium text-text">
+          {again ? t("accounts.againTitle", { account: again.label }) : t("accounts.addTitle", { agent: agentName })}
+        </span>
         <button className="text-xs text-muted hover:text-text" onClick={() => onClose()}>
           {t("common:actions.cancel")}
         </button>
@@ -280,11 +320,13 @@ function SignIn({
               ? t("accounts.error.duplicateDefault", { account: failed.detail ?? "" })
               : failed.error === "duplicate"
                 ? t("accounts.error.duplicate", { account: failed.detail ?? "" })
-                : failed.error === "not-signed-in"
-                  ? failed.detail
-                    ? t("accounts.error.notSignedInSaid", { said: failed.detail })
-                    : t("accounts.error.notSignedIn")
-                  : t("accounts.error.failed", { detail: failed.detail ?? "" })}
+                : failed.error === "wrong-account"
+                  ? t("accounts.error.wrongAccount", { account: failed.detail ?? "" })
+                  : failed.error === "not-signed-in"
+                    ? failed.detail
+                      ? t("accounts.error.notSignedInSaid", { said: failed.detail })
+                      : t("accounts.error.notSignedIn")
+                    : t("accounts.error.failed", { detail: failed.detail ?? "" })}
           </p>
           <button
             className="flex h-8 items-center gap-1.5 rounded-input border border-border px-3 text-[13px] text-text hover:bg-surface-2"
@@ -351,10 +393,19 @@ function SignIn({
           ) : (
             <Step n={2} title={t("accounts.step2Browser")} dim={!link}>
               {link && (
-                <p className="flex items-center gap-2 text-xs text-muted">
-                  <Loader2 size={12} className="animate-spin" />
-                  {t("accounts.waiting")}
-                </p>
+                <>
+                  {/* The device flow prints a one-time code to type into the
+                      page; relay what the sign-in said so it is visible. */}
+                  {said.length > 0 && (
+                    <pre className="whitespace-pre-wrap break-words rounded-input border border-border bg-surface px-2.5 py-2 font-mono text-xs text-text">
+                      {said.join("\n")}
+                    </pre>
+                  )}
+                  <p className="flex items-center gap-2 text-xs text-muted">
+                    <Loader2 size={12} className="animate-spin" />
+                    {t("accounts.waiting")}
+                  </p>
+                </>
               )}
             </Step>
           )}
